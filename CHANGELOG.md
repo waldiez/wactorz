@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-28
+
+Wactorz 0.8.1 adds free-text questions in the Inbox, introductions and optional avatars in agent chat, and per-agent language-model choices. It also improves Home Assistant reconnection, MQTT namespace isolation, and language-model cost accounting.
+
+### Before you upgrade
+
+- **Check your model configuration if you rely on defaults.** OpenAI now defaults to `gpt-5.4-mini` and Gemini to `gemini-3.5-flash-lite`. An explicitly configured model still takes precedence.
+- **Update edge nodes before using free-text questions on them.** Redeploy the node with `/deploy <node>` and keep node signing in enforcement mode.
+
+### Highlights
+
+- **Ask for typed answers in the Inbox.** Agents can use `ask_operator(..., free_text=True)` and give questions stable IDs so a restarted agent can resume an open question or reuse its answer.
+- **Recognize agents across the dashboard.** Chat threads open with an introduction, and Settings → Avatars enables optional characters that show each agent's state. The dashboard and add-ons also carry the new Wactorz mark.
+- **Choose and meter models per agent.** Decorated agents can use `me.llm_for(provider, model)`. Cost tracking covers long prompts and falls back to Wactorz pricing for AG2 and LangChain integrations.
+- **Recover from outages.** Persistent Home Assistant actuators reconnect automatically and resume MQTT-triggered automations. Telegram or Discord login failures are isolated to the affected bot.
+- **Strengthen isolation and logging.** MQTT sessions follow the configured namespace, option-based answers are validated, and logs redact GitHub's longer installation tokens.
+- **Improve the Python API.** Public exceptions are available from `wactorz.errors`, and the top-level `run`, `serve`, `pipeline`, and `system` functions expose their full signatures.
+
 ### Added
 
 - **An agent can ask a person for words, not only a pick: `ask_operator(text, free_text=True)`.** The person types the answer in the dashboard's Inbox, in a box under the question, and the call returns it, trimmed, cleaned of control characters, redacted best-effort and cut to 4,000 characters. The notice and the agent's thread show such a question with a link to the Inbox, and a chat channel sends it with a line saying it is answered there. The words are taken from the dashboard alone, handed to the agent in the server's process, never from the agent's answer topic, which anything on the broker can write to: an agent on a node is sent them by main over the node's signed control topic, so it can ask for words only while its node enforces main's signature, and every answer is checked again before it goes (where the agent is, that its node is up, takes words and still enforces the signature). An answer while the agent is being moved is refused, to be sent again once the move is done, and words sent on to a node leave the question open in the Inbox until the agent there has taken them. An agent waiting for words is not moved to a node that cannot take them. A generated agent asks the same way, `agent.ask_operator(text, free_text=True)`. `takes_words`, on an actor and on a generated agent, says beforehand whether it may ask for words, so a program can refuse its work at the start rather than be refused at the question.
@@ -2397,7 +2415,8 @@ Wactorz 0.6.1 is about staying up: agents and nodes now come through restarts, r
 - Docker Compose stacks (dev and production)
 - `pyproject.toml` with optional dependency groups
 
-[Unreleased]: https://github.com/waldiez/wactorz/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/waldiez/wactorz/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/waldiez/wactorz/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/waldiez/wactorz/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/waldiez/wactorz/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/waldiez/wactorz/compare/v0.7.0...v0.7.1

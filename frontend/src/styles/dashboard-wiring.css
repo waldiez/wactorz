@@ -53,8 +53,11 @@
 .af-wire-chip.no_producer {
   color: var(--af-caution);
 }
+/* Pressed, a chip fills with its own colour, so a filtered drawing says which
+   filter it is under. */
 .af-wire-chip[aria-pressed="true"] {
-  background: var(--af-fill);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .af-wire-toolbar {

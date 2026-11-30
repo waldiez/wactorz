@@ -17,6 +17,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Wiring always has a way back from a warning shown alone.** Choosing a warning ("1 topic nobody reads") draws only what it concerns; when that warning went away while it was chosen, on a refresh or on coming back to Wiring, its button went with it and the drawing stayed empty until the page was reloaded. The button now stays, at nought, while it is chosen, a Show all button sits beside it, and a chosen warning is filled with its colour so it is plain which one the drawing is showing. From the keyboard, the focus stays in place when the button that had it goes.
+
 - **A schedule's waits hold across a change to or from summer time.** An interval of an hour, across the night the clocks go back, waited two hours, and a wait was worked out from the wall clock rather than from the moments themselves. Both are now worked out in UTC.
 
 - **An interval schedule longer than five minutes fires.** A scheduled agent or pipeline on `{"type": "interval", "seconds": 900}` never fired when it had not fired before, nor after a restart that missed a fire: the agent wakes at least every five minutes to check the clock, and each wake counted the interval from that moment again, so the next fire stayed ahead of it. An interval now counts from its last fire, or from when the agent started; a fire missed while it was down is still not caught up, and the next one comes a whole interval after the start.

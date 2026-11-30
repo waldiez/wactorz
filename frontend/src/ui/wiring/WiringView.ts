@@ -87,6 +87,8 @@ export class WiringView {
     private readonly _root = el("div", "af-wiring");
     private readonly _status = live(el("p", "af-wire-status"), "status");
     private readonly _chips = el("div", "af-wire-chips");
+    /** The warning a click just stopped showing alone, for the focus to go to if its control went. */
+    private _cleared: WarningKind | null = null;
     private readonly _toolbar = labelled(el("div", "af-wire-toolbar"), "Wiring options");
     private readonly _body = el("div", "af-wire-body");
     private _state: WiringState;
@@ -189,19 +191,39 @@ export class WiringView {
             return;
         }
         const counts = warningCounts(wiring);
+        const focus = this._choices.focus;
         for (const kind of ["field_mismatch", "unread", "no_producer"] as const) {
-            if (!counts[kind]) {
+            // The chip a filter came from stays while the filter does, its count at
+            // nought if the warning has gone, so the filter can always be seen and undone.
+            if (!counts[kind] && focus !== kind) {
                 continue;
             }
             const chip = button(`af-wire-chip ${kind}`, warningLabel(kind, counts[kind]));
             chip.dataset["key"] = `chip:${kind}`;
             pressed(chip, this._choices.focus === kind);
             chip.addEventListener("click", () => {
-                this._choices = { ...this._choices, focus: this._choices.focus === kind ? null : kind };
+                const clearing = this._choices.focus === kind;
+                this._cleared = clearing ? kind : null;
+                this._choices = { ...this._choices, focus: clearing ? null : kind };
                 this._render();
             });
             this._chips.append(chip);
         }
+        if (focus !== null) {
+            this._chips.append(this._showAll());
+        }
+    }
+
+    /** Everything again, beside the chips while one of them filters the drawing. */
+    private _showAll(): HTMLButtonElement {
+        const all = button("af-wire-btn af-wire-show-all", "Show all");
+        all.dataset["key"] = "chip:all";
+        all.addEventListener("click", () => {
+            this._cleared = this._choices.focus;
+            this._choices = { ...this._choices, focus: null };
+            this._render();
+        });
+        return all;
     }
 
     private _renderToolbar(any: boolean): void {
@@ -347,7 +369,7 @@ export class WiringView {
 
     private _emptyText(wiring: Wiring): string {
         if (this._choices.focus !== null) {
-            return "No topic has that warning now.";
+            return "No topic has that warning now. Show all draws everything again.";
         }
         if (wiring.agents.length && !this._choices.system) {
             return "Only the system's own agents are running. Tick System agents to see them.";
@@ -390,12 +412,24 @@ export class WiringView {
     }
 
     private _refocus(key: string | null): void {
+        const cleared = this._cleared;
+        this._cleared = null;
         if (!key) {
             return;
         }
-        const found = key.startsWith("node:")
+        const byKey = (k: string): HTMLElement | null =>
+            this._root.querySelector<HTMLElement>(`[data-key="${CSS.escape(k)}"]`);
+        let found = key.startsWith("node:")
             ? this._root.querySelector<HTMLElement>(`[data-node="${CSS.escape(key.slice(5))}"]`)
-            : this._root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+            : byKey(key);
+        // A chip or Show all that the redraw took away hands the focus on, so the keyboard keeps
+        // its place: to the chip of the warning just cleared, else another chip, else Refresh.
+        if (!found && key.startsWith("chip:")) {
+            found =
+                (cleared ? byKey(`chip:${cleared}`) : null) ??
+                this._root.querySelector<HTMLElement>(".af-wire-chip") ??
+                byKey("refresh");
+        }
         // The focus comes back to what had it, where it stands: the page is not scrolled to it.
         found?.focus({ preventScroll: true });
     }

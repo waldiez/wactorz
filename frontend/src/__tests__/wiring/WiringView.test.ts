@@ -182,6 +182,81 @@ describe("the Wiring view", () => {
         expect(node(root, "Topic air/alarms")).toBeTruthy();
     });
 
+    it("shows everything again from Show all, while a warning kind is shown alone", async () => {
+        narrow(false);
+        const { root } = await open();
+        expect(allByRole(root, "button").find(b => nameOf(b) === "Show all")).toBeUndefined();
+
+        byRole(root, "button", "1 field mismatch").click();
+        byRole(root, "button", "Show all").click();
+
+        expect(node(root, "Topic air/alarms")).toBeTruthy();
+        expect(byRole(root, "button", "1 field mismatch").getAttribute("aria-pressed")).toBe("false");
+        expect(allByRole(root, "button").find(b => nameOf(b) === "Show all")).toBeUndefined();
+    });
+
+    it("keeps a way back when the warning shown alone goes away", async () => {
+        narrow(false);
+        const healed: Wiring = { ...wiring(), warnings: [] };
+        const answers: Answer<Wiring>[] = [
+            { ok: true, value: wiring() },
+            { ok: true, value: healed },
+        ];
+        const data = new WiringData({ isShowing: () => true }, () => Promise.resolve(answers.shift()!));
+        const view = new WiringView(data);
+        views.push(view);
+        const root = view.build();
+        document.body.append(root);
+        await vi.waitFor(() => expect(data.state.wiring).not.toBeNull());
+        byRole(root, "button", "1 field mismatch").click();
+
+        byRole(root, "button", "Refresh").click();
+        await vi.waitFor(() => expect(data.state.wiring?.warnings).toEqual([]));
+
+        // The warning has gone: its chip stays, at nought and pressed, and Show all is beside it.
+        expect(root.querySelector(".af-wire-empty")?.textContent).toContain("Show all");
+        expect(byRole(root, "button", "0 field mismatches").getAttribute("aria-pressed")).toBe("true");
+        byRole(root, "button", "Show all").click();
+        expect(node(root, "Topic air/alarms")).toBeTruthy();
+        expect(allByRole(root, "button").find(b => nameOf(b).includes("field mismatch"))).toBeUndefined();
+    });
+
+    it("hands the focus to the chip when Show all, which had it, goes", async () => {
+        narrow(false);
+        const { root } = await open();
+        byRole(root, "button", "1 field mismatch").click();
+        const all = byRole(root, "button", "Show all");
+        all.focus();
+
+        all.click();
+
+        expect(document.activeElement).toBe(byRole(root, "button", "1 field mismatch"));
+    });
+
+    it("hands the focus to Refresh when the chip that had it goes with its warning", async () => {
+        narrow(false);
+        const healed: Wiring = { ...wiring(), warnings: [] };
+        const answers: Answer<Wiring>[] = [
+            { ok: true, value: wiring() },
+            { ok: true, value: healed },
+        ];
+        const data = new WiringData({ isShowing: () => true }, () => Promise.resolve(answers.shift()!));
+        const view = new WiringView(data);
+        views.push(view);
+        const root = view.build();
+        document.body.append(root);
+        await vi.waitFor(() => expect(data.state.wiring).not.toBeNull());
+        byRole(root, "button", "1 field mismatch").click();
+        byRole(root, "button", "Refresh").click();
+        await vi.waitFor(() => expect(data.state.wiring?.warnings).toEqual([]));
+        const chip = byRole(root, "button", "0 field mismatches");
+        chip.focus();
+
+        chip.click();
+
+        expect(document.activeElement).toBe(byRole(root, "button", "Refresh"));
+    });
+
     it("hides what comes from outside when asked", async () => {
         narrow(false);
         const { root } = await open();

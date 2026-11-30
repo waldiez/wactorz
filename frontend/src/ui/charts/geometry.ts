@@ -230,6 +230,6 @@ export function line(d: string, color: string, cls: string): SVGPathElement {
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("d", d);
     path.setAttribute("class", cls);
-    path.setAttribute("stroke", color);
+    path.style.stroke = color;
     return path;
 }

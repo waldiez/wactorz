@@ -19,9 +19,10 @@ export default defineConfig({
         globals: true,
         include: ["src/**/*.test.ts"],
         setupFiles: ["src/__tests__/setup.ts"],
-        // CSS reaches a test empty unless named here; toastLayout.test.ts reads
-        // this stylesheet's rules, since happy-dom lays nothing out.
-        css: { include: [/src\/styles\/toast\.css/] },
+        // CSS reaches a test empty unless named here. Tests read the stylesheets'
+        // rules, since happy-dom lays nothing out: toastLayout.test.ts the toast's,
+        // colourTokens.test.ts every one (no colour outside the tokens).
+        css: { include: [/src\/styles\/[\w-]+\.css/] },
         coverage: {
             provider: "v8",
             reporter: ["text", "lcov", "html"],

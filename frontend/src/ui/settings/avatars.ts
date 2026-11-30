@@ -22,6 +22,7 @@ import {
 import type { SettingsSection } from "../../types/settings";
 import { applyAvatarPrefs, avatar, discColour, type Mood } from "../avatars";
 import { el, named } from "../dom";
+import { token } from "../colour";
 import { choiceGroup, settingGroup, settingRow, settingSwitch } from "./layout";
 
 /** What each place is called, and what its switch says it does. */
@@ -46,11 +47,11 @@ const STYLE_LABELS: Record<AvatarStyle, string> = { dot: "Dot", state: "Ring", b
 
 /** The moods the sample shows, with the word under each and its dot's colour. */
 const SAMPLE: readonly { mood: Mood; word: string; dot: string }[] = [
-    { mood: "running", word: "running", dot: "#34d399" },
-    { mood: "initializing", word: "starting", dot: "#60a5fa" },
-    { mood: "late", word: "late", dot: "#fbbf24" },
-    { mood: "stopped", word: "stopped", dot: "#4b5563" },
-    { mood: "failed", word: "failed", dot: "#f87171" },
+    { mood: "running", word: "running", dot: token("success") },
+    { mood: "initializing", word: "starting", dot: token("info") },
+    { mood: "late", word: "late", dot: token("warning") },
+    { mood: "stopped", word: "stopped", dot: token("neutral-solid") },
+    { mood: "failed", word: "failed", dot: token("danger") },
 ];
 
 /** Keep `prefs` and show the page by them. */
@@ -103,6 +104,8 @@ function buildDisc(prefs: AvatarPrefs): HTMLElement {
     const isPreset = (DISC_PRESETS as readonly string[]).includes(prefs.disc);
     const colour = named(el("input", "af-avatar-colour"), "avatars-colour", "Any colour");
     colour.type = "color";
+    // A colour input takes a hex value and nothing else, so its default is written out
+    // here rather than named; it is a starting value for the person to change, not a style.
     colour.value = discColour(prefs.disc) ?? "#cb95fa";
     colour.classList.toggle("chosen", !isPreset);
     const presets = choiceGroup(

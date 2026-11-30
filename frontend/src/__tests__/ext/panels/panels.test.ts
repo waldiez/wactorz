@@ -310,10 +310,10 @@ describe("a panel's view", () => {
             );
             document.body.appendChild(chart.element);
 
-            const lines = [...chart.element.querySelectorAll(".af-trend-line")].map(l =>
-                l.getAttribute("stroke"),
+            const lines = [...chart.element.querySelectorAll<SVGElement>(".af-trend-line")].map(
+                l => l.style.stroke,
             );
-            expect(lines).toEqual(["#3987e5", "#ff00ff"]);
+            expect(lines).toEqual(["var(--af-series-1)", "#ff00ff"]);
             expect(chart.element.querySelector(".af-chart-axis")?.textContent).toBe(
                 [3000, 2000, 1000, 0].map(v => v.toLocaleString()).join(""),
             );

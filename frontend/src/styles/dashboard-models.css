@@ -14,12 +14,12 @@
 .af-models-page-title {
   font-size: 20px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-models-lead {
   margin-top: 2px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-models-columns {
   flex: 1;
@@ -42,9 +42,9 @@
 /* A card: the list beside, and each part of the model open. */
 .af-models-side,
 .af-model-card {
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--af-wash);
   padding: 14px 16px;
 }
 .af-models-side-head {
@@ -66,13 +66,13 @@
 }
 .af-models-filter {
   width: 100%;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-line);
   border-radius: 6px;
   padding: 7px 9px;
   font: inherit;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
   margin-bottom: 10px;
 }
 .af-models-list {
@@ -86,15 +86,15 @@
   grid-template-columns: 1fr auto;
   gap: 4px 8px;
   padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 8px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
   text-decoration: none;
 }
 .af-model-row:hover,
 .af-model-row.open {
-  border-color: rgba(56, 189, 248, 0.5);
-  background: rgba(56, 189, 248, 0.06);
+  border-color: var(--af-focus-line);
+  background: var(--af-focus-subtle);
 }
 .af-model-row-name {
   font-weight: 600;
@@ -115,10 +115,10 @@
   color: var(--af-text-dim);
 }
 .af-model-status.serving {
-  color: #34d399;
+  color: var(--af-success);
 }
 .af-model-status.on-trial {
-  color: #fbbf24;
+  color: var(--af-warning);
 }
 .af-model-none {
   font-size: 12px;
@@ -128,7 +128,7 @@
 .af-models-back {
   display: none;
   font-size: 12px;
-  color: #8ab4ff;
+  color: var(--af-info-strong);
   margin-bottom: 8px;
 }
 
@@ -141,18 +141,18 @@
 .af-model-name {
   font-size: 16px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
   overflow-wrap: anywhere;
 }
 .af-model-description {
   margin-top: 4px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-model-warning {
   margin-top: 6px;
   font-size: 12px;
-  color: #f87171;
+  color: var(--af-danger);
 }
 .af-model-actions {
   display: flex;
@@ -166,12 +166,12 @@
   font-size: 12px;
 }
 .af-mini-btn.primary {
-  border-color: #2563eb;
-  background: #2563eb;
-  color: white;
+  border-color: var(--af-info-emphasis);
+  background: var(--af-info-emphasis);
+  color: var(--af-text-on-accent);
 }
 .af-mini-btn.primary:hover {
-  background: #1d4ed8;
+  background: var(--af-info-emphasis-hover);
 }
 .af-model-offer {
   display: inline-flex;
@@ -208,7 +208,7 @@
   left: 24px;
   right: 24px;
   top: calc(var(--af-mark) + 6px + var(--af-dot) / 2);
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 1px solid var(--af-line);
 }
 .af-model-step {
   position: relative;
@@ -217,7 +217,7 @@
   grid-template-rows: var(--af-mark) var(--af-dot) auto;
   justify-items: center;
   row-gap: 6px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--af-text-muted);
 }
 .af-model-mark:empty {
   visibility: hidden;
@@ -234,8 +234,8 @@
   width: var(--af-dot);
   height: var(--af-dot);
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.22);
-  background: #0b1220;
+  border: 2px solid var(--af-line-strong);
+  background: var(--af-surface-raised);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -250,26 +250,26 @@
 .af-model-step.active,
 tr.active .af-model-role,
 .af-model-move.active::before {
-  color: #34d399;
+  color: var(--af-success);
 }
 .af-model-step.active .af-model-dot {
-  border-color: #34d399;
+  border-color: var(--af-success);
 }
 .af-model-step.active .af-model-mark {
-  border: 1px solid rgba(52, 211, 153, 0.5);
-  background: rgba(52, 211, 153, 0.1);
+  border: 1px solid var(--af-success-line);
+  background: var(--af-success-subtle);
 }
 .af-model-step.shadow,
 tr.shadow .af-model-role,
 .af-model-move.shadow::before {
-  color: #fbbf24;
+  color: var(--af-warning);
 }
 .af-model-step.shadow .af-model-dot {
-  border-color: #fbbf24;
+  border-color: var(--af-warning);
 }
 .af-model-step.shadow .af-model-mark {
-  border: 1px solid rgba(251, 191, 36, 0.5);
-  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid var(--af-warning-line);
+  background: var(--af-warning-subtle);
 }
 .af-model-step.previous .af-model-dot {
   border-style: dashed;
@@ -295,7 +295,7 @@ tr.shadow .af-model-role,
 .af-model-past-trials h3 {
   font-size: 14px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-model-past-trials h3 {
   padding-bottom: 10px;
@@ -320,7 +320,7 @@ tr.shadow .af-model-role,
 .af-trial-stat {
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 8px;
 }
 .af-trial-stat-name {
@@ -331,11 +331,11 @@ tr.shadow .af-model-role,
   margin-top: 2px;
   font-size: 16px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
   overflow-wrap: anywhere;
 }
 .af-trial-stat.warn .af-trial-stat-value {
-  color: #fbbf24;
+  color: var(--af-warning);
 }
 .af-trial-stat-detail {
   margin-top: 2px;
@@ -354,7 +354,7 @@ tr.shadow .af-model-role,
 .af-trial-judged-box {
   min-width: 0;
   padding: 10px 14px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 8px;
   overflow-x: auto;
 }
@@ -362,7 +362,7 @@ tr.shadow .af-model-role,
   margin: 0 0 4px;
   font-size: 13px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-trial-judged-basis {
   margin: 0 0 10px;
@@ -373,20 +373,20 @@ tr.shadow .af-model-role,
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 .af-trial-judged-table caption {
   text-align: left;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
   padding-bottom: 6px;
 }
 .af-trial-judged-table th,
 .af-trial-judged-table td {
   text-align: left;
   padding: 5px 16px 5px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--af-line-faint);
   vertical-align: top;
 }
 .af-trial-judged-table thead th {
@@ -410,7 +410,7 @@ tr.shadow .af-model-role,
   color: var(--af-text-dim);
 }
 .af-trial-confusion td.af-trial-confusion-right {
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
   font-weight: 600;
 }
 .af-trial-judged-grid + .af-trial-judged-grid {
@@ -424,7 +424,7 @@ tr.shadow .af-model-role,
 .af-trial-verdict {
   margin: 10px 0 0;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 /* The trial against its policy: one line per term, met or short. */
 .af-trial-policy-terms {
@@ -432,15 +432,15 @@ tr.shadow .af-model-role,
   padding: 0;
   list-style: none;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 .af-trial-policy-terms li {
   padding: 3px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--af-line-faint);
 }
 .af-trial-policy-terms li.met::before {
   content: "✓ ";
-  color: var(--af-ok, #6c6);
+  color: var(--af-success);
 }
 .af-trial-policy-terms li.short::before {
   content: "· ";
@@ -467,14 +467,14 @@ tr.shadow .af-model-role,
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--af-text-muted);
 }
 .af-model-versions caption,
 .af-model-moves h3 {
   text-align: left;
   font-size: 14px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
   padding-bottom: 10px;
 }
 .af-model-versions th {
@@ -485,7 +485,7 @@ tr.shadow .af-model-role,
 }
 .af-model-versions td {
   padding: 8px 10px 8px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--af-line-faint);
   vertical-align: middle;
 }
 .af-model-versions th,
@@ -514,7 +514,7 @@ tr.shadow .af-model-role,
   grid-template-columns: 14px 1fr;
   row-gap: 2px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 .af-model-move::before {
   content: "●";
@@ -530,7 +530,7 @@ tr.shadow .af-model-role,
   color: var(--af-text-dim);
 }
 .af-model-reason {
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
   overflow-wrap: anywhere;
 }
 
@@ -541,16 +541,16 @@ tr.shadow .af-model-role,
   gap: 4px;
   margin-top: 12px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-confirm-reason-input {
   resize: vertical;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-line);
   border-radius: 6px;
   padding: 6px 8px;
   font: inherit;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 
 /* On a phone: the list, or the model open with a way back to it. */

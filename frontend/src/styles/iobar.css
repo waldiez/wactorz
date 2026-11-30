@@ -18,10 +18,10 @@
   gap: 6px;
   padding: 2px 6px 2px 10px;
   border-radius: 6px;
-  background: rgba(37, 99, 235, 0.18);
-  border: 1px solid rgba(37, 99, 235, 0.4);
+  background: var(--af-info-subtle);
+  border: 1px solid var(--af-info-line);
   font-size: 11px;
-  color: #bfdbfe;
+  color: var(--af-info-pale);
 }
 .af-attach-chip-label {
   white-space: nowrap;

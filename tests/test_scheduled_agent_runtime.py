@@ -23,8 +23,9 @@ from typing import Any
 import pytest
 
 from tests.waiting import until
+from wactorz import schedules
 from wactorz.agents import scheduled_agent
-from wactorz.agents.scheduled_agent import ScheduledAgent, _next_fire_cron
+from wactorz.agents.scheduled_agent import ScheduledAgent
 from wactorz.core.actor import ActorState, Message, MessageType
 
 DAILY = {"type": "daily", "at": "17:00", "tz": "UTC"}
@@ -88,7 +89,7 @@ async def _stop_loop(agent: ScheduledAgent) -> None:
 
 class TestValidationAtSpawn:
     def test_a_missing_schedule_is_refused(self, tmp_path: Path) -> None:
-        with pytest.raises(ValueError, match="requires a 'schedule' dict"):
+        with pytest.raises(ValueError, match="must be a dict"):
             ScheduledAgent(schedule=None, persistence_dir=str(tmp_path))
 
     @pytest.mark.parametrize(
@@ -147,7 +148,7 @@ class TestValidationAtSpawn:
         monkeypatch.setitem(sys.modules, "croniter", None)
 
         with pytest.raises(ValueError, match="structured schedule"):
-            _next_fire_cron(datetime.now(UTC), "0 17 * * *")
+            schedules._next_fire_cron(datetime.now(UTC), "0 17 * * *")
 
 
 class TestFiring:
@@ -168,6 +169,7 @@ class TestFiring:
         }
         assert agent.recall("_schedule_state") == {
             "last_fire_iso": fired_at.isoformat(),
+            "last_tick_iso": None,
             "fire_count": 1,
         }
 
@@ -219,6 +221,65 @@ class TestFiring:
         last = agent._last_fire_local(UTC)
 
         assert last == datetime(2026, 9, 17, 17, 0, tzinfo=UTC)
+
+    async def test_a_manual_fire_does_not_end_a_once_after_a_restart(self, tmp_path: Path) -> None:
+        schedule = {"type": "once", "at": _utc_iso(timedelta(days=1)), "tz": "UTC"}
+        first = _agent(tmp_path, schedule)
+        await first.on_start()
+        await _stop_loop(first)
+        await first._fire(now_utc=datetime.now(UTC), manual=True)
+        assert first._upcoming() is not None
+
+        second = _agent(tmp_path, schedule)
+        await second._load_persistent_state()
+        deleted = _record_self_delete(second)
+        await second.on_start()
+        await _settle()
+
+        assert deleted == []
+        assert second._loop_task is not None
+        assert second._upcoming() is not None
+        await _stop_loop(second)
+
+    async def test_a_manual_fire_does_not_move_an_interval_after_a_restart(
+        self, tmp_path: Path
+    ) -> None:
+        first = _agent(tmp_path, {"type": "interval", "seconds": 900})
+        await first.on_start()
+        await _stop_loop(first)
+        await first._fire(now_utc=datetime.now(UTC), manual=True)
+
+        second = _agent(tmp_path, {"type": "interval", "seconds": 900})
+        await second._load_persistent_state()
+        await second.on_start()
+        await _stop_loop(second)
+
+        assert second._last_tick_local() is None
+        assert second._last_fire_local(UTC) is not None
+
+    async def test_state_saved_before_manual_fires_were_kept_apart_counts_every_fire(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _agent(tmp_path, {"type": "interval", "seconds": 900})
+        agent.persist("_schedule_state", {"last_fire_iso": "2026-09-17T17:00:00+00:00"})
+
+        await agent.on_start()
+        await _stop_loop(agent)
+
+        assert agent._last_tick_local() == datetime(2026, 9, 17, 17, 0, tzinfo=UTC)
+
+    async def test_a_saved_moment_that_is_not_text_is_ignored(self, tmp_path: Path) -> None:
+        agent = _agent(tmp_path, {"type": "interval", "seconds": 900})
+        agent.persist(
+            "_schedule_state", {"last_fire_iso": 123, "last_tick_iso": 456, "fire_count": 2}
+        )
+
+        await agent.on_start()
+        await _stop_loop(agent)
+
+        assert agent._last_tick_local() is None
+        assert agent._last_fire_local(UTC) is None
+        assert agent._upcoming() is not None
 
     async def test_an_unreadable_last_fire_is_ignored(self, tmp_path: Path) -> None:
         agent = _agent(tmp_path, DAILY)
@@ -276,10 +337,10 @@ class TestOneShotStart:
     ) -> None:
         agent = _agent(tmp_path, {"type": "once", "at": _utc_iso(timedelta(days=1)), "tz": "UTC"})
 
-        def _broken(_at: str, _tz: Any) -> datetime:
+        def _broken(_spec: Any, _now: datetime, _last: datetime | None) -> datetime:
             raise ValueError("clock unavailable")
 
-        monkeypatch.setattr(scheduled_agent, "_next_fire_once", _broken)
+        monkeypatch.setattr(scheduled_agent, "_next_fire_in", _broken)
 
         await agent.on_start()
 
@@ -296,14 +357,13 @@ class TestRunLoop:
         await agent.on_start()
         await _settle()
 
-        agent._manual_trigger_event.set()
-        for _ in range(50):
-            if _broker(agent).on("schedule/evening/fired"):
-                break
-            await asyncio.sleep(0)
+        await agent.handle_message(
+            Message(type=MessageType.TASK, sender_id="", payload={"action": "trigger"})
+        )
 
         (event,) = _broker(agent).on("schedule/evening/fired")
         assert event["manual"] is True
+        assert agent._state.last_tick_iso is None, "a manual fire does not move the schedule"
         await agent.on_stop()
         assert agent._loop_task is not None and agent._loop_task.done()
 
@@ -331,23 +391,23 @@ class TestRunLoop:
         agent.state = ActorState.RUNNING
         await agent.on_start()
         await _stop_loop(agent)
-        monkeypatch.setattr(scheduled_agent, "_MAX_SLEEP_S", 0.001)
-        rounds: list[int] = []
-        real_compute = agent._compute_next_fire
+        _record_self_delete(agent)
+        monkeypatch.setattr(schedules, "_MAX_SLEEP_S", 0.001)
+        deadlines: list[datetime | None] = []
+        real_next = schedules._next_fire_in
 
-        def _compute(now: datetime, last: datetime | None) -> datetime:
-            rounds.append(1)
-            if len(rounds) == 3:
-                agent.state = ActorState.STOPPED
-            return real_compute(now, last)
+        def _next(spec: Any, now: datetime, last: datetime | None) -> datetime | None:
+            deadlines.append(real_next(spec, now, last))
+            return deadlines[-1] if len(deadlines) < 3 else None  # None ends the ticks
 
-        monkeypatch.setattr(agent, "_compute_next_fire", _compute)
+        monkeypatch.setattr(schedules, "_next_fire_in", _next)
 
         loop = asyncio.create_task(agent._run_loop())
         done, _ = await asyncio.wait({loop}, timeout=5)
 
         assert loop in done
-        assert len(rounds) == 3
+        assert len(deadlines) == 3
+        assert len(set(deadlines)) == 1, "every wake works out the same deadline"
         assert _broker(agent).on("schedule/evening/fired") == []
 
     async def test_an_interval_longer_than_a_wake_fires(
@@ -356,7 +416,7 @@ class TestRunLoop:
         """Each bounded wake recomputes; the deadline must not move with it."""
         agent = _agent(tmp_path, {"type": "interval", "seconds": 1})
         agent.state = ActorState.RUNNING
-        monkeypatch.setattr(scheduled_agent, "_MAX_SLEEP_S", 0.01)
+        monkeypatch.setattr(schedules, "_MAX_SLEEP_S", 0.01)
         await agent.on_start()
 
         await until(lambda: _broker(agent).on("schedule/evening/fired"), "the interval fired")
@@ -371,7 +431,7 @@ class TestRunLoop:
         agent = _agent(tmp_path, {"type": "interval", "seconds": 1})
         agent.persist("_schedule_state", {"last_fire_iso": _utc_iso(-timedelta(days=2))})
         agent.state = ActorState.RUNNING
-        monkeypatch.setattr(scheduled_agent, "_MAX_SLEEP_S", 0.01)
+        monkeypatch.setattr(schedules, "_MAX_SLEEP_S", 0.01)
         before_start = datetime.now(UTC)
         await agent.on_start()
 
@@ -381,26 +441,6 @@ class TestRunLoop:
         first = _broker(agent).on("schedule/evening/fired")[0]
         waited = datetime.fromisoformat(first["fired_at"]) - before_start
         assert waited >= timedelta(seconds=1)
-
-    def test_an_interval_counts_from_a_last_fire_still_ahead_of_the_start(
-        self, tmp_path: Path
-    ) -> None:
-        agent = _agent(tmp_path, {"type": "interval", "every": "15m"})
-        started = datetime(2026, 9, 17, 17, 0, tzinfo=UTC)
-        recent = started - timedelta(minutes=5)
-        stale = started - timedelta(minutes=15)
-
-        assert agent._interval_since(recent, started) == recent
-        assert agent._interval_since(stale, started) == started
-        assert agent._interval_since(None, started) == started
-
-    def test_a_schedule_on_the_clock_keeps_its_last_fire(self, tmp_path: Path) -> None:
-        agent = _agent(tmp_path, DAILY)
-        started = datetime(2026, 9, 17, 17, 0, tzinfo=UTC)
-        stale = started - timedelta(days=3)
-
-        assert agent._interval_since(stale, started) == stale
-        assert agent._interval_since(None, started) is None
 
     async def test_an_error_backs_off_instead_of_ending_the_loop(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -417,11 +457,11 @@ class TestRunLoop:
             agent.state = ActorState.STOPPED
             await real_sleep(0)
 
-        def _broken(now: datetime, last: datetime | None) -> datetime:
+        def _broken(_spec: Any, _now: datetime, _last: datetime | None) -> datetime:
             raise RuntimeError("clock went backwards")
 
         monkeypatch.setattr(scheduled_agent.asyncio, "sleep", _sleep)
-        monkeypatch.setattr(agent, "_compute_next_fire", _broken)
+        monkeypatch.setattr(schedules, "_next_fire_in", _broken)
 
         loop = asyncio.create_task(agent._run_loop())
         done, _ = await asyncio.wait({loop}, timeout=5)
@@ -540,7 +580,7 @@ class TestMessages:
         await _stop_loop(agent)
         return agent
 
-    async def test_trigger_queues_a_manual_fire(self, tmp_path: Path) -> None:
+    async def test_trigger_fires_at_once(self, tmp_path: Path) -> None:
         agent = await self._started(tmp_path, DAILY)
         sent = self._replies(agent)
 
@@ -552,8 +592,9 @@ class TestMessages:
             )
         )
 
-        assert agent._manual_trigger_event.is_set()
-        assert sent == [("main", {"result": "Manual trigger queued for evening", "_task_id": "t1"})]
+        (event,) = _broker(agent).on("schedule/evening/fired")
+        assert event["manual"] is True
+        assert sent == [("main", {"result": "Manual trigger fired for evening", "_task_id": "t1"})]
 
     async def test_info_describes_the_next_fire(self, tmp_path: Path) -> None:
         agent = await self._started(tmp_path, DAILY)
@@ -597,10 +638,10 @@ class TestMessages:
         agent = await self._started(tmp_path, DAILY)
         sent = self._replies(agent)
 
-        def _broken(now: datetime, last: datetime | None) -> datetime:
+        def _broken(_spec: Any, _now: datetime, _last: datetime | None) -> datetime:
             raise ValueError("bad clock")
 
-        monkeypatch.setattr(agent, "_compute_next_fire", _broken)
+        monkeypatch.setattr(scheduled_agent, "_next_fire_in", _broken)
 
         await agent.handle_message(
             Message(type=MessageType.TASK, sender_id="main", payload={"action": "info"})

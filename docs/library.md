@@ -665,6 +665,51 @@ world without saying so. A pipeline declared at module level is found through
 `WACTORZ_PIPELINES=mypkg.flows:watch`, a `wactorz.pipelines` entry point (of a package named in `WACTORZ_EXTENSIONS`), or
 `wactorz.run(pipelines_=[watch])`.
 
+## On a schedule of your own
+
+A pipeline's `schedule` is a scheduled agent ticking a topic. An agent that
+acts on a schedule itself, a run per tick, waits for the ticks with
+`wactorz.schedules` instead, in a task it owns:
+
+```python
+from datetime import datetime
+
+from wactorz.schedules import ticks
+
+class NightlyReport(wactorz.Actor):
+    async def on_start(self) -> None:
+        self.run_detached(self._nightly(), name="nightly")
+
+    async def _nightly(self) -> None:
+        schedule = {"type": "daily", "at": "02:00", "tz": "Europe/Athens"}
+        async for moment in ticks(schedule, last=self._last()):
+            await self.publish("reports/nightly", {"at": moment.isoformat()})
+            self.persist("last_run", moment.isoformat())
+
+    def _last(self) -> datetime | None:
+        saved = self.recall("last_run")
+        return datetime.fromisoformat(saved) if saved else None
+```
+
+The spec is the one a pipeline takes. `ticks` checks it first and raises
+`ScheduleError` for one that cannot run, then sleeps to each fire and yields
+its moment, in the schedule's zone. `last`, the previous fire saved before a
+restart, is what an interval counts from; a recurring schedule never makes up
+a fire missed while it was down, and a `once` ends after its one tick.
+`run_detached` makes the task the actor's, so stopping the actor stops it.
+
+Two calls go with it, for a schedule checked or shown before it runs:
+
+- `check_schedule(spec, *, timezone=None)` raises `ScheduleError` saying what
+  cannot run, a cron expression included.
+- `next_fire(spec, now, last=None, *, timezone=None)` gives the next fire after
+  `now`, or `None` for a `once` that is done.
+
+A zone is the spec's `tz`, else `timezone`, else the system's. A name that is
+not a zone is not refused: a warning names the zone used in its place, and the
+schedule runs at that zone's hours. Check the name yourself first if a mistyped
+one should be an error.
+
 ## From chat
 
 A registered agent is a building block for main and the planner, with nothing
@@ -900,6 +945,7 @@ except NoAnswerError:
 | `Actor.subscribe` | `NotCallableError` | `TypeError` | a callback that cannot be called with a payload |
 | `wactorz.pipeline` | `PipelineError` | `ValueError` | no name, neither steps nor rules, or steps that do not connect, each problem named |
 | `wactorz.pipeline` with rules as dicts, `RuleConfig.from_dict` and its parts' | `RuleError` | `ValueError` | a rule that cannot run as written |
+| `wactorz.schedules.check_schedule`, `wactorz.schedules.next_fire`, `wactorz.schedules.ticks` | `ScheduleError` | `ValueError` | a schedule that cannot run: not a dict, an unknown type, a field missing or malformed, a cron expression without the `cron` extra; for `next_fire` and `ticks`, a time with no zone. An unknown `tz` is not refused: it is logged, naming the zone used instead |
 | `notify_user`, `ask_operator` | `OptionsError` | `ValueError` | options a chat channel cannot show, a question with none and no `free_text=True`, one asked for words that offers options too, or one asked for words on a node that does not enforce main's signature |
 | `notify_user`, `ask_operator` | `UnknownChannelError` | `ValueError` | a channel no interface is called |
 | `wait_for_answer` | `NotFoundError` | `LookupError` | a question this agent did not ask |
@@ -942,6 +988,7 @@ What this guide uses is the surface you can rely on:
 | ---- | ---- |
 | `wactorz.agent` | declare a function as an agent |
 | `wactorz.pipeline` | declare steps, a schedule and rules together |
+| `wactorz.schedules`: `ticks`, `next_fire`, `check_schedule`, `ScheduleError` | an agent's own schedule: wait for each fire, work out the next, check a spec |
 | `wactorz.run`, `wactorz.serve` | start the system from a script, or on a running loop |
 | `wactorz.system` | the running `ActorSystem` (`registry`, `supervisor`), `None` outside a run |
 | `wactorz.ask`, `Actor.ask` | send an agent a task and wait for its reply, from host code or from another agent |

@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-from wactorz.agents.scheduled_agent import (
+from wactorz.agents.scheduled_agent import describe_schedule
+from wactorz.schedules import (
     _next_fire_daily,
     _next_fire_interval,
     _next_fire_once,
@@ -20,7 +21,6 @@ from wactorz.agents.scheduled_agent import (
     _parse_duration,
     _parse_hhmm,
     _resolve_timezone,
-    describe_schedule,
 )
 
 # A Wednesday, so weekday arithmetic has somewhere to go in both directions.

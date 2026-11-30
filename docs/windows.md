@@ -178,7 +178,7 @@ Wactorz needs an MQTT broker. For one on this machine only, run Mosquitto in
 Docker with its no-authentication configuration, published on loopback:
 
 ```powershell
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 ```
 
 Then start Wactorz, with your provider's key in the environment or in a `.env`

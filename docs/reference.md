@@ -1367,7 +1367,7 @@ wactorz
 Wactorz requires an MQTT broker. For one on this machine only, run Mosquitto in Docker with the configuration its image ships for that:
 
 ```bash
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 ```
 
 It accepts anonymous clients, so keep it on `127.0.0.1`. The repository's Docker Compose stack runs a broker with accounts instead (`docker compose up -d`, with `MQTT_PASSWORD` set in `.env`).

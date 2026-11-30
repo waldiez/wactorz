@@ -70,7 +70,7 @@ cp .env.template .env
 # edit .env and set LLM_API_KEY (or whichever provider you use)
 
 # 2. Run an MQTT broker for this machine only, if you do not have one
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 
 # 3. Start Wactorz, from the folder that holds .env
 wactorz
@@ -203,7 +203,7 @@ MONITOR_PORT=8888   # dashboard port, default 8888; WS_PORT is read only when th
 For a broker on this machine only:
 
 ```bash
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 ```
 
 Mosquitto 2 accepts no connections from outside its container unless it is given a configuration, which is what `/mosquitto-no-auth.conf` (shipped in the image) does. That configuration allows anonymous clients, so keep it on `127.0.0.1`. For a broker with accounts, use the repository's Docker Compose stack (`docker compose up -d` starts the broker alone), which needs `MQTT_PASSWORD` set in `.env`.

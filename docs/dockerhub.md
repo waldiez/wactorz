@@ -93,7 +93,7 @@ name: wactorz
 
 services:
   mosquitto:
-    image: eclipse-mosquitto:2.1.2-alpine
+    image: eclipse-mosquitto:2.1.4-alpine
     container_name: wactorz-mosquitto
     restart: unless-stopped
     environment:
@@ -255,7 +255,7 @@ docker run -d --name wactorz-mosquitto `
   --env-file "${PWD}\.env" `
   -v "${PWD}\mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" `
   -v "wactorz-mosquitto-data:/mosquitto/data" `
-  eclipse-mosquitto:2.1.2-alpine `
+  eclipse-mosquitto:2.1.4-alpine `
   /bin/sh -c 'umask 077; mosquitto_passwd -b -c /mosquitto/data/passwd "$MQTT_USERNAME" "$MQTT_PASSWORD" && chown mosquitto:mosquitto /mosquitto/data/passwd && exec mosquitto -c /mosquitto/config/mosquitto.conf'
 ```
 

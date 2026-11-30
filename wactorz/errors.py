@@ -37,6 +37,7 @@ from .core.subscriptions import ConcurrencyError
 from .llm_factory import ProviderUnavailableError
 from .pipelines import NotAPipelineError, PipelineError
 from .plugins import NotAnAgentError
+from .schedules import ScheduleError
 
 __all__ = [
     "AG2Error",
@@ -59,6 +60,7 @@ __all__ = [
     "QuestionIdError",
     "ReplyError",
     "RuleError",
+    "ScheduleError",
     "StartupError",
     "UnknownChannelError",
     "UnnamedModelError",

@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 
 import wactorz
-from wactorz import errors
+from wactorz import errors, schedules
 from wactorz.agents.function_agent import FunctionAgent
 from wactorz.agents.rule_agent import RuleConfig
 from wactorz.core.actor import Actor
@@ -56,6 +56,9 @@ _CALLS: dict[str, Callable[..., Any]] = {
     "recall_bytes": Actor.recall_bytes,
     "FunctionAgent.llm_for": FunctionAgent.llm_for,
     "wactorz.core.integrations.ag2.model_config": ag2.model_config,
+    "wactorz.schedules.check_schedule": schedules.check_schedule,
+    "wactorz.schedules.next_fire": schedules.next_fire,
+    "wactorz.schedules.ticks": schedules.ticks,
 }
 
 #: Raises the code holds that cannot reach the caller, by call, with why.

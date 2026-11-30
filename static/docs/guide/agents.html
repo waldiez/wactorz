@@ -733,12 +733,14 @@ plans, memory, notifications, diagnostics. <code>/help</code> on the dashboard l
 <li><code>timezone</code> kwarg injected by MainActor from the user's <code>pref_timezone</code> fact</li>
 <li>System local timezone</li>
 </ol>
+<p>A name that is not a zone is passed over with a warning naming the zone used instead; the status reply's <code>tz</code> shows it too.</p>
 <h4 id="catch-up-behaviour-on-restart">Catch-up behaviour on restart</h4>
 <ul>
 <li><strong><code>once</code> schedules</strong> — fire if missed within the last 5 minutes; otherwise the agent self-deletes silently.</li>
 <li><strong>Recurring schedules</strong> — never catch up. Resume from the next fire time.</li>
 </ul>
 <p>The internal sleep is bounded to 5 minutes so DST transitions, system clock jumps, and laptop sleep don't strand the agent.</p>
+<p>When it fires is worked out by <code>wactorz.schedules</code>, which an agent of your own can use the same way (see <em>On a schedule of your own</em> in the library guide).</p>
 <hr />
 <h3 id="timeseriescollector-core">TimeSeriesCollector <code>[core]</code></h3>
 <p><strong>File:</strong> <code>wactorz/catalogue_agents/timeseries_collector_agent.py</code></p>

@@ -810,6 +810,46 @@ topic nothing in the pipeline publishes, and not named in <code>inputs</code>, r
 world without saying so. A pipeline declared at module level is found through
 <code>WACTORZ_PIPELINES=mypkg.flows:watch</code>, a <code>wactorz.pipelines</code> entry point (of a package named in <code>WACTORZ_EXTENSIONS</code>), or
 <code>wactorz.run(pipelines_=[watch])</code>.</p>
+<h2 id="on-a-schedule-of-your-own">On a schedule of your own</h2>
+<p>A pipeline's <code>schedule</code> is a scheduled agent ticking a topic. An agent that
+acts on a schedule itself, a run per tick, waits for the ticks with
+<code>wactorz.schedules</code> instead, in a task it owns:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">wactorz.schedules</span><span class="w"> </span><span class="kn">import</span> <span class="n">ticks</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">NightlyReport</span><span class="p">(</span><span class="n">wactorz</span><span class="o">.</span><span class="n">Actor</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">on_start</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">run_detached</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_nightly</span><span class="p">(),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"nightly"</span><span class="p">)</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_nightly</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">schedule</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"daily"</span><span class="p">,</span> <span class="s2">"at"</span><span class="p">:</span> <span class="s2">"02:00"</span><span class="p">,</span> <span class="s2">"tz"</span><span class="p">:</span> <span class="s2">"Europe/Athens"</span><span class="p">}</span>
+        <span class="k">async</span> <span class="k">for</span> <span class="n">moment</span> <span class="ow">in</span> <span class="n">ticks</span><span class="p">(</span><span class="n">schedule</span><span class="p">,</span> <span class="n">last</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_last</span><span class="p">()):</span>
+            <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">publish</span><span class="p">(</span><span class="s2">"reports/nightly"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"at"</span><span class="p">:</span> <span class="n">moment</span><span class="o">.</span><span class="n">isoformat</span><span class="p">()})</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="s2">"last_run"</span><span class="p">,</span> <span class="n">moment</span><span class="o">.</span><span class="n">isoformat</span><span class="p">())</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_last</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">saved</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">recall</span><span class="p">(</span><span class="s2">"last_run"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromisoformat</span><span class="p">(</span><span class="n">saved</span><span class="p">)</span> <span class="k">if</span> <span class="n">saved</span> <span class="k">else</span> <span class="kc">None</span>
+</code></pre></div>
+
+<p>The spec is the one a pipeline takes. <code>ticks</code> checks it first and raises
+<code>ScheduleError</code> for one that cannot run, then sleeps to each fire and yields
+its moment, in the schedule's zone. <code>last</code>, the previous fire saved before a
+restart, is what an interval counts from; a recurring schedule never makes up
+a fire missed while it was down, and a <code>once</code> ends after its one tick.
+<code>run_detached</code> makes the task the actor's, so stopping the actor stops it.</p>
+<p>Two calls go with it, for a schedule checked or shown before it runs:</p>
+<ul>
+<li><code>check_schedule(spec, *, timezone=None)</code> raises <code>ScheduleError</code> saying what
+  cannot run, a cron expression included.</li>
+<li><code>next_fire(spec, now, last=None, *, timezone=None)</code> gives the next fire after
+  <code>now</code>, or <code>None</code> for a <code>once</code> that is done.</li>
+</ul>
+<p>A zone is the spec's <code>tz</code>, else <code>timezone</code>, else the system's. A name that is
+not a zone is not refused: a warning names the zone used in its place, and the
+schedule runs at that zone's hours. Check the name yourself first if a mistyped
+one should be an error.</p>
 <h2 id="from-chat">From chat</h2>
 <p>A registered agent is a building block for main and the planner, with nothing
 more to declare than the decorator already says.</p>
@@ -1087,6 +1127,12 @@ NotFoundError</code> does. The message always says what went wrong.</p>
 <td>a rule that cannot run as written</td>
 </tr>
 <tr>
+<td><code>wactorz.schedules.check_schedule</code>, <code>wactorz.schedules.next_fire</code>, <code>wactorz.schedules.ticks</code></td>
+<td><code>ScheduleError</code></td>
+<td><code>ValueError</code></td>
+<td>a schedule that cannot run: not a dict, an unknown type, a field missing or malformed, a cron expression without the <code>cron</code> extra; for <code>next_fire</code> and <code>ticks</code>, a time with no zone. An unknown <code>tz</code> is not refused: it is logged, naming the zone used instead</td>
+</tr>
+<tr>
 <td><code>notify_user</code>, <code>ask_operator</code></td>
 <td><code>OptionsError</code></td>
 <td><code>ValueError</code></td>
@@ -1197,6 +1243,10 @@ it refuses in its reply in the same way.</p>
 <tr>
 <td><code>wactorz.pipeline</code></td>
 <td>declare steps, a schedule and rules together</td>
+</tr>
+<tr>
+<td><code>wactorz.schedules</code>: <code>ticks</code>, <code>next_fire</code>, <code>check_schedule</code>, <code>ScheduleError</code></td>
+<td>an agent's own schedule: wait for each fire, work out the next, check a spec</td>
 </tr>
 <tr>
 <td><code>wactorz.run</code>, <code>wactorz.serve</code></td>

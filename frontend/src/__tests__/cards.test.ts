@@ -61,7 +61,7 @@ describe("buildStatCards", () => {
             const card = c.querySelectorAll(".af-stat-card")[2]!;
             return {
                 detail: card.querySelector(".af-stat-detail")!.textContent!,
-                accent: (card as HTMLElement).style.borderColor,
+                accent: card.querySelector<HTMLElement>(".af-stat-value")!.style.color,
             };
         };
 

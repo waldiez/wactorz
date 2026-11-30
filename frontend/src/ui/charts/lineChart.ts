@@ -320,7 +320,7 @@ function drawSeries(root: SVGSVGElement, series: readonly Series[], mode: DrawMo
     for (const s of series) {
         if (s.spread?.length) {
             const band = line(spreadPath(s.spread, scale), "none", "af-chart-spread");
-            band.setAttribute("fill", s.color);
+            band.style.fill = s.color;
             root.appendChild(band);
         }
         root.appendChild(line(modePath(s.points, mode, scale), s.color, `af-trend-line ${mode}`));

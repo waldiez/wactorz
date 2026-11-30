@@ -66,7 +66,7 @@
   .af-chat-sidebar {
     width: 100%;
     border-right: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    border-bottom: 1px solid var(--af-line-faint);
     /* show sidebar by default; pane hidden */
   }
   .af-chat-pane {

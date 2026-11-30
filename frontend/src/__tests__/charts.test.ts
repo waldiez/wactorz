@@ -143,7 +143,7 @@ describe("what is marked on a chart", () => {
         const chart = new LineChart([{ ...series([1, 2, 1]), spread }], OPTIONS);
         const band = chart.element.querySelector(".af-chart-spread");
 
-        expect(band?.getAttribute("fill")).toBe("#3987e5");
+        expect((band as SVGElement | null)?.style.fill).toBe("#3987e5");
         expect(frameOf([{ ...series([1, 2, 1]), spread }], OPTIONS, null)?.hi).toBe(2.5);
     });
 });

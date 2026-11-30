@@ -95,7 +95,18 @@ describe("ToastManager (DOM)", () => {
         const t = await freshToast();
         t.show({ type: "spawn", title: "Agent", message: "spawned" });
         const el = document.querySelector<HTMLElement>(".wz-toast__strip")!;
-        expect(el.style.background).toContain("10b981"); // spawn green
+        expect(el.style.background).toContain("var(--af-toast-spawn-start)");
+    });
+
+    it("writes the initials dark on a warm avatar and white on a cool one", async () => {
+        const t = await freshToast();
+        t.show({ type: "spawn", title: "Agent", message: "spawned" });
+        t.show({ type: "alert-error", title: "Agent", message: "failed" });
+        const [warm, cool] = [...document.querySelectorAll<HTMLElement>(".wz-toast__avatar")];
+        expect(warm?.style.color).toBe("var(--af-toast-spawn-initials)");
+        expect(warm?.style.textShadow).toBe("none");
+        expect(cool?.style.color).toBe("var(--af-toast-error-initials)");
+        expect(cool?.style.textShadow).toBe("");
     });
 
     it("show() renders escaped title and message", async () => {

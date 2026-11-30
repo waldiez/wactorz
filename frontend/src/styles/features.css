@@ -9,7 +9,7 @@
   display: none;
   align-items: center;
   justify-content: center;
-  background: rgba(8, 12, 24, 0.72);
+  background: var(--af-scrim);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
@@ -23,30 +23,30 @@
   gap: 10px;
   padding: 48px 64px;
   border-radius: 20px;
-  border: 2px dashed rgba(167, 139, 250, 0.5);
-  background: rgba(20, 26, 44, 0.9);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  border: 2px dashed var(--af-highlight-line);
+  background: var(--af-surface-overlay);
+  box-shadow: 0 24px 80px var(--af-shadow);
   pointer-events: none;
   text-align: center;
 }
 .af-drop-icon {
   font-size: 44px;
   line-height: 1;
-  color: #a78bfa;
+  color: var(--af-highlight);
 }
 .af-drop-title {
   font-size: 18px;
   font-weight: 600;
-  color: #e8ecff;
+  color: var(--af-text);
 }
 .af-drop-sub {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--af-text-dim);
 }
 .af-drop-list {
   margin-top: 6px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
 }
 
 /* ── Attach button ────────────────────────────────────────────────────────── */
@@ -55,9 +55,9 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--af-line);
+  background: var(--af-fill);
+  color: var(--af-text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -71,8 +71,8 @@
   display: none;
 }
 .af-attach-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: var(--af-fill-strong);
+  color: var(--af-text-strong);
 }
 
 /* A thumb's reach, as the composer's other buttons (responsive.css). */
@@ -94,7 +94,7 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(8, 12, 24, 0.82);
+  background: var(--af-scrim);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
@@ -102,10 +102,10 @@
   max-width: 420px;
   padding: 28px 32px;
   border-radius: 16px;
-  border: 1px solid rgba(248, 113, 113, 0.35);
-  background: rgba(20, 26, 44, 0.95);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
-  color: #e2e8f0;
+  border: 1px solid var(--af-danger-line);
+  background: var(--af-surface-overlay);
+  box-shadow: 0 24px 80px var(--af-shadow);
+  color: var(--af-text);
 }
 .af-dead-session-card h2 {
   margin: 0 0 12px;
@@ -116,10 +116,10 @@
   margin: 0 0 10px;
   font-size: 13px;
   line-height: 1.5;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--af-text-muted);
 }
 .af-dead-session-how {
   margin-bottom: 0 !important;
   font-weight: 500;
-  color: #e2e8f0 !important;
+  color: var(--af-text) !important;
 }

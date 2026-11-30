@@ -11,6 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **The dashboard's colours are named for their jobs, and every text keeps 4.5:1.** Each colour is one token in `frontend/src/styles/base.css` (`--af-text-muted`, `--af-warning-subtle`, `--af-surface-overlay`...), so a theme can change them in one place; near-identical shades are merged, which leaves most views a shade different at most. White text now sits only on fills that keep it readable: the send buttons darken on hover instead of lightening, the stop button is a deeper amber, a notification's initials are dark on the warm avatars and white on a slightly deeper gradient on the cool ones, and the chat's back button is no longer below the contrast floor. A test refuses a colour written outside the tokens, and checks every text colour against every surface.
+
 - **A scheduled agent's manual trigger fires at once, and does not move the schedule.** `{"action": "trigger"}` publishes the fire (marked `manual`) before it replies "Manual trigger fired"; an interval still counts from the schedule's own last fire, as the trigger's description always said.
 
 ### Fixed

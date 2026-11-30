@@ -10,10 +10,10 @@
   bottom: 0;
   display: none;
   flex-direction: column;
-  background: #050818;
+  background: var(--af-bg);
   z-index: 160;
   overflow: hidden;
-  color: rgba(255, 255, 255, 0.88);
+  color: var(--af-text);
   font-size: 13px;
 }
 .cd-root.cd-visible {
@@ -26,8 +26,8 @@
   align-items: center;
   gap: 12px;
   padding: 8px 14px;
-  border-bottom: 1px solid rgba(37, 99, 235, 0.2);
-  background: rgba(5, 10, 24, 0.95);
+  border-bottom: 1px solid var(--af-info-line);
+  background: var(--af-surface-bar);
   flex-shrink: 0;
 }
 .af-header-left {
@@ -51,7 +51,7 @@
 .af-title {
   font-size: 14px;
   font-weight: 600;
-  color: #93c5fd;
+  color: var(--af-info-strong);
   letter-spacing: 0.03em;
 }
 
@@ -74,20 +74,20 @@
   border: 1px solid;
 }
 .af-conn-live {
-  color: #22d3a0;
-  border-color: rgba(34, 211, 160, 0.35);
-  background: rgba(34, 211, 160, 0.08);
+  color: var(--af-success);
+  border-color: var(--af-success-line);
+  background: var(--af-success-subtle);
 }
 .af-conn-connecting {
-  color: #60a5fa;
-  border-color: rgba(96, 165, 250, 0.35);
-  background: rgba(96, 165, 250, 0.08);
+  color: var(--af-info);
+  border-color: var(--af-info-line);
+  background: var(--af-info-subtle);
   animation: af-connecting-blink 1s ease-in-out infinite;
 }
 .af-conn-disconnected {
-  color: #a78bfa;
-  border-color: rgba(167, 139, 250, 0.35);
-  background: rgba(167, 139, 250, 0.08);
+  color: var(--af-highlight);
+  border-color: var(--af-highlight-line);
+  background: var(--af-highlight-subtle);
 }
 @keyframes af-connecting-blink {
   0%,
@@ -101,7 +101,7 @@
 
 .af-health {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--af-text-dim);
 }
 .af-view-btn {
   display: inline-flex;
@@ -110,9 +110,9 @@
   font-size: 12px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--af-line-faint);
   background: transparent;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--af-text-dim);
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -150,13 +150,13 @@
 }
 
 .af-view-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.85);
+  background: var(--af-fill);
+  color: var(--af-text);
 }
 .af-view-btn.active {
-  background: rgba(37, 99, 235, 0.2);
-  border-color: rgba(37, 99, 235, 0.5);
-  color: #93c5fd;
+  background: var(--af-info-subtle);
+  border-color: var(--af-info-line-strong);
+  color: var(--af-info-strong);
 }
 
 /* ── Header popover (reset) ──────────────────────────────────────────────────── */
@@ -169,7 +169,7 @@
   padding: 14px 16px;
   min-width: 230px;
   border-radius: 14px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 32px var(--af-shadow);
 }
 .af-audio-popover.open {
   display: flex;
@@ -182,8 +182,8 @@
   display: none; /* shown via @media below */
   flex-shrink: 0;
   position: relative;
-  background: rgba(4, 8, 20, 0.97);
-  border-top: 1px solid rgba(37, 99, 235, 0.2);
+  background: var(--af-surface-overlay);
+  border-top: 1px solid var(--af-info-line);
 }
 .af-bottom-tab {
   flex: 1;
@@ -199,12 +199,12 @@
   background: none;
   border: none;
   cursor: pointer;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
   transition: color 0.15s;
   font-family: inherit;
 }
 .af-bottom-tab.active {
-  color: #93c5fd;
+  color: var(--af-info-strong);
 }
 .af-bottom-tab:active {
   opacity: 0.7;
@@ -228,8 +228,8 @@
   right: 0;
   min-width: 140px;
   padding: 8px;
-  background: rgba(8, 14, 30, 0.97);
-  border: 1px solid rgba(37, 99, 235, 0.2);
+  background: var(--af-surface-overlay);
+  border: 1px solid var(--af-info-line);
   border-radius: 12px 12px 0 0;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -248,8 +248,8 @@
   font-size: 13px;
 }
 .af-bottom-sheet-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.9);
+  background: var(--af-fill);
+  color: var(--af-text);
 }
 
 .af-body {
@@ -269,27 +269,27 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--af-scrim);
 }
 .af-confirm {
   width: 100%;
   max-width: 380px;
   padding: 18px;
   border-radius: 12px;
-  border: 1px solid rgba(248, 113, 113, 0.28);
-  background: #0f172a;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.55);
+  border: 1px solid var(--af-danger-line);
+  background: var(--af-surface-raised);
+  box-shadow: 0 12px 48px var(--af-shadow);
 }
 .af-confirm-title {
   font-size: 14px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-confirm-message {
   margin-top: 8px;
   font-size: 12px;
   line-height: 1.5;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
   /* An agent is named by whoever spawned it, so the name can be long and
      unbroken; without this it would push the box past its own width. */
   overflow-wrap: anywhere;
@@ -302,7 +302,7 @@
 }
 /* The dialog traps focus, so this outline is the only cue a keyboard user has. */
 .af-confirm-actions .af-mini-btn:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--af-focus);
   outline-offset: 2px;
 }
 

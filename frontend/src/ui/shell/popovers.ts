@@ -74,7 +74,7 @@ function buildResetButton(
         "display:flex;align-items:center;gap:8px;width:100%;",
         "padding:6px 8px;margin-bottom:3px;border-radius:6px;",
         "font-size:12px;text-align:left;transition:background .15s;",
-        danger ? "color:#f87171;" : "",
+        danger ? "color:var(--af-danger);" : "",
     ].join("");
     // The icon is fixed markup; the label is kept as its own element so the
     // confirm step can rewrite it without reparsing the button.
@@ -101,7 +101,7 @@ function buildResetButton(
             armResets.forEach(fn => fn !== disarm && fn());
             armed = true;
             span.textContent = `Confirm ${label.toLowerCase()}?`;
-            btn.style.background = danger ? "rgba(248,113,113,.15)" : "rgba(255,255,255,.1)";
+            btn.style.background = danger ? "var(--af-danger-subtle)" : "var(--af-fill-strong)";
             armTimer = setTimeout(disarm, 3000);
             return;
         }
@@ -163,7 +163,7 @@ export function buildResetPopover(): ResetPopover {
             }
             if (spec.danger) {
                 const hr = el("div");
-                hr.style.cssText = "height:1px;background:rgba(255,255,255,.08);margin:6px 0 8px;";
+                hr.style.cssText = "height:1px;background:var(--af-line-faint);margin:6px 0 8px;";
                 pop.appendChild(hr);
             }
             pop.appendChild(buildResetButton(pop, armResets, spec, whom));

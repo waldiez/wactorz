@@ -11,13 +11,161 @@
 }
 
 /* ── Colour tokens ──────────────────────────────────────────────────── */
+/* Every colour the dashboard draws is one of these, named for its job, so a
+   theme gives each name another value and nothing else changes. A test
+   (colourTokens.test.ts) refuses a colour written anywhere else. A faded
+   variant of a token is a color-mix() of it, never a new literal.
+
+   Text is checked at 4.5:1 (WCAG AA) on every surface below; white text sits
+   only on an -emphasis fill, which holds 4.5:1 in every state. A -solid fill
+   is for strips, bars, dots and gradients, and carries no text. */
 :root {
-  /* Secondary text: times, hints, small labels, placeholders. The dimmest white
-     that keeps 4.5:1 (WCAG AA) on the page's and the panels' dark backgrounds,
-     so nothing dimmer is used for text. */
+  /* Text, strongest to faintest. */
+  --af-text-on-accent: #fff; /* on an -emphasis fill or an avatar: white in every theme */
+  --af-text-strong: #fff; /* hover, selected, pressed */
+  --af-text: #e0e8ff; /* body and headings */
+  --af-text-muted: rgba(255, 255, 255, 0.75);
+  --af-text-soft: rgba(255, 255, 255, 0.65);
+  /* Times, hints, small labels, placeholders: the dimmest text that keeps
+     4.5:1 on every surface, so nothing dimmer is used for words. */
   --af-text-dim: rgba(255, 255, 255, 0.5);
+  --af-text-disabled: rgba(255, 255, 255, 0.3); /* disabled controls, exempt from contrast */
+  --af-text-on-light: #10131a; /* on a light badge */
+  --af-text-hint: rgba(147, 197, 253, 0.7); /* ghost text: what Tab would complete */
+
+  /* Lines and fills that lighten what they sit on. */
+  --af-line-strong: rgba(255, 255, 255, 0.2);
+  --af-line: rgba(255, 255, 255, 0.12);
+  --af-line-faint: rgba(255, 255, 255, 0.07);
+  --af-fill-strong: rgba(255, 255, 255, 0.12);
+  --af-fill: rgba(255, 255, 255, 0.07);
+  --af-fill-faint: rgba(255, 255, 255, 0.04);
+  --af-wash: rgba(255, 255, 255, 0.02); /* a large area's tint: a canvas, a list's panel */
+  --af-control: rgba(255, 255, 255, 0.75); /* a control's moving part: a switch's knob */
+  --af-waiting-dot: rgba(255, 255, 255, 0.55); /* the dots that say a reply is coming */
+
+  /* Surfaces, from the page up. */
+  --af-bg: #050818;
+  --af-surface-bar: rgba(5, 10, 24, 0.92); /* header, input bar, host bar */
+  --af-surface: rgba(10, 15, 40, 0.72); /* glass panels */
+  --af-surface-solid: rgba(7, 12, 24, 0.94); /* the overview's panels */
+  --af-surface-raised: #0d1a38; /* selects, insets, tips */
+  --af-surface-overlay: rgba(9, 18, 40, 0.97); /* popovers, menus, sheets */
+  --af-toast-surface: rgba(12, 12, 20, 0.95); /* a notification: near-black, apart from the navy */
+  --af-card-from: rgba(13, 26, 56, 0.7); /* an agent card's gradient */
+  --af-card-to: rgba(20, 40, 80, 0.85);
+  --af-node: #161b25; /* a box on the Wiring graph, greyer than the panels */
+  --af-node-source: #1d1830; /* a source's box */
+  --af-node-ring: #0b0e14; /* the ring that cuts a handle out of its line */
+  --af-scrim: rgba(0, 0, 0, 0.7); /* behind a dialog or the lightbox */
+  --af-shade: rgba(0, 0, 0, 0.35); /* darkening under code and labels */
+  --af-shadow: rgba(0, 0, 0, 0.5);
+
+  /* States. Each: the colour for text and icons, -strong for emphasised text,
+     -solid for graphics, -subtle a translucent fill, -line a translucent border. */
+  --af-info: #60a5fa;
+  --af-info-strong: #93c5fd;
+  --af-info-pale: #dbeafe;
+  --af-info-solid: #3b82f6;
+  --af-info-emphasis: #2563eb; /* the primary action */
+  --af-info-emphasis-hover: #1d4ed8; /* darker on hover, never lighter */
+  --af-info-subtle: rgba(37, 99, 235, 0.18);
+  --af-info-muted: rgba(37, 99, 235, 0.3); /* selected */
+  --af-info-line: rgba(37, 99, 235, 0.3);
+  --af-info-line-strong: rgba(37, 99, 235, 0.55);
+  --af-success: #34d399;
+  --af-success-strong: #dcfce7;
+  --af-success-solid: #10b981;
+  --af-success-subtle: rgba(52, 211, 153, 0.1);
+  --af-success-muted: rgba(52, 211, 153, 0.22); /* chosen */
+  --af-success-line: rgba(52, 211, 153, 0.35);
+  --af-success-line-strong: rgba(52, 211, 153, 0.7);
+  --af-warning: #fbbf24;
+  --af-warning-strong: #fde68a;
+  --af-warning-solid: #f59e0b;
+  --af-warning-emphasis: #b45309; /* stopping something in progress */
+  --af-warning-emphasis-hover: #92400e;
+  --af-warning-subtle: rgba(251, 191, 36, 0.12);
+  --af-warning-line: rgba(251, 191, 36, 0.35);
+  --af-caution: #fb923c; /* a step past warning: a topic nobody produces */
+  --af-danger: #f87171;
+  --af-danger-strong: #fca5a5;
+  --af-danger-solid: #ef4444;
+  --af-danger-subtle: rgba(239, 68, 68, 0.15);
+  --af-danger-muted: rgba(239, 68, 68, 0.28); /* hovered */
+  --af-danger-line: rgba(248, 113, 113, 0.35);
+  --af-danger-line-strong: rgba(248, 113, 113, 0.6);
+  --af-critical: #f43f5e; /* past an error: the feed's critical level, a failure's flash */
+  --af-critical-subtle: rgba(244, 63, 94, 0.08);
+  /* The second accent, with no state of its own: conversations, the person,
+     the connection, welcome. */
+  --af-highlight: #a78bfa;
+  --af-highlight-strong: #c4b5fd;
+  --af-highlight-solid: #8b5cf6;
+  --af-highlight-subtle: rgba(139, 92, 246, 0.15);
+  --af-highlight-line: rgba(167, 139, 250, 0.35);
   /* The ring around whatever has keyboard focus. */
   --af-focus: #38bdf8;
+  --af-focus-subtle: rgba(56, 189, 248, 0.08);
+  --af-focus-line: rgba(56, 189, 248, 0.5);
+  --af-neutral: #94a3b8; /* unknown, not yet heard from */
+  --af-neutral-solid: #4b5563; /* stopped */
+
+  /* Categories: told apart from each other, with no state. */
+  --af-series-1: #3987e5;
+  --af-series-2: #d95926;
+  --af-series-3: #199e70;
+  --af-meter-cpu-start: #f59e0b;
+  --af-meter-cpu-end: #fcd34d;
+  --af-meter-mem-start: #6366f1;
+  --af-meter-mem-end: #818cf8;
+
+  /* Notifications, by type: the strip and progress bar (-start, -end), the
+     badge, and the avatar with its initials, which keep 4.5:1 on it: dark on
+     the warm gradients, white on the cool ones. */
+  --af-toast-chat-start: var(--af-warning-solid);
+  --af-toast-chat-end: #f97316;
+  --af-toast-chat-avatar-start: var(--af-warning-solid);
+  --af-toast-chat-avatar-end: #ea580c;
+  --af-toast-chat-initials: var(--af-text-on-light);
+  --af-toast-chat-badge: var(--af-warning);
+  --af-toast-chat-badge-bg: rgba(245, 158, 11, 0.15);
+  --af-toast-spawn-start: var(--af-success-solid);
+  --af-toast-spawn-end: #06b6d4;
+  --af-toast-spawn-avatar-start: var(--af-success-solid);
+  --af-toast-spawn-avatar-end: #0891b2;
+  --af-toast-spawn-initials: var(--af-text-on-light);
+  --af-toast-spawn-badge: var(--af-success);
+  --af-toast-spawn-badge-bg: rgba(16, 185, 129, 0.15);
+  --af-toast-error-start: var(--af-danger-solid);
+  --af-toast-error-end: var(--af-critical);
+  --af-toast-error-avatar-start: #dc2626;
+  --af-toast-error-avatar-end: #e11d48;
+  --af-toast-error-initials: var(--af-text-on-accent);
+  --af-toast-error-badge: var(--af-danger);
+  --af-toast-error-badge-bg: var(--af-danger-subtle);
+  --af-toast-warning-start: var(--af-warning-solid);
+  --af-toast-warning-end: #eab308;
+  --af-toast-warning-avatar-start: var(--af-warning-solid);
+  --af-toast-warning-avatar-end: #ca8a04;
+  --af-toast-warning-initials: var(--af-text-on-light);
+  --af-toast-warning-badge: var(--af-warning);
+  --af-toast-warning-badge-bg: rgba(245, 158, 11, 0.15);
+  --af-toast-welcome-start: var(--af-highlight-solid);
+  --af-toast-welcome-mid: #6366f1;
+  --af-toast-welcome-end: var(--af-info-solid);
+  --af-toast-welcome-avatar-start: #7c3aed;
+  --af-toast-welcome-avatar-end: #4f46e5;
+  --af-toast-welcome-initials: var(--af-text-on-accent);
+  --af-toast-welcome-badge: var(--af-highlight);
+  --af-toast-welcome-badge-bg: var(--af-highlight-subtle);
+  --af-toast-system-start: #6366f1;
+  --af-toast-system-end: var(--af-highlight-solid);
+  --af-toast-system-avatar-start: #4f46e5;
+  --af-toast-system-avatar-end: #7c3aed;
+  --af-toast-system-initials: var(--af-text-on-accent);
+  --af-toast-system-badge: #818cf8;
+  --af-toast-system-badge-bg: rgba(99, 102, 241, 0.15);
 }
 
 /* Text fields mark focus with a ring as well as their border colour: a border
@@ -37,17 +185,17 @@ body {
   overflow: hidden;
   overflow-x: hidden; /* explicit — iOS Safari ignores the shorthand */
   overscroll-behavior: none; /* prevent rubber-band / pull-to-refresh scroll */
-  background: #050818;
+  background: var(--af-bg);
   font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  color: #e0e8ff;
+  color: var(--af-text);
 }
 
 /* ── Glass panel base ───────────────────────────────────────────────── */
 .glass {
-  background: rgba(10, 15, 40, 0.72);
+  background: var(--af-surface);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(100, 160, 255, 0.18);
+  border: 1px solid var(--af-info-line);
   border-radius: 12px;
 }
 

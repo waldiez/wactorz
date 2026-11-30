@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **An interval schedule longer than five minutes fires.** A scheduled agent or pipeline on `{"type": "interval", "seconds": 900}` never fired when it had not fired before, nor after a restart that missed a fire: the agent wakes at least every five minutes to check the clock, and each wake counted the interval from that moment again, so the next fire stayed ahead of it. An interval now counts from its last fire, or from when the agent started; a fire missed while it was down is still not caught up, and the next one comes a whole interval after the start.
+
 ## [0.8.1] - 2026-11-28
 
 Wactorz 0.8.1 adds free-text questions in the Inbox, introductions and optional avatars in agent chat, and per-agent language-model choices. It also improves Home Assistant reconnection, MQTT namespace isolation, and language-model cost accounting.

@@ -285,18 +285,29 @@ def _next_on_weekday(now_local: datetime, weekday: int, h: int, m: int) -> datet
     return candidate
 
 
-def _next_fire_interval(now_local: datetime, seconds: int, last_fire: datetime | None) -> datetime:
-    """Next fire time for an interval schedule.
-    If we've fired before, fire `seconds` after the last fire.
-    Otherwise, fire `seconds` from now.
+def _next_fire_interval(now_local: datetime, seconds: int, since: datetime | None) -> datetime:
+    """Next fire time for an interval schedule: `seconds` after `since`, or after now without it.
+
+    The result may be at or before `now_local`: an overdue fire, due at once. Which moment
+    to count from (the last fire, or when the agent started) is the caller's choice, and it
+    must stay the same across wakes: counting from now on every wake would move the deadline
+    ahead of the clock for good.
     """
     if seconds <= 0:
         raise ScheduleError.interval_not_positive(seconds)
-    if last_fire is not None:
-        cand = last_fire + timedelta(seconds=seconds)
-        if cand > now_local:
-            return cand
-    return now_local + timedelta(seconds=seconds)
+    return (since or now_local) + timedelta(seconds=seconds)
+
+
+def _interval_seconds(spec: dict[str, Any]) -> int:
+    """The seconds between an interval schedule's fires, from any of the forms it accepts."""
+    secs = spec.get("seconds") or spec.get("every_seconds")
+    if secs is None:
+        # Allow {"every": "30m"} as a convenience
+        every = spec.get("every", "")
+        secs = _parse_duration(every) if every else None
+    if not isinstance(secs, (int, float)):
+        raise ScheduleError.interval_not_a_number(secs)
+    return int(secs)
 
 
 def _next_fire_once(at: str, tzinfo: Any) -> datetime:
@@ -383,6 +394,9 @@ class ScheduledAgent(Actor):
         self._loop_task: asyncio.Task[Any] | None = None
         # Used by handle_message for manual trigger/inspect commands
         self._manual_trigger_event: asyncio.Event = asyncio.Event()
+        # When the scheduling loop began: what an interval with no usable last fire counts
+        # from, in the loop and in the status reply alike.
+        self._loop_started: datetime | None = None
 
     # ── Lifecycle ──────────────────────────────────────────────────────────
 
@@ -464,12 +478,15 @@ class ScheduledAgent(Actor):
 
         Wake bounded to _MAX_SLEEP_S so DST transitions / clock jumps /
         laptop sleep don't leave us stranded. On wake we always recompute
-        from current time, never trust an accumulated deadline.
+        from current time, never trust an accumulated deadline. An interval
+        counts from a fixed moment (see `_interval_since`), so recomputing
+        gives the same deadline until it fires.
         """
+        self._loop_started = started = datetime.now(self._tz)
         while self.state.value not in ("stopped", "failed"):
             try:
                 now_local = datetime.now(self._tz)
-                last_fire = self._last_fire_local(now_local.tzinfo)
+                last_fire = self._interval_since(self._last_fire_local(now_local.tzinfo), started)
                 next_fire = self._compute_next_fire(now_local, last_fire)
                 wait_s = (next_fire - now_local).total_seconds()
                 if wait_s <= 0:
@@ -535,6 +552,20 @@ class ScheduledAgent(Actor):
         except Exception:
             return None
 
+    def _interval_since(self, last_fire: datetime | None, started: datetime) -> datetime | None:
+        """The moment an interval schedule counts its next fire from; `last_fire` for any other.
+
+        The last fire, while its next one is still ahead of `started`; otherwise `started`
+        itself. Recurring schedules never catch up, so a fire missed while the agent was down
+        is not fired at start: the first one comes a whole interval after it.
+        """
+        if (self._schedule.get("type") or "").strip().lower() != "interval":
+            return last_fire
+        interval = timedelta(seconds=_interval_seconds(self._schedule))
+        if last_fire is not None and last_fire + interval > started:
+            return last_fire
+        return started
+
     def _compute_next_fire(self, now_local: datetime, last_fire: datetime | None) -> datetime:
         """Dispatch to the right next-fire calculator based on schedule type."""
         spec = self._schedule
@@ -554,14 +585,7 @@ class ScheduledAgent(Actor):
             return _next_fire_weekly(now_local, at, days)
 
         if stype == "interval":
-            secs = spec.get("seconds") or spec.get("every_seconds")
-            if secs is None:
-                # Allow {"every": "30m"} as a convenience
-                every = spec.get("every", "")
-                secs = _parse_duration(every) if every else None
-            if not isinstance(secs, (int, float)):
-                raise ScheduleError.interval_not_a_number(secs)
-            return _next_fire_interval(now_local, int(secs), last_fire)
+            return _next_fire_interval(now_local, _interval_seconds(spec), last_fire)
 
         if stype == "once":
             at = spec.get("at")
@@ -658,7 +682,9 @@ class ScheduledAgent(Actor):
         if action in ("info", "next", "status"):
             try:
                 now_local = datetime.now(self._tz)
-                last = self._last_fire_local(now_local.tzinfo)
+                last = self._interval_since(
+                    self._last_fire_local(now_local.tzinfo), self._loop_started or now_local
+                )
                 next_fire = self._compute_next_fire(now_local, last)
                 info = {
                     "name": self.name,

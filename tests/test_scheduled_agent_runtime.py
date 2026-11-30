@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from tests.waiting import until
 from wactorz.agents import scheduled_agent
 from wactorz.agents.scheduled_agent import ScheduledAgent, _next_fire_cron
 from wactorz.core.actor import ActorState, Message, MessageType
@@ -349,6 +350,58 @@ class TestRunLoop:
         assert len(rounds) == 3
         assert _broker(agent).on("schedule/evening/fired") == []
 
+    async def test_an_interval_longer_than_a_wake_fires(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each bounded wake recomputes; the deadline must not move with it."""
+        agent = _agent(tmp_path, {"type": "interval", "seconds": 1})
+        agent.state = ActorState.RUNNING
+        monkeypatch.setattr(scheduled_agent, "_MAX_SLEEP_S", 0.01)
+        await agent.on_start()
+
+        await until(lambda: _broker(agent).on("schedule/evening/fired"), "the interval fired")
+
+        await _stop_loop(agent)
+        (event,) = _broker(agent).on("schedule/evening/fired")
+        assert event["manual"] is False
+
+    async def test_a_fire_missed_while_down_is_not_caught_up_and_the_next_one_comes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent = _agent(tmp_path, {"type": "interval", "seconds": 1})
+        agent.persist("_schedule_state", {"last_fire_iso": _utc_iso(-timedelta(days=2))})
+        agent.state = ActorState.RUNNING
+        monkeypatch.setattr(scheduled_agent, "_MAX_SLEEP_S", 0.01)
+        before_start = datetime.now(UTC)
+        await agent.on_start()
+
+        await until(lambda: _broker(agent).on("schedule/evening/fired"), "the interval fired")
+
+        await _stop_loop(agent)
+        first = _broker(agent).on("schedule/evening/fired")[0]
+        waited = datetime.fromisoformat(first["fired_at"]) - before_start
+        assert waited >= timedelta(seconds=1)
+
+    def test_an_interval_counts_from_a_last_fire_still_ahead_of_the_start(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _agent(tmp_path, {"type": "interval", "every": "15m"})
+        started = datetime(2026, 9, 17, 17, 0, tzinfo=UTC)
+        recent = started - timedelta(minutes=5)
+        stale = started - timedelta(minutes=15)
+
+        assert agent._interval_since(recent, started) == recent
+        assert agent._interval_since(stale, started) == started
+        assert agent._interval_since(None, started) == started
+
+    def test_a_schedule_on_the_clock_keeps_its_last_fire(self, tmp_path: Path) -> None:
+        agent = _agent(tmp_path, DAILY)
+        started = datetime(2026, 9, 17, 17, 0, tzinfo=UTC)
+        stale = started - timedelta(days=3)
+
+        assert agent._interval_since(stale, started) == stale
+        assert agent._interval_since(None, started) is None
+
     async def test_an_error_backs_off_instead_of_ending_the_loop(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -515,6 +568,28 @@ class TestMessages:
         assert info["publish_topic"] == "schedule/evening/fired"
         assert info["next_fire"].endswith("17:00:00+00:00")
         assert info["fire_count"] == 0
+
+    async def test_info_gives_an_intervals_deadline_from_the_loops_start(
+        self, tmp_path: Path
+    ) -> None:
+        """Asked again later, the same deadline: the one the loop will fire at."""
+        agent = _agent(tmp_path, {"type": "interval", "seconds": 900})
+        agent.state = ActorState.RUNNING
+        await agent.on_start()
+        await until(lambda: agent._loop_started is not None, "the loop started")
+        started = agent._loop_started
+        assert started is not None
+        sent = self._replies(agent)
+
+        for _ in range(2):
+            await agent.handle_message(
+                Message(type=MessageType.TASK, sender_id="main", payload={"action": "info"})
+            )
+            await asyncio.sleep(0.01)
+
+        await _stop_loop(agent)
+        deadlines = [datetime.fromisoformat(reply["info"]["next_fire"]) for _, reply in sent]
+        assert deadlines == [started + timedelta(seconds=900)] * 2
 
     async def test_info_that_cannot_be_computed_is_an_error_reply(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

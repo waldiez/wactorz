@@ -100,10 +100,12 @@ class TestInterval:
         last = WED_NOON - timedelta(seconds=60)
         assert _next_fire_interval(WED_NOON, 300, last) == last + timedelta(seconds=300)
 
-    def test_a_missed_window_catches_up_from_now_instead_of_the_past(self) -> None:
-        """A long outage must not queue a backlog of overdue fires."""
+    def test_an_overdue_fire_is_due_at_once(self) -> None:
+        """Counted from the moment given, not from now: a deadline that moves with the clock
+        is never reached. Whether a missed fire is skipped is the agent's choice of moment.
+        """
         last = WED_NOON - timedelta(days=2)
-        assert _next_fire_interval(WED_NOON, 300, last) == WED_NOON + timedelta(seconds=300)
+        assert _next_fire_interval(WED_NOON, 300, last) == last + timedelta(seconds=300)
 
     @pytest.mark.parametrize("seconds", [0, -1])
     def test_a_non_positive_interval_is_refused(self, seconds: int) -> None:

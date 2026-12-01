@@ -29,12 +29,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from .. import __version__, plugins
+from .. import __version__, plugins, shipped_uploads
 from ..config import (
     ARTIFACT_MAX_BYTES,
     CONFIG,
     MIGRATION_MAX_BLOB_BYTES,
     NODE_ARTIFACT_CACHE_BYTES,
+    UPLOAD_MAX_BYTES,
 )
 from ..core import bundles
 from ..core.actor import Actor, ActorState, SupervisorStrategy
@@ -168,11 +169,11 @@ class NodeRunner:
         #: spawn that names them uses them.
         #: Held from `run` until it returns, so nothing else runs on this state.
         self._state_lock = StateLock(self.state_dir)
-        # Large enough for either: an agent's own blobs on a migration, and the
-        # artifacts it names, which arrive the same way.
+        # Large enough for any of what arrives the same way: an agent's own blobs
+        # on a migration, the artifacts it names, and the chat uploads a task names.
         self.inbox: Inbox = Inbox(
             Path(self.state_dir) / INBOX_DIRNAME,
-            _largest(MIGRATION_MAX_BLOB_BYTES, ARTIFACT_MAX_BYTES),
+            _largest(MIGRATION_MAX_BLOB_BYTES, ARTIFACT_MAX_BYTES, UPLOAD_MAX_BYTES),
         )
         #: Where the code library agents' spawns carry is written, one
         #: directory per bundle, and imported from.
@@ -827,6 +828,9 @@ class NodeRunner:
                 # That a task for an agent here may come on this node's own
                 # topic, agents/at/<node>/<name>/task, rather than only by name.
                 "tasks_by_node": True,
+                # That it waits for the chat uploads a task names, sent beside
+                # it, and puts them where the agent reads them by id.
+                "takes_uploads": True,
                 # Whether this node clears its agents' chat, state or counters
                 # when main resets its own; main asks only a node that says so.
                 "resets": True,
@@ -834,6 +838,21 @@ class NodeRunner:
             },
         )
         await self.publish(node_topic(self.node_name, "manifest"), manifest, retain=True)
+
+    async def _sweep_loop(self) -> None:
+        """Remove what arrived for a task and is no longer wanted: at start, then every hour.
+
+        The copies of chat uploads no task has named for a day, and blobs left
+        in the inbox, such as the bytes main sends for an upload already here.
+        Neither waits for the next task to be cleared, which may never come.
+        """
+        while self._running:
+            try:
+                await asyncio.to_thread(shipped_uploads.sweep, ())
+                await self.inbox.sweep(older_than_s=INBOX_KEEP_S)
+            except Exception as exc:
+                logger.warning("[runner] Sweeping what arrived for tasks failed: %s", exc)
+            await asyncio.sleep(SWEEP_EVERY_S)
 
     async def _node_heartbeat_loop(self, interval: float = 10.0) -> None:
         """Publish a heartbeat for the runner process itself, so the node appears.
@@ -1355,26 +1374,39 @@ class NodeRunner:
         # leak into what the agent sees.
         reply_topic = data.get("_reply_topic")
         payload: Any = {k: v for k, v in data.items() if k not in ("_reply_topic", "_remote_task")}
+        shipped = payload.pop(shipped_uploads.TASK_KEY, None)
         # A scalar wrapped in 'payload' and nothing else passes through as the
         # scalar, which is what callers sending {'payload': 42} expect.
         if set(payload) == {"payload"} and not isinstance(payload["payload"], dict):
             payload = payload["payload"]
 
-        task = asyncio.create_task(self._run_task(agent, payload, reply_topic))
+        task = asyncio.create_task(self._run_task(agent, payload, reply_topic, shipped))
         # Held so the task is not collected mid-flight, and so a shutdown can
         # cancel it with the rest of the agent's work.
         agent._tasks.append(task)
         task.add_done_callback(lambda t, _ts=agent._tasks: _ts.remove(t) if t in _ts else None)
 
-    async def _run_task(self, agent: NodeHosted, payload: Any, reply_topic: str | None) -> None:
+    async def _run_task(
+        self, agent: NodeHosted, payload: Any, reply_topic: str | None, shipped: Any = None
+    ) -> None:
         """Run one task and publish the answer where the caller asked for it.
 
         Inside the turn the task was sent in, so what the agent does about it,
-        and logs, belongs to that turn here as it would on the server.
+        and logs, belongs to that turn here as it would on the server. The chat
+        uploads the task was sent with, ``shipped``, are on this disk before the
+        agent sees it; when they cannot be, the agent does not run and the
+        caller is told why.
         """
         try:
-            with working_on(turn_of(payload), agent.name):
-                result = await agent.run_task(payload)
+            missing = await self._receive_uploads(shipped) if shipped is not None else None
+            if missing:
+                result: Any = {
+                    "error": f"{agent.name} was not asked: {missing}",
+                    "agent": agent.name,
+                }
+            else:
+                with working_on(turn_of(payload), agent.name):
+                    result = await agent.run_task(payload)
         except Exception as e:
             logger.exception("[runner] handle_task error for '%s'", agent.name)
             result = {"error": str(e), "agent": agent.name}
@@ -1388,6 +1420,40 @@ class NodeRunner:
             logger.warning(
                 "[runner] Reply publish failed for '%s' → %s: %s", agent.name, reply_topic, e
             )
+
+    async def _receive_uploads(self, shipped: Any) -> str | None:
+        """Have every chat upload a task names where an agent here reads it; why not, or None.
+
+        A copy kept from an earlier task is used when its bytes still match;
+        the rest are waited for in the blob inbox, where main sends them after
+        the task. They go where `wactorz.documents` looks an upload up, which
+        is this process's state directory.
+        """
+        try:
+            named = shipped_uploads.entries(shipped)
+        except shipped_uploads.UploadsMisnamed as exc:
+            return str(exc)
+        # Main sends the bytes even when a copy is already here, which it cannot
+        # know; those wait in the inbox unused until a sweep takes them.
+        await self.inbox.sweep(older_than_s=INBOX_KEEP_S)
+        await asyncio.to_thread(shipped_uploads.sweep, named)
+        here = await asyncio.to_thread(shipped_uploads.already_here, named)
+        missing = {file_id: entry for file_id, entry in named.items() if file_id not in here}
+        if not missing:
+            return None
+        shas = {entry["sha256"] for entry in missing.values()}
+        try:
+            arrived = await self.inbox.wait_for(
+                shas, wait_for(sum(entry["size"] for entry in missing.values()))
+            )
+            await asyncio.to_thread(shipped_uploads.place, missing, arrived)
+        except BlobsUnusable as exc:
+            return f"the attachments it names did not arrive: {exc}"
+        except OSError as exc:
+            return str(exc)
+        finally:
+            await self.inbox.release(shas)
+        return None
 
     def _background(self, coro: Any, what: str) -> None:
         """Run a command off the subscriber loop, and say so if it fails.
@@ -1529,6 +1595,7 @@ class NodeRunner:
             asyncio.create_task(self.shipper.run()),
             # Returns at once unless this node's service has a watchdog set.
             asyncio.create_task(watchdog_loop()),
+            asyncio.create_task(self._sweep_loop()),
         ]
         # The queue has to exist before anything publishes into it, and it is
         # created inside the publisher's own task so it belongs to this loop.
@@ -1841,6 +1908,9 @@ class NodeRunner:
 
 #: How long a blob that arrived and was never used is kept.
 INBOX_KEEP_S = 3600.0
+
+#: How often a node clears what arrived for tasks and is no longer wanted.
+SWEEP_EVERY_S = 3600.0
 
 
 def _largest(*limits: int) -> int:

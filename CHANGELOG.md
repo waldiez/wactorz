@@ -17,6 +17,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **An agent on a node can read a file attached in the chat.** When main hands such an agent an upload by its `file_id` (doc-to-pptx making a deck from an attached PDF, say), it sends a copy of the file with the task, and the node holds the task until the copy has arrived and matches its hash. The node keeps its copy until a day after a task last named it, so a second task naming the same file does not wait for it again, and clears it within the hour after that whether or not another task comes. A node deployed before this cannot take the file, and main says to deploy it again instead of sending a task the agent could not do. An upload an agent cannot find no longer says only that it may have been removed: it may be on another machine.
+
 - **Wiring always has a way back from a warning shown alone.** Choosing a warning ("1 topic nobody reads") draws only what it concerns; when that warning went away while it was chosen, on a refresh or on coming back to Wiring, its button went with it and the drawing stayed empty until the page was reloaded. The button now stays, at nought, while it is chosen, a Show all button sits beside it, and a chosen warning is filled with its colour so it is plain which one the drawing is showing. From the keyboard, the focus stays in place when the button that had it goes.
 
 - **A schedule's waits hold across a change to or from summer time.** An interval of an hour, across the night the clocks go back, waited two hours, and a wait was worked out from the wall clock rather than from the moments themselves. Both are now worked out in UTC.

@@ -382,7 +382,28 @@ describe("the app", () => {
             document.removeEventListener("af-answered", seen);
         }
         expect(mockSent).toEqual([{ type: "answer", agent_id: "a", id: "q1", option: "yes", index: 0 }]);
-        expect(answered).toEqual([{ id: "q1", option: "yes" }]);
+        expect(answered).toEqual([{ id: "q1", option: "yes", closed: false }]);
+    });
+
+    it("tells the page a question its agent closed is closed, with the reason", () => {
+        const answered: unknown[] = [];
+        const stop = listen("af-answered", detail => answered.push(detail));
+        const feed: FeedItem[] = [];
+        const onFeed = listen("af-feed-push", detail => feed.push(detail.item));
+        try {
+            routerHandler("answer")({
+                id: "q3",
+                agentId: "f",
+                option: "the run ended",
+                index: -1,
+                channel: "flow",
+            });
+        } finally {
+            stop();
+            onFeed();
+        }
+        expect(answered).toEqual([{ id: "q3", option: "the run ended", closed: true }]);
+        expect(toast.close).toHaveBeenCalledWith("q3");
     });
 
     it("a question stays up as a toast with its options, until it is answered", () => {

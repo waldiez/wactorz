@@ -115,7 +115,8 @@ export function buildOptions(msg: ChatMessage): HTMLElement {
         const btn = testId(button("af-chat-option", option), "chat-option");
         if (answered) {
             btn.disabled = true;
-            if (option === msg.answer) {
+            // A close names its reason, which may read like an option, and picks none.
+            if (option === msg.answer && !msg.answerClosed) {
                 btn.classList.add("af-chat-option-picked");
                 pressed(btn, true);
             }
@@ -126,18 +127,24 @@ export function buildOptions(msg: ChatMessage): HTMLElement {
         }
         wrap.appendChild(btn);
     });
-    if (answered && msg.answer && !(msg.options ?? []).includes(msg.answer)) {
-        // Answered elsewhere with words the buttons do not carry: still shown.
-        wrap.appendChild(el("span", "af-chat-option-picked af-chat-option-note", `✓ ${msg.answer}`));
+    if (answered && msg.answer && (msg.answerClosed || !(msg.options ?? []).includes(msg.answer))) {
+        // Closed by its agent, or answered elsewhere with words the buttons do not carry: still shown.
+        wrap.appendChild(answerNote(msg));
     }
     return wrap;
+}
+
+/** What a question came to, beside it: the answer, or why its agent closed it. */
+function answerNote(msg: ChatMessage): HTMLElement {
+    const text = msg.answerClosed ? `Closed: ${msg.answer ?? ""}` : `✓ ${msg.answer ?? ""}`;
+    return el("span", "af-chat-option-picked af-chat-option-note", text);
 }
 
 /** For a question asked for words: the way to the Inbox, where it is answered, or the answer. */
 export function buildWordsLink(msg: ChatMessage): HTMLElement {
     const wrap = el("div", "af-chat-options");
     if (msg.answer !== undefined) {
-        wrap.appendChild(el("span", "af-chat-option-picked af-chat-option-note", `✓ ${msg.answer}`));
+        wrap.appendChild(answerNote(msg));
         return wrap;
     }
     const link = el("a", "af-chat-option", ANSWER_IN_INBOX);

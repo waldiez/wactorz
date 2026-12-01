@@ -55,24 +55,29 @@ function why(question: LedgerQuestion): HTMLElement[] {
     return question.context ? [el("p", "af-inbox-why", question.context)] : [];
 }
 
-/** A question that was answered: what it asked, what was picked and said, and where. */
+/** A question that was answered, or closed by its agent: what it asked, what was picked and
+ *  said and where, or why it closed. */
 export function answeredCard(question: LedgerQuestion, label: string, face: HTMLElement): HTMLElement {
     const card = listItem(el("li", "af-inbox-card"), `${label}: ${question.text}`);
-    const elsewhere = question.answer_channel && question.answer_channel !== "dashboard";
     card.append(
         whoAsked(question, label, question.answered_at, face),
         el("p", "af-inbox-text", question.text),
         ...why(question),
-        el(
-            "p",
-            "af-inbox-answer",
-            `Answered: ${question.answer ?? ""}${elsewhere ? ` (on ${question.answer_channel})` : ""}`,
-        ),
+        el("p", "af-inbox-answer", outcome(question)),
     );
     if (question.answer_note) {
         card.append(el("p", "af-inbox-note", question.answer_note));
     }
     return card;
+}
+
+/** What a question came to: the answer and where it was given, or why its agent closed it. */
+function outcome(question: LedgerQuestion): string {
+    if (question.closed) {
+        return `Closed: ${question.answer ?? ""}`;
+    }
+    const elsewhere = question.answer_channel && question.answer_channel !== "dashboard";
+    return `Answered: ${question.answer ?? ""}${elsewhere ? ` (on ${question.answer_channel})` : ""}`;
 }
 
 /** The box a person types an answer in, for a question asked for words. */

@@ -23,6 +23,7 @@ from .core.actor import (
     NotBytesError,
     NotCallableError,
     NotFoundError,
+    QuestionClosedError,
     ReplyError,
     UnnamedModelError,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "OptionsError",
     "PipelineError",
     "ProviderUnavailableError",
+    "QuestionClosedError",
     "QuestionIdError",
     "ReplyError",
     "RuleError",

@@ -89,7 +89,7 @@ describe("the Inbox", () => {
         expect(document.body.textContent).toContain("Nothing is waiting for you");
 
         open(["answered"]);
-        expect(document.body.textContent).toContain("Nothing answered yet");
+        expect(document.body.textContent).toContain("Nothing settled yet");
     });
 
     it("says a later read failed rather than that nothing is waiting", () => {
@@ -117,15 +117,15 @@ describe("the Inbox", () => {
         const waiting = () => document.querySelector('a[href="#/inbox"]')?.textContent;
         const answered = () => document.querySelector('a[href="#/inbox/answered"]')?.textContent;
         expect(waiting()).toBe("Waiting–nothing waiting");
-        expect(answered()).toBe("Answered–none yet");
+        expect(answered()).toBe("Settled–none yet");
 
         book(asked("one", { asked_at: 0 }), asked("done", { answer: "Yes", answered_at: 1_700_000_100 }));
         expect(waiting()).toBe("Waiting1nothing waiting");
-        expect(answered()).toContain("Answered1latest ");
+        expect(answered()).toContain("Settled1latest ");
 
         book(asked("one"), asked("two"));
         expect(waiting()).toContain("Waiting2oldest ");
-        expect(answered()).toBe("Answered–none yet");
+        expect(answered()).toBe("Settled–none yet");
     });
 
     it("names an agent whose name is shared by its address", () => {

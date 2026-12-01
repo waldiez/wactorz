@@ -22,6 +22,7 @@ import type {
     SpawnPayload,
     StatusPayload,
 } from "../types/agent";
+import { CLOSED_INDEX } from "../types/agent";
 import { toMs } from "../time";
 
 type RawObj = Record<string, unknown>;
@@ -430,6 +431,7 @@ export function normaliseQuestion(p: unknown, agentId: string, agent: string): L
         ...(channel !== undefined && { channel }),
         ...(askedAt !== undefined && { asked_at: askedAt }),
         ...(answer !== undefined && { answer }),
+        ...(num(o["answer_index"]) === CLOSED_INDEX && { closed: true as const }),
         ...(answerChannel && { answer_channel: answerChannel }),
         ...(answerNote && { answer_note: answerNote }),
         ...(answeredAt && { answered_at: answeredAt }),

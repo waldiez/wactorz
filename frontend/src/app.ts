@@ -40,7 +40,7 @@ import { createHaFeedPusher, parseHaRawEvent } from "./ui/haFeed";
 import { DropZone } from "./ui/DropZone";
 import { CardDashboard } from "./ui/CardDashboard";
 import { uploadsEnabled } from "./ui/chat/uploads";
-import type { ChatMessage } from "./types/agent";
+import { CLOSED_INDEX, type ChatMessage } from "./types/agent";
 import type { FeedItem } from "./types/feed";
 import type { TTSConfig } from "./ext/tts";
 import {
@@ -273,7 +273,7 @@ function wireAgentChanges(app: AppWiring): void {
 
     // A question answered on any channel: the card closes on every open dashboard.
     app.router.on("answer", answer => {
-        emit("af-answered", { id: answer.id, option: answer.option });
+        emit("af-answered", { id: answer.id, option: answer.option, closed: answer.index === CLOSED_INDEX });
         toast.close(answer.id);
         app.pushFeed(answerFeedItem(answer));
     });

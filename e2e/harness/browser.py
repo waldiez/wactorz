@@ -814,9 +814,9 @@ class Dashboard:
         card.get_by_role("button", name="Send", exact=True).click()
         return self
 
-    def open_answered(self) -> Dashboard:
-        """Follow the Inbox's link to what was answered."""
-        self.page.get_by_role("link", name=re.compile(r"^Answered")).click()
+    def open_settled(self) -> Dashboard:
+        """Follow the Inbox's link to what was settled: answered, or closed by the agent that asked."""
+        self.page.get_by_role("link", name=re.compile(r"^Settled")).click()
         return self
 
     def assert_accessible(self, where: str) -> Dashboard:

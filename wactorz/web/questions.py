@@ -247,26 +247,28 @@ def picks_an_option(answer: Answer) -> bool:
     question's card and its buttons on any answer they are shown.
 
     The question's book says what it offered; the pick already recorded passes,
-    since the book saying so may arrive before the frame. A permission's closing
-    (`CLOSED_INDEX`) names the reason it closed rather than an option, so it
-    passes only as the book has already recorded it: `close_permission` publishes
-    the book first. Anything else claiming to close one is shown to nobody.
-    A free-text question's answer passes only as its book recorded it. A
-    question with no book here is checked against the options its chat
+    since the book saying so may arrive before the frame. A closing
+    (`CLOSED_INDEX`, from `close_question`) names the reason it closed rather
+    than an option, so it passes only as the book has already recorded the
+    close: `close_question` publishes the book first. It is checked before
+    anything else, so a close of a free-text question is never shown as words
+    the person typed, and anything else claiming to close one is shown to
+    nobody. A free-text question's answer passes only as its book recorded it.
+    A question with no book here is checked against the options its chat
     message offered. One this server never saw asked is shown to nobody.
     """
     question = find(answer.agent_id, answer.id)
     if question is not None:
+        if answer.index == CLOSED_INDEX or question.closed:
+            return (
+                answer.index == CLOSED_INDEX
+                and question.closed
+                and question.answer == answer.option
+            )
         if question.free_text:
             # Words cannot be checked against options; the agent publishes them
             # once its book holds them, so they pass only as the book recorded.
             return question.answer is not None and question.answer == answer.option
-        if answer.index == CLOSED_INDEX:
-            return (
-                question.permission
-                and question.answer_index == CLOSED_INDEX
-                and question.answer == answer.option
-            )
         if answer.option not in question.options:
             return False
         return question.answer is None or question.answer == answer.option

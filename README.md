@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/waldiez/wactorz/main/.github/assets/logo.svg" width="120" alt="Wactorz" />
+  <img src="https://raw.githubusercontent.com/waldiez/wactorz/dev/.github/assets/wactorz-mark.svg" width="120" alt="Wactorz" />
 </p>
 <p align="center">
   <picture>

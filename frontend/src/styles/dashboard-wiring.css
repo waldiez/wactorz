@@ -339,7 +339,10 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 6px 10px;
+  /* No padding above or below: the layout sizes a box to its lines and 6px of room
+     either side, and centring keeps that room. Taller lines (a reader's own text
+     spacing) take it, rather than squeezing the lines and cutting their words. */
+  padding: 0 10px;
   overflow: hidden;
   text-align: left;
   font: inherit;
@@ -363,11 +366,11 @@
 }
 .af-wire-node[aria-pressed="true"] {
   border-color: var(--af-info);
-  box-shadow: 0 0 0 1px var(--af-info);
 }
 .af-wire-node-name,
 .af-wire-node-line {
   display: block;
+  flex-shrink: 0;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
@@ -385,7 +388,7 @@
 }
 .af-wire-node.topic {
   border-radius: 18px;
-  padding: 6px 14px;
+  padding: 0 14px;
 }
 .af-wire-node.topic .af-wire-node-name {
   font-family: "JetBrains Mono", monospace;
@@ -433,6 +436,11 @@
 }
 .af-wire-node.apart.warned {
   border-color: var(--af-danger-line);
+}
+/* The chosen box is filled, after every kind's own fill, and its edge is left to a warning that
+   has one: the focus is a ring, and may be on another box, so the two never look alike. */
+.af-wire-node[aria-pressed="true"] {
+  background: var(--af-info-muted);
 }
 
 .af-wire-legend {
@@ -621,4 +629,46 @@
   .af-wire-list {
     overflow: visible;
   }
+}
+
+/* The chosen box's arrows (`wiringMove.ts`): a row of 28px buttons at the panel's foot. */
+.af-wire-move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--af-line-faint);
+}
+.af-wire-move-words {
+  margin: 0;
+  text-wrap: balance;
+  font-size: 12px;
+  color: var(--af-text-muted);
+}
+.af-wire-move-pad {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.af-wire-move-arrow {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--af-text);
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-field-line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.af-wire-move-arrow:hover {
+  background: var(--af-fill);
+}
+.af-wire-move-arrow:focus-visible {
+  outline: 2px solid var(--af-focus);
+  outline-offset: 1px;
 }

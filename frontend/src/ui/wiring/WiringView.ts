@@ -23,17 +23,19 @@ import {
     buildGraph as buildModel,
     DEFAULT_CHOICES,
     warningCounts,
+    type Graph,
     type GraphChoices,
     type GraphNode,
     type WarningKind,
 } from "../../wiring/graph";
-import { layout, type Pin } from "../../wiring/layout";
+import { layout, type Layout, type Pin } from "../../wiring/layout";
 import type { Wiring } from "../../types/wiring";
 import { relTime } from "../overview/agentState";
 import { button, el, labelled, live, pressed } from "../dom";
 import type { WiringData, WiringState } from "./wiringData";
 import { buildDetail } from "./wiringDetail";
-import { buildGraph } from "./wiringGraph";
+import { movePad, type BoxMove } from "./wiringMove";
+import { buildGraph, type GraphHost } from "./wiringGraph";
 import { buildList } from "./wiringList";
 import { WiringPins } from "./wiringPins";
 import { WiringZoom, type Shown } from "./wiringZoom";
@@ -345,19 +347,40 @@ export class WiringView {
             shown: (shown: Shown) => this._zoom.show(shown),
         };
         const main = el("div", "af-wire-main");
-        if (this._asList || isNarrow()) {
-            main.append(buildList(graph, wiring, host));
-        } else {
-            // The zoom stands over a corner of the frame, beside the drawing it holds: it never moves with it.
-            const drawing = el("div", "af-wire-drawing");
-            drawing.append(
-                buildGraph(layout(graph, this._grouped, this._pins.of(this._grouped)), host),
-                this._zoom.controls(),
-            );
-            main.append(drawing, this._legend());
-        }
+        const move =
+            this._asList || isNarrow()
+                ? this._renderList(main, graph, wiring, host)
+                : this._renderDrawing(main, graph, host);
         const selected: GraphNode | null = graph.nodes.find(n => n.id === this._selected) ?? null;
-        this._body.append(main, buildDetail(selected, wiring, graph));
+        const detail = buildDetail(selected, wiring, graph);
+        if (move) {
+            // At the panel's foot, after what it says of the box: moving it is the lesser part.
+            detail.append(movePad(move));
+        }
+        this._body.append(main, detail);
+    }
+
+    /** The list into `main`; nothing is placed there, so no box is moved from the panel. */
+    private _renderList(main: HTMLElement, graph: Graph, wiring: Wiring, host: GraphHost): null {
+        main.append(buildList(graph, wiring, host));
+        return null;
+    }
+
+    /** The drawing and its legend into `main`, and how the panel moves the chosen box of it. */
+    private _renderDrawing(main: HTMLElement, graph: Graph, host: GraphHost): BoxMove | null {
+        const laid = layout(graph, this._grouped, this._pins.of(this._grouped));
+        // The zoom stands over a corner of the frame, beside the drawing it holds: it never moves with it.
+        const drawing = el("div", "af-wire-drawing");
+        drawing.append(buildGraph(laid, host), this._zoom.controls());
+        main.append(drawing, this._legend());
+        return this._boxMove(laid);
+    }
+
+    /** How the Selected panel moves the chosen box of `laid`; nothing with no box chosen. */
+    private _boxMove(laid: Layout): BoxMove | null {
+        const id = this._selected;
+        const chosen = laid.placed.find(p => p.node.id === id);
+        return chosen ? { at: { x: chosen.x, y: chosen.y }, to: pin => this._pinned(id, pin) } : null;
     }
 
     /** Keep a box where it was put, and draw again so everything else follows it. */
@@ -396,7 +419,7 @@ export class WiringView {
             el(
                 "li",
                 "af-wire-legend-hint",
-                "Drag a box or the background · the wheel zooms · Alt + arrows move a box",
+                "Drag a box or the background · the wheel zooms · arrows move the chosen box, Alt + arrows any box",
             ),
         );
         return legend;

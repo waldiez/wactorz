@@ -164,6 +164,8 @@ registerIcon(
 registerIcon("volume-none", '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>');
 registerIcon("chevron-up", '<path d="m18 15-6-6-6 6"/>');
 registerIcon("chevron-down", '<path d="m6 9 6 6 6-6"/>');
+registerIcon("chevron-left", '<path d="m15 18-6-6 6-6"/>');
+registerIcon("chevron-right", '<path d="m9 18 6-6-6-6"/>');
 registerIcon(
     "wallet",
     '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',

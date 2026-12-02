@@ -25,6 +25,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Safari can install the dashboard as an app.** The app manifest, `site.webmanifest`, and the icons it names were behind sign-in, and WebKit fetches a manifest without the session cookie, so it was refused and an error reported on every sign-in. They are now served without a key, as the favicon is: a name, colours and icons, nothing a stranger could use.
+
+- **Every slider is large enough to press (WCAG 2.2 target size).** A slider, such as the Wiring view's zoom, was a 4 pixel line; it is now 24 pixels tall, its track drawn as before inside it, so a press anywhere on it moves the value. It looks the same in every browser.
+
+- **The Inbox's lists can be scrolled from the keyboard (WCAG 2.2 keyboard).** On a short window, such as at 400 % zoom, the lists scroll, and with nothing waiting there was nothing in them to Tab to. They are now a region named Questions that takes focus and shows the focus ring.
+
+- **On a phone, every entry in the bottom bar's More sheet can be reached (WCAG 2.2 reflow).** On a short window, such as at 400 % zoom, the sheet rose above the top of the window and its first entries could not be pressed. It is now kept to the room above the bar and scrolls inside itself.
+
 - **Every control in the header stays in the window, whatever its width and whatever tabs it holds (WCAG 2.2 reflow).** From about 1030 pixels down to the phone layout, the header ran past the window and its last controls, Inbox, Settings, the speaker, reset and Sign out among them, could be neither seen nor pressed; that is 1280 pixels at 200 % zoom. The header now measures itself: when the view buttons' words do not fit, they show their icons alone, the words kept as their names and titles; when even the icons do not fit, as with many tabs from extensions, the last of them move into a More menu (⋯). The open view and the Inbox, with its count, always stay. It follows the tabs chosen in Settings and the ones extensions add, and the name, the connection and the health line keep their words on one line.
 
 - **A notice fits a phone's width.** It stayed 330 pixels wide, so on a narrow phone, or at 400 % zoom, its right side, its time and its Close button were cut off.

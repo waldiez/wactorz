@@ -43,9 +43,35 @@ describe("a slider's thumb", () => {
         }
     });
 
+    it("sits on the track's middle in Chromium and Safari, which put it at the top", () => {
+        const track = parseFloat(rule('input[type="range"]::-webkit-slider-runnable-track')["height"]!);
+        const thumb = rule('input[type="range"]::-webkit-slider-thumb');
+
+        expect(parseFloat(thumb["margin-top"]!)).toBe((track - parseFloat(thumb["height"]!)) / 2);
+    });
+
     it("is never coloured by a slider of its own", () => {
         const colouring = Object.entries(STYLES).filter(([, css]) => /accent-color\s*:/.test(css));
 
         expect(colouring.map(([file]) => file)).toEqual([]);
+    });
+});
+
+describe("a slider", () => {
+    it("is 24 px tall and clear to a pointer, the WCAG 2.2 target size, its track drawn inside", () => {
+        const slider = rule('input[type="range"]');
+
+        expect(parseFloat(slider["height"]!)).toBeGreaterThanOrEqual(24);
+        expect(slider["background"]).toBe("transparent");
+    });
+
+    it("draws the same track in both engines", () => {
+        const webkit = rule('input[type="range"]::-webkit-slider-runnable-track');
+        const firefox = rule('input[type="range"]::-moz-range-track');
+
+        expect(webkit["background"]).toBe("var(--af-field-line)");
+        for (const name of ["background", "height", "border-radius"]) {
+            expect(firefox[name], name).toBe(webkit[name]);
+        }
     });
 });

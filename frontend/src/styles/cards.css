@@ -101,19 +101,29 @@
 }
 /* Every slider looks the same in every browser: the track and the thumb are
    drawn here, once for Chromium and Safari and once for Firefox, so no slider
-   sets a colour of its own (an accent-color would reach Firefox only). */
+   sets a colour of its own (an accent-color would reach Firefox only).
+   The slider itself is 24px tall and clear, with its 4px track drawn inside:
+   a press anywhere on it moves the value, so the whole of it is what a pointer
+   aims at (WCAG 2.2 target size), not a 4px line. */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
+  height: 24px;
+  background: transparent;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   background: var(--af-field-line);
   border-radius: 2px;
-  outline: none;
 }
+/* The thumb's margin centres it on the track: Chromium and Safari put it at the
+   track's top. */
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 12px;
   height: 12px;
+  margin-top: -4px;
   background: var(--af-info);
   border-radius: 50%;
   cursor: pointer;

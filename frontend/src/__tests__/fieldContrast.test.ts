@@ -125,7 +125,9 @@ describe("a field's edge", () => {
     });
 
     it("is the field line on a slider's track, in both engines", () => {
-        expect(rule("cards.css", 'input[type="range"]')["background"]).toBe("var(--af-field-line)");
+        expect(rule("cards.css", 'input[type="range"]::-webkit-slider-runnable-track')["background"]).toBe(
+            "var(--af-field-line)",
+        );
         expect(rule("cards.css", 'input[type="range"]::-moz-range-track')["background"]).toBe(
             "var(--af-field-line)",
         );

@@ -708,6 +708,99 @@ describe("moving a box", () => {
         expect(moved.getAttribute("aria-keyshortcuts")).toContain("Alt+ArrowDown");
     });
 
+    it("moves the chosen box with the Selected panel's arrows, without a drag, keeping the focus on the arrow", async () => {
+        narrow(false);
+        const { root } = await open();
+        const box = node(root, "Agent planner");
+        const [left, top] = [parseFloat(box.style.left), parseFloat(box.style.top)];
+        expect(allByRole(root, "button").map(nameOf)).not.toContain("Move right");
+        box.click();
+
+        const pad = byRole(root, "group", "Move the box");
+        expect(allByRole(pad, "button").map(nameOf)).toEqual([
+            "Move left",
+            "Move up",
+            "Move down",
+            "Move right",
+        ]);
+        // At the panel's foot, after what it says of the box.
+        expect(pad.closest(".af-wire-detail")?.lastElementChild?.contains(pad)).toBe(true);
+        // An arrow takes none of the row's own rules, which would push it out of its place.
+        expect(pad.querySelectorAll(".af-wire-move")).toHaveLength(0);
+        byRole(root, "button", "Move right").focus();
+        byRole(root, "button", "Move right").click();
+        byRole(root, "button", "Move down").click();
+        byRole(root, "button", "Move left").click();
+        byRole(root, "button", "Move up").click();
+        byRole(root, "button", "Move right").click();
+
+        const moved = node(root, "Agent planner");
+        expect(parseFloat(moved.style.left)).toBe(left + KEY_STEP);
+        expect(parseFloat(moved.style.top)).toBe(top);
+        expect(moved.classList.contains("pinned")).toBe(true);
+        expect(moved.getAttribute("aria-pressed")).toBe("true");
+        expect(document.activeElement).toBe(byRole(root, "button", "Move right"));
+    });
+
+    it("steps the chosen box with the arrow keys while an arrow has the focus, Alt or not", async () => {
+        narrow(false);
+        const { root } = await open();
+        const box = node(root, "Agent planner");
+        const [left, top] = [parseFloat(box.style.left), parseFloat(box.style.top)];
+        box.click();
+        const key = (name: string, init: KeyboardEventInit = {}): void => {
+            const arrow = document.activeElement as HTMLElement;
+            arrow.dispatchEvent(
+                new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }),
+            );
+        };
+        byRole(root, "button", "Move left").focus();
+        expect(byRole(root, "button", "Move left").getAttribute("aria-keyshortcuts")).toBe("ArrowLeft");
+
+        key("ArrowDown");
+        key("ArrowDown", { altKey: true });
+        key("ArrowRight");
+        key("ArrowRight", { shiftKey: true });
+        key("ArrowUp", { ctrlKey: true });
+        key("Enter");
+
+        const moved = node(root, "Agent planner");
+        expect(parseFloat(moved.style.left)).toBe(left + KEY_STEP);
+        expect(parseFloat(moved.style.top)).toBe(top + 2 * KEY_STEP);
+        expect(document.activeElement).toBe(byRole(root, "button", "Move left"));
+    });
+
+    it("offers no arrows in the list, where nothing is placed", async () => {
+        narrow(false);
+        const { root } = await open();
+        node(root, "Agent planner").click();
+        expect(allByRole(root, "group").map(nameOf)).toContain("Move the box");
+
+        byRole(root, "button", "View as list").click();
+        expect(allByRole(root, "group").map(nameOf)).not.toContain("Move the box");
+    });
+
+    it("steps a chosen box with an arrow key alone, keeping the focus on it", async () => {
+        narrow(false);
+        const { root } = await open();
+        const box = node(root, "Agent planner");
+        const [left, top] = [parseFloat(box.style.left), parseFloat(box.style.top)];
+        box.click();
+        const chosen = node(root, "Agent planner");
+        expect(chosen.getAttribute("aria-keyshortcuts")).toContain("ArrowRight Alt+ArrowUp");
+        chosen.focus();
+
+        for (const init of [{}, { altKey: true }, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+            const at = document.activeElement as HTMLElement;
+            at.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, ...init }));
+        }
+
+        const moved = node(root, "Agent planner");
+        expect(parseFloat(moved.style.left)).toBe(left + 2 * KEY_STEP);
+        expect(parseFloat(moved.style.top)).toBe(top);
+        expect(document.activeElement).toBe(moved);
+    });
+
     it("puts every box back with Reset layout, which shows only while one was moved", async () => {
         narrow(false);
         const { root } = await open();

@@ -25,6 +25,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **The Feed's "Show the whole message" arrow is large enough to press (WCAG 2.2 target size).** It was 18 by 13 pixels beside other controls; it is now a 24 pixel square, and its rows are as tall as before.
+
 - **Every notice can be closed from the keyboard (WCAG 2.2 keyboard).** A notice with nothing to press closed only when clicked, so one kept until closed (Settings > Notices) stayed until newer ones pushed it out. Each notice now has a Close button beside its time; closing a question's notice leaves the question in the Inbox. The Overview cards no longer show a hand cursor, since a card itself does nothing when clicked.
 
 - **In Windows high-contrast mode, what is chosen still shows.** The browser drops the dashboard's fills and tints there, so the chosen view tab, Settings section, Wiring box, Group by and Code choices, chart modes, chat agent, an open row and a switch that is on looked like every other. Each is now filled with the theme's highlight colour, as Windows marks a selected item; the avatar colours keep their own colours, the chosen one ringed. A test fails on any new state left without its mark.

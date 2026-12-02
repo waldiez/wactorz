@@ -205,10 +205,15 @@
   /* The expanded <pre> is a flex child; wrapping puts it on its own line. */
   flex-wrap: wrap;
 }
+/* 24 px square to a pointer (WCAG 2.2 target size), and as wide as the empty
+   place below keeps for it; the negative margins keep the row as tall as its
+   text, and the arrow stays centred in the square. */
 .af-feed-toggle {
   flex-shrink: 0;
-  /* As wide as the empty place below keeps for it. */
-  width: 18px;
+  width: 24px;
+  height: 24px;
+  margin-block: -6px;
+  align-self: center;
   padding: 0;
   border: none;
   background: none;
@@ -232,7 +237,7 @@
 .af-feed-item:not(.af-feed-expandable)::after {
   content: "";
   flex-shrink: 0;
-  width: 18px;
+  width: 24px;
 }
 .af-feed-copy {
   margin-left: auto;

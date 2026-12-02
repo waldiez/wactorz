@@ -44,7 +44,7 @@ from ...monitoring.log_redaction import redact
 from ..llm_agent import accumulate_global_cost
 from ..lookup import find_main_actor
 from .api import AgentAPI
-from .carryover import carry_over_globals
+from .carryover import Held, carry_over_globals, give_back, hold
 from .cv2_shim import resilient_cv2_module
 from .listener import hub_for
 from .resources import release_open_resources
@@ -247,6 +247,10 @@ class DynamicAgent(Actor):
         #: Set when a repair is put in place; cleared once its program has run
         #: cleanly and main has been told so (`_ran_cleanly`).
         self._repair_unconfirmed = False
+        #: What the agent held when its program was last swapped in place,
+        #: until the new program's setup() has returned and it is given back
+        #: (`wactorz.agents.dynamic.carryover`). None when nothing is waiting.
+        self._held: Held | None = None
 
         # What recent calls took, for the percentiles in the metrics frame.
         self._task_seconds = agent_metrics.RecentDurations()
@@ -393,7 +397,10 @@ class DynamicAgent(Actor):
             self._track_program_task(
                 asyncio.create_task(outside_any_turn(self._run_setup, self.name))
             )
-        elif self._fn_process:
+            return
+        # No setup() to start anything over: nothing is waiting to be given back.
+        self._held = None
+        if self._fn_process:
             self._track_program_task(
                 asyncio.create_task(outside_any_turn(self._process_loop, self.name))
             )
@@ -485,7 +492,9 @@ class DynamicAgent(Actor):
 
         What the old program remembered is kept: `agent.state` and persisted
         keys live outside the namespace, and its plain module-level values are
-        copied into the new one before setup() runs.
+        copied into the new one before setup() runs. What that setup() then
+        starts over -- it is written to start an agent from nothing -- is given
+        back once it returns (`_give_back_held`).
         """
         old_ns = self._ns
         self._ns = {}
@@ -499,13 +508,32 @@ class DynamicAgent(Actor):
         new_ns = self._ns
         self._ns = old_ns
         await self._tear_down_program()
-        carry_over_globals(old_ns, new_ns, self.name)
+        self._hold_across_setup(new_ns, carry_over_globals(old_ns, new_ns, self.name))
         self._ns = new_ns
         self._running_a_repair(fixed)
         self._consecutive_errors = 0  # give the fixed code a clean slate
         self._persist_fixed_code(fixed, error=error)
         self._start_program()
         return None
+
+    def _hold_across_setup(self, new_ns: dict[str, Any], carried: list[str]) -> None:
+        """Set aside what the agent holds, to be given back once the new setup() has run.
+
+        A swap that comes while an earlier one's setup() is still running keeps
+        what was set aside then: that is what the agent held, and what it holds
+        now may be what that setup() has already started over.
+        """
+        held = hold(self._api.state, new_ns, carried)
+        if self._held is not None:
+            held.state.update(self._held.state)
+            held.module.update(self._held.module)
+        self._held = held
+
+    def _give_back_held(self) -> None:
+        """setup() has returned: put back what it started over. See `carryover`."""
+        held, self._held = self._held, None
+        if held is not None:
+            give_back(held, self._api.state, self._ns, self.name)
 
     async def deploy_program(self, code: str, *, trusted: bool = False) -> str | None:
         """Run ``code``, a kept version a person chose, in place of the program running now.
@@ -537,7 +565,7 @@ class DynamicAgent(Actor):
         new_ns = self._ns
         self._ns = old_ns
         await self._tear_down_program()
-        carry_over_globals(old_ns, new_ns, self.name)
+        self._hold_across_setup(new_ns, carry_over_globals(old_ns, new_ns, self.name))
         self._ns = new_ns
         self._code = code
         # Heard of as the version main now records as running: its first clean
@@ -1103,7 +1131,11 @@ class DynamicAgent(Actor):
             )
             return
 
-        # setup() returned cleanly — start process() loop if defined
+        # setup() returned cleanly. After a swap it has just started over what
+        # the agent held; that goes back before process() reads any of it.
+        self._give_back_held()
+
+        # Start process() loop if defined
         if self._fn_process and self.state not in (ActorState.STOPPED, ActorState.FAILED):
             self._track_program_task(asyncio.create_task(self._process_loop()))
         elif self._fn_process is None:

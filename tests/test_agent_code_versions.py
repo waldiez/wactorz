@@ -466,7 +466,8 @@ class TestLessons:
         )
 
         await agent.on_start()
-        await until(lambda: len(llm.prompts) >= 1)
+        # The error is kept once its repair is in place, which is after the model was asked.
+        await until(lambda: "ValueError: no camera" in agent._lessons_of("error"))
         await shut_down(agent)
 
         (prompt,) = llm.prompts
@@ -629,6 +630,73 @@ class TestKeepingWhatItHolds:
         assert agent._code == COUNTING
         assert fake.entries[agent.actor_id]["code"] == COUNTING
         assert versions.history(fake.entries[agent.actor_id]).active == before
+
+
+# A counter whose setup() starts it from nothing, as a generated program's does.
+# Each version notes the count and the ticks it first saw and last left, under
+# its own step, so a test reads the handover from the programs themselves
+# rather than from how many ticks fit in before a swap lands.
+STARTS_AT_ZERO = """
+ticks = 0
+
+async def setup(agent):
+    global ticks
+    ticks = 0
+    agent.state["count"] = 0
+
+async def process(agent):
+    global ticks
+    agent.state.setdefault("first_{step}", (agent.state["count"], ticks))
+    ticks += 1
+    agent.state["count"] += {step}
+    agent.state["last_{step}"] = (agent.state["count"], ticks)
+"""
+
+
+class TestASetupThatStartsOver:
+    async def test_a_deploy_keeps_the_count_though_setup_sets_it_to_zero(
+        self, tmp_path: Path
+    ) -> None:
+        by_one, by_ten = STARTS_AT_ZERO.format(step=1), STARTS_AT_ZERO.format(step=10)
+        agent = running_counter(tmp_path, by_one)
+        fake = FakeMain({"actor_id": agent.actor_id, "name": "collector", "code": by_one})
+        fake.running["collector"] = agent
+        versions = versions_of(fake)
+        kept_besides(versions, fake, agent.actor_id, by_ten)
+        await agent.on_start()
+        await until(lambda: agent._api.state.get("count", 0) >= 3)
+
+        outcome = await versions.deploy(fake.entries[agent.actor_id], 2, by="dashboard")
+        await until(lambda: "last_10" in agent._api.state)
+        await shut_down(agent)
+
+        assert outcome.sent
+        state = agent._api.state
+        # The version counting by ten began exactly where the one counting by
+        # one left off, in agent.state and at module level, though its setup()
+        # had set both to zero in between.
+        assert state["last_1"][0] >= 3
+        assert state["first_10"] == state["last_1"]
+        assert agent._held is None
+
+    async def test_starting_afresh_is_still_there_for_who_wants_zero(self, tmp_path: Path) -> None:
+        by_one, by_ten = STARTS_AT_ZERO.format(step=1), STARTS_AT_ZERO.format(step=10)
+        agent = running_counter(tmp_path, by_one)
+        fake = FakeMain({"actor_id": agent.actor_id, "name": "collector", "code": by_one})
+        fake.running["collector"] = agent
+        versions = versions_of(fake)
+        kept_besides(versions, fake, agent.actor_id, by_ten)
+        await agent.on_start()
+        await until(lambda: agent._api.state.get("count", 0) >= 3)
+
+        outcome = await versions.deploy(
+            fake.entries[agent.actor_id], 2, by="dashboard", keep_state=False
+        )
+        await shut_down(agent)
+
+        # Spawned again in its place: a new agent, with nothing in memory.
+        assert "started afresh" in outcome.message
+        assert len(fake.local_spawns) == 1
 
 
 class TestDeployProgram:

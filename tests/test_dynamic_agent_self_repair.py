@@ -136,7 +136,11 @@ class TestRepairingProcess:
         await until(lambda: agent._api.state.get("repaired_runs", 0) >= 1)
         await shut_down(agent)
 
-        assert agent._api.state["setup_runs"] == 2
+        # `threshold` is a name the repaired program alone defines, and its setup() sets.
+        assert agent._ns["threshold"] == 5
+        # And what the agent held is as it was: setup() ran again and did not
+        # count itself twice into the agent's memory.
+        assert agent._api.state["setup_runs"] == 1
 
     async def test_the_old_loop_ends_instead_of_running_beside_the_new_one(
         self, tmp_path: Path
@@ -265,6 +269,39 @@ async def process(agent):
         raise RuntimeError("Intentional crash: reached count of 3")
 """
 
+# setup() starts everything from nothing, as generated programs do: by plain
+# assignment, through `global`, and by emptying a list in place. `{crash}` is
+# what happens from five on: the fault, every tick, or nothing once repaired,
+# so only the repaired program records what came after.
+STARTS_OVER = """
+ticks = 0
+seen = []
+
+class Client:
+    pass
+
+async def setup(agent):
+    global ticks
+    ticks = 0
+    seen.clear()
+    agent.state["count"] = 0
+    agent.state["readings"] = []
+    agent.state["client"] = Client()
+    agent.state["started"] = True
+
+async def process(agent):
+    global ticks
+    ticks += 1
+    seen.append(ticks)
+    agent.state["count"] += 1
+    agent.state["readings"].append(agent.state["count"])
+    if agent.state["count"] >= 5:
+        {crash}
+        agent.state.setdefault("after", []).append(
+            {{"count": agent.state["count"], "ticks": ticks, "readings": list(agent.state["readings"])}}
+        )
+"""
+
 COUNTING_REPAIRED = """
 count = 0
 history = []
@@ -315,6 +352,39 @@ class TestMemoryAcrossARepair:
         await shut_down(agent)
 
         assert agent._api.state["seen"][:6] == [1, 2, 3, 4, 5, 6]
+
+    async def test_a_setup_that_starts_the_count_over_does_not_lose_it(
+        self, tmp_path: Path
+    ) -> None:
+        """setup() is written to start an agent from nothing; after a repair it must not."""
+        llm = ScriptedLLM(STARTS_OVER.format(crash="pass"))
+        agent = make_agent(tmp_path, STARTS_OVER.format(crash="1 / 0"), llm)
+        await agent.on_start()
+
+        await until(lambda: len(agent._api.state.get("after", [])) >= 3)
+        await shut_down(agent)
+
+        # It failed at 5, 6 and 7, was repaired, and went on to 8: in agent.state
+        # and at module level alike, with the readings it had taken.
+        first = agent._api.state["after"][0]
+        assert (first["count"], first["ticks"]) == (8, 8)
+        assert first["readings"] == [1, 2, 3, 4, 5, 6, 7, 8]
+        # A list setup() empties in place is given back too.
+        assert agent._ns["seen"][:8] == [1, 2, 3, 4, 5, 6, 7, 8]
+        # What setup() adds that was not there is kept.
+        assert agent._api.state["started"] is True
+
+    async def test_machinery_setup_rebuilds_is_not_given_back(self, tmp_path: Path) -> None:
+        llm = ScriptedLLM(STARTS_OVER.format(crash="pass"))
+        agent = make_agent(tmp_path, STARTS_OVER.format(crash="1 / 0"), llm)
+        await agent.on_start()
+        await until(lambda: agent._api.state.get("client") is not None)
+        first_client = agent._api.state["client"]
+
+        await until(lambda: len(agent._api.state.get("after", [])) >= 1)
+        await shut_down(agent)
+
+        assert agent._api.state["client"] is not first_client
 
     async def test_resources_are_rebuilt_by_the_new_setup_not_carried(self, tmp_path: Path) -> None:
         """A camera the old program held is released; the new setup() opens its own."""

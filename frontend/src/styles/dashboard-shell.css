@@ -30,10 +30,15 @@
   background: var(--af-surface-bar);
   flex-shrink: 0;
 }
+/* The name, the connection and the health keep their words on one line: when
+   the header runs out of room, the view buttons give way (headerFit.ts), never
+   these. */
 .af-header-left {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .af-header-center {
   flex: 1;
@@ -43,6 +48,12 @@
   display: flex;
   gap: 4px;
   align-items: center;
+  flex-shrink: 0;
+}
+/* A button keeps its size: with too little room the header overflows, and
+   headerFit.ts answers that, rather than the buttons squeezing their words. */
+.af-header-right .af-view-btn {
+  flex-shrink: 0;
 }
 /* A landmark for assistive technology only: its buttons lay out as the header's own. */
 .af-view-nav {
@@ -102,6 +113,7 @@
 .af-health {
   font-size: 12px;
   color: var(--af-text-dim);
+  white-space: nowrap;
 }
 .af-view-btn {
   display: inline-flex;
@@ -114,7 +126,13 @@
   background: transparent;
   color: var(--af-text-dim);
   cursor: pointer;
-  transition: all 0.15s;
+  /* Colours only: a size that animated would keep resizing the header while
+     headerFit.ts measures it, and each fit would start the animation again. */
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
 }
 /* Inline line-icons inherit the button's text colour (incl. the active tint). */
 .af-icon {
@@ -126,6 +144,69 @@
 .af-view-btn-icon {
   gap: 0;
   padding: 4px 8px;
+}
+/* A header whose words do not fit (`ui/shell/headerFit.ts` measures it, with
+   whatever tabs it holds) shows its view buttons' icons alone, so every
+   control stays in the window (WCAG reflow). The words stay in the button,
+   hidden from sight only, so they are still its name; its title shows them on
+   hover. Should even the icons not fit, as with many tabs from extensions, the
+   last of them move into a More menu. Below 640 px the bottom bar takes the
+   views over. */
+.af-header-compact .af-view-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.af-header-compact .af-header-right .af-view-btn {
+  gap: 0;
+  padding: 4px 8px;
+}
+/* Selectors as specific as the phone rule that shows every icon button. */
+.af-header .af-view-nav .af-view-btn.af-view-moved,
+.af-header .af-view-nav .af-view-btn.af-view-more[hidden] {
+  display: none;
+}
+.af-view-more-menu {
+  position: fixed;
+  z-index: 300;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+  padding: 8px;
+  /* Solid, as the bottom bar's More is: its words over the page's would blur. */
+  background: var(--af-surface-overlay);
+  border: 1px solid var(--af-info-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px var(--af-shadow);
+}
+.af-view-more-menu.open {
+  display: flex;
+}
+.af-view-more-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--af-text-dim);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.af-view-more-item:hover {
+  background: var(--af-fill);
+  color: var(--af-text);
+}
+.af-view-more-item:focus-visible {
+  outline: 2px solid var(--af-focus);
+  outline-offset: 1px;
 }
 /* The Devices entry is an external link to the HA UI, not a view button. */
 .af-ha-nav-link {
@@ -233,6 +314,8 @@
   border-radius: 12px 12px 0 0;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  /* Its height is kept to the room above the bar as it opens (header.ts). */
+  overflow-y: auto;
 }
 .af-bottom-sheet-btn {
   flex: unset;

@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from . import axe, targets, waiting
+from . import axe, contrast, reflow, targets, waiting
 
 if TYPE_CHECKING:
     from playwright.sync_api import BrowserContext, ConsoleMessage, Locator, Page
@@ -44,9 +44,32 @@ WIDTH, HEIGHT = 1280, 800
 #: A phone held upright, for a journey that is about one.
 PHONE_WIDTH, PHONE_HEIGHT = 390, 844
 
+#: The window sizes every view is checked at, beside the desktop's: the width
+#: WCAG's reflow asks for (1280 px at 400 % zoom), a phone, and a tablet, which
+#: falls between the layout's phone and desktop breakpoints.
+NARROW_SIZES = {"reflow": (320, 256), "phone": (PHONE_WIDTH, PHONE_HEIGHT), "tablet": (768, 1024)}
+
 #: The dashboard is one page with these views, not one URL each: each by the
 #: words on its button.
-VIEWS = {"overview": "Overview", "chat": "Chat", "feed": "Feed", "settings": "Settings"}
+VIEWS = {
+    "overview": "Overview",
+    "chat": "Chat",
+    "wiring": "Wiring",
+    "feed": "Feed",
+    "models": "Models",
+    "code": "Code",
+    "inbox": "Inbox",
+    "settings": "Settings",
+}
+
+#: The More of the header, too narrow for every view, and of the phone's bottom bar.
+MORE = re.compile(r"^More( views)?$")
+
+
+def _view_name(view: str) -> re.Pattern[str]:
+    """What a button opening ``view`` is called: its words, then perhaps a count ("Inbox 2 waiting")."""
+    return re.compile(rf"^{re.escape(VIEWS[view])}(\s|$)")
+
 
 LOGIN_KEY = "API key"
 LOGIN_SUBMIT = "Sign in"
@@ -249,10 +272,17 @@ class Dashboard:
     def _nav_button(self, view: str) -> Locator:
         """The button that opens ``view``, in whichever navigation is on screen."""
         nav = self.page.get_by_role("navigation", name=NAV, exact=True)
-        return nav.get_by_role("button", name=VIEWS[view], exact=True).first
+        return nav.get_by_role("button", name=_view_name(view)).first
 
     def show(self, view: str) -> Dashboard:
-        self._nav_button(view).click()
+        """Open ``view`` as a person would: its button, or, when the window is too
+        narrow to show it, the same button in whichever More menu is on screen.
+        """
+        button = self._nav_button(view)
+        if not button.count():
+            self.page.get_by_role("button", name=MORE).first.click()
+            button = self.page.get_by_role("button", name=_view_name(view)).first
+        button.click()
         self.page.get_by_test_id(f"view-{view}").wait_for(state="visible")
         return self
 
@@ -761,8 +791,15 @@ class Dashboard:
         return stops
 
     def accessibility_findings(self) -> list[str]:
-        """The serious and critical axe findings on screen now that nobody accepted, and controls too small."""
-        return axe.blocking_findings(self.page) + targets.small_targets(self.page)
+        """What fails WCAG 2.2 AA on screen now: axe's findings nobody accepted, controls too
+        small, fields with a faint edge, and content cut off at the window's edge.
+        """
+        return (
+            axe.blocking_findings(self.page)
+            + targets.small_targets(self.page)
+            + contrast.faint_edges(self.page)
+            + reflow.cut_off(self.page)
+        )
 
     # ── Inbox ──────────────────────────────────────────────────────────────
 
@@ -773,6 +810,11 @@ class Dashboard:
 
     def at_desktop_size(self) -> Dashboard:
         self.page.set_viewport_size({"width": WIDTH, "height": HEIGHT})
+        return self
+
+    def at_size(self, width: int, height: int) -> Dashboard:
+        """Make the page ``width`` by ``height``; `at_desktop_size` puts it back."""
+        self.page.set_viewport_size({"width": width, "height": height})
         return self
 
     def _inbox_tab(self) -> Locator:

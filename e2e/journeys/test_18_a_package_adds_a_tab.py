@@ -112,6 +112,9 @@ def test_a_listed_package_opens_its_tab_with_what_it_serves(
     view.get_by_role("heading", name="Acme").wait_for(state="visible")
     view.get_by_text("from the package").wait_for(state="visible")
     assert dashboard.address == "#/acme"
+    # A package's view is the package's to draw, but the header around it, one
+    # tab longer, is the dashboard's: it must still keep every control in reach.
+    dashboard.assert_accessible("a package's tab, open")
 
 
 @pytest.mark.usefixtures("listed")

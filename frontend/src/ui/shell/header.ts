@@ -18,6 +18,7 @@ import { buildSignOutButton } from "./signOut";
 import { DEVICES_TAB } from "../../config/hiddenTabs";
 import { inTabOrder } from "../../config/tabOrder";
 import { iconMarkup, type IconName } from "./icons";
+import { MOVED } from "./headerFit";
 import { button, el, expanded, externalLink, focusables, iconButton, live, testId } from "../dom";
 
 export interface HeaderOpts {
@@ -87,8 +88,10 @@ function bottomTabContent(icon: IconName, label: string): HTMLElement[] {
     return [iconWrap, el("span", "af-bottom-tab-label", label)];
 }
 
-/** A header view button's contents: its icon, then its label as text. */
+/** A header view button's contents: its icon, then its label as text. The label
+ *  is also its title: on a narrow window only the icon shows (see the stylesheet). */
 function viewButtonContent(target: HTMLElement, icon: IconName, label: string): void {
+    target.title = label;
     target.innerHTML = iconMarkup(icon);
     target.appendChild(el("span", "af-view-label", label));
 }
@@ -241,6 +244,19 @@ const CONN_TEXT: Record<ConnState, string> = {
     disconnected: "◎ Disconnected…",
 };
 
+/** Mark `view`'s buttons under `root`, in the header and the bottom bar, as the one open. */
+export function markActiveView(root: ParentNode, view: View): void {
+    root.querySelectorAll<HTMLElement>(".af-view-btn[data-view]").forEach(btn => {
+        const active = btn.dataset["view"] === view;
+        btn.classList.toggle("active", active);
+        if (active) {
+            btn.setAttribute("aria-current", "page");
+        } else {
+            btn.removeAttribute("aria-current");
+        }
+    });
+}
+
 /** Show `state` on the connection badge under `root`, if the header is there. */
 export function renderConnBadge(root: ParentNode, state: ConnState): void {
     const badge = root.querySelector<HTMLElement>(".af-conn-badge");
@@ -295,6 +311,7 @@ function buildHeaderRight(
         btn.addEventListener("click", () => onSetView(key));
         nav.appendChild(btn);
     });
+    nav.appendChild(buildViewMore(nav));
     // Devices links out to the HA UI rather than embedding a controllable view.
     if (!hidden.has(DEVICES_TAB)) {
         right.appendChild(buildHaNavLink(haUrl, false));
@@ -311,6 +328,40 @@ function buildHeaderRight(
     right.appendChild(buildSignOutButton());
 
     return right;
+}
+
+/**
+ * The More button at the end of the view buttons, and its menu: the views the
+ * header has no room for. Hidden until `headerFit.ts` moves one there. The
+ * menu is drawn as it opens, from the buttons moved now; choosing a view
+ * presses its button, then puts the focus on it, back in the header.
+ */
+function buildViewMore(nav: HTMLElement): HTMLButtonElement {
+    const more = headerIconButton("More views", "more");
+    more.classList.add("af-view-more");
+    more.hidden = true;
+    const menu = el("div", "af-view-more-menu");
+    const close = (): void => {
+        menu.classList.remove("open");
+        expanded(more, false);
+    };
+    // Before `wirePopover`'s own listener, so the menu is full when it opens.
+    more.addEventListener("click", () => {
+        menu.replaceChildren(
+            ...[...nav.querySelectorAll<HTMLElement>(`.${MOVED}`)].map(moved => {
+                const item = button("af-view-more-item");
+                item.append(...[...moved.childNodes].map(n => n.cloneNode(true)));
+                item.addEventListener("click", () => {
+                    close();
+                    moved.click();
+                    moved.focus();
+                });
+                return item;
+            }),
+        );
+    });
+    wirePopover(more, menu);
+    return more;
 }
 
 /** Build the top header (logo, connection badge, health, view tabs, speaker, reset popover). */
@@ -360,6 +411,19 @@ export function releaseBottomNav(): void {
     }
 }
 
+/** Room kept between the More sheet and the top of the window. */
+const SHEET_MARGIN = 8;
+
+/**
+ * Keep the More sheet within the room above the bar it rises from: on a short
+ * window, such as a page zoomed to 400 %, it is taller than that room, and its
+ * first entries would be above the window, out of reach. It scrolls instead.
+ */
+function fitSheet(sheet: HTMLElement): void {
+    const bar = sheet.parentElement ?? sheet;
+    sheet.style.maxHeight = `${Math.max(bar.getBoundingClientRect().top - SHEET_MARGIN, 0)}px`;
+}
+
 /** Wire the More button to toggle its slide-up sheet, keeping `aria-expanded`
  *  in step. Only listeners on the button itself, which die with it — dismissing
  *  the sheet from outside is `buildBottomNav`'s job, since those listeners sit
@@ -370,6 +434,9 @@ function wireMoreSheet(sheet: HTMLElement, moreBtn: HTMLButtonElement): void {
         e.stopPropagation();
         sheet.classList.toggle("open");
         const open = sheet.classList.contains("open");
+        if (open) {
+            fitSheet(sheet);
+        }
         moreBtn.classList.toggle("active", open);
         expanded(moreBtn, open);
     });

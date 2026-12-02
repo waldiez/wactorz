@@ -31,6 +31,7 @@ const NOT_STATES = new Set([
     ".af-bottom-sheet.open",
     ".af-drop-overlay.open",
     ".af-mention-panel.open",
+    ".af-view-more-menu.open",
     "select.af-cfg-input option:checked",
 ]);
 

@@ -14,16 +14,21 @@ channels (Telegram, Discord, WhatsApp, whose apps are their own) are not covered
 
 ## Priorities
 
-- **Target:** we work toward [WCAG 2.2 Level AA](https://www.w3.org/TR/WCAG22/). It guides our
-  work; it is not a claim that the dashboard conforms, and nobody has evaluated it against it.
+- **Target:** we work toward [WCAG 2.2 Level AA](https://www.w3.org/TR/WCAG22/). The maintainers
+  have gone through the dashboard against each of its criteria and fixed what failed, and the
+  checks below hold it there. It is not a claim that the dashboard conforms: no one independent
+  has evaluated it, and no screen reader pass has been made yet.
 - **Keyboard:** everything you can do with a pointer, you can do with Tab, Enter, Space and
   Escape, and you can always see where focus is.
 - **Screen readers:** controls are named for what they do ("Stop weather", not "Stop"), lists,
   dialogs and landmarks are marked as such, and what changes on its own (a reply arriving, the
   connection dropping) is announced.
-- **Reading:** text keeps a contrast of at least 4.5:1, status never relies on colour alone, and
-  the page follows your system's "reduce motion" setting.
-- **Phones:** the operator's views work at a phone's width, with one thumb.
+- **Reading:** text keeps a contrast of at least 4.5:1, the edges of fields and switches 3:1,
+  status never relies on colour alone, and the page follows your system's "reduce motion" and
+  high contrast (forced colours) settings.
+- **Pointers:** every control is at least 24 by 24 pixels, or has that much room around it.
+- **Phones and zoom:** the operator's views work at a phone's width, with one thumb, and at
+  400 % zoom nothing is cut off at the window's edge.
 
 ## What we check
 
@@ -32,12 +37,18 @@ These run on every change to the dashboard, and a failure blocks it:
 - [axe](https://github.com/dequelabs/axe-core) on every view of the dashboard as the page builds
   it, in the frontend's unit tests. This checks structure: roles, names, and ARIA that is valid
   where it is used.
-- axe again in a real browser (Chromium), in the end-to-end tests, wherever something new is on
-  screen: every view, a conversation, the feed with entries, the history panel, the question
-  before a delete, a question on a notice and in the chat. Here colour contrast is checked too.
-- A walk through every view with Tab, which fails wherever focus does not show.
+- The same checks in a real browser, in the end-to-end tests, wherever something new is on
+  screen: every view, a conversation, the feed with entries, the history panel, the code a
+  generated agent runs, the question before a delete, a question on a notice and in the chat, and
+  a tab an extension adds. There the page is laid out, so the browser also measures colour
+  contrast, the size of every control, the edge of every field and switch, and anything cut off
+  at the window's edge.
+- Every view at a desktop's size, a tablet's, a phone's, and 320 pixels wide (a desktop at 400 %
+  zoom), in Chromium, Firefox and WebKit (the engine of Safari).
+- A walk through every view with Tab, in all three, which fails wherever focus does not show.
 
-A serious or critical finding fails the change. One that has to stay for a while is listed in
+A serious or critical finding of axe fails the change, and so does a moderate one under a WCAG
+criterion; a control too small, a faint field edge or anything cut off fails it too. One that has to stay for a while is listed in
 [`e2e/harness/axe-accepted.json`](e2e/harness/axe-accepted.json) with the reason; the list is
 empty.
 
@@ -97,7 +108,8 @@ current.
 
 ## Where it is tested
 
-- **Checked automatically:** Chromium, at a desktop window's size, through the tests above.
+- **Checked automatically:** Chromium, Firefox and WebKit, from a desktop's size down to 320
+  pixels wide, through the tests above.
 - **Intended to work in:** current Chrome, Edge, Firefox and Safari, on desktops and phones, and
   inside Home Assistant's own pages.
 - **Assistive technology:** none has been tried with the dashboard yet. We would welcome a report
@@ -111,7 +123,7 @@ current.
   everything in them out again.
 - **Contrast is checked only on what the tests put on screen.** States they do not reach, such
   as some warnings and errors, may still fall short.
-- **The phone layout is not checked automatically.** The tests run at a desktop window's width.
+- **Safari itself is not tested,** only its engine, WebKit, and not on an iPhone or a Mac.
 - **English only.** The dashboard has no translations yet.
 - **Charts** show a trend as a picture. Each one has a short text label, and the history panel
   has the same figures as a table below its charts.

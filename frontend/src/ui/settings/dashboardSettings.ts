@@ -7,6 +7,7 @@ import type { SettingsSection } from "../../types/settings";
 import type { IconName } from "../shell/icons";
 import { BUILTIN_VIEWS, SETTINGS_VIEW, type View } from "../shell/types";
 import { avatarsSection } from "./avatars";
+import { noticesSection } from "./notices";
 import { SettingsView } from "./SettingsView";
 import { soundSection } from "./sound";
 import { tabsSection, type TabEntry } from "./tabs";
@@ -43,6 +44,7 @@ export function dashboardSettings(host: DashboardSettingsHost): SettingsView {
             changed: () => host.tabsChanged(),
         }),
         avatarsSection(),
+        noticesSection(),
         soundSection(),
     ]);
 }

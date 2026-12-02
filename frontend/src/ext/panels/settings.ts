@@ -13,6 +13,7 @@
 import { safeStorage } from "../../safeStorage";
 import type { SettingsSection } from "../../types/settings";
 import { el, named } from "../../ui/dom";
+import { withError } from "../../ui/fieldError";
 import { choiceGroup, settingRow, settingRows, settingSwitch } from "../../ui/settings/layout";
 import type { PanelEntry, PanelSetting, PanelSettingValue, PanelStop } from "./types";
 
@@ -198,7 +199,19 @@ export class PanelSettings {
     }
 }
 
-/** The field of a number setting: what is typed is kept once it is a value the setting can hold, and put back otherwise. */
+/** What a number setting takes, in words: "a number", "a number from 1", "a number from 1 to 10". */
+export function numberRange(setting: PanelSetting & { kind: "number" }): string {
+    const from = setting.min !== undefined ? ` from ${setting.min}` : "";
+    const to =
+        setting.max !== undefined ? ` ${setting.min !== undefined ? "to" : "up to"} ${setting.max}` : "";
+    return `a number${from}${to}`;
+}
+
+/**
+ * The field of a number setting: what is typed is kept once it is a value the
+ * setting can hold. Otherwise the kept value is put back, and the line under
+ * the field says what was not kept and what the setting takes.
+ */
 function numberField(
     name: string,
     setting: PanelSetting & { kind: "number" },
@@ -214,11 +227,24 @@ function numberField(
         }
     }
     input.value = String(store.get(setting.key));
+    const field = withError(input);
     input.addEventListener("change", () => {
-        store.set(setting.key, input.value.trim() === "" ? NaN : Number(input.value));
-        input.value = String(store.get(setting.key));
+        const typed = input.value.trim();
+        const unreadable = input.validity.badInput;
+        const wanted = typed === "" ? NaN : Number(input.value);
+        store.set(setting.key, wanted);
+        const kept = store.get(setting.key);
+        input.value = String(kept);
+        if (kept === wanted) {
+            field.error.clear();
+        } else {
+            const what = typed === "" || unreadable ? "That" : typed;
+            field.error.say(
+                `${what} was not kept: ${setting.label} takes ${numberRange(setting)}. It is still ${kept}.`,
+            );
+        }
     });
-    return input;
+    return field.node;
 }
 
 /** The control of `setting`, showing the value in `store` and changing it there. */

@@ -164,6 +164,9 @@
   border-radius: 8px;
   resize: vertical;
 }
+.af-inbox-words-input[aria-invalid="true"] {
+  border-color: var(--af-danger);
+}
 .af-inbox-words-input:focus-visible {
   outline: 2px solid var(--af-info);
   outline-offset: 1px;

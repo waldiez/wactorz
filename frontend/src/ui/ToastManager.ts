@@ -9,6 +9,7 @@
  * stack in the bottom-right corner and auto-dismiss after a configurable delay.
  */
 
+import { noticeLife } from "../config/noticePrefs";
 import { faded, token } from "./colour";
 import { button, el, testId } from "./dom";
 
@@ -158,9 +159,116 @@ function toastProgress(theme: ThemeEntry): HTMLElement {
     return progress;
 }
 
+/**
+ * A notice's countdown, which waits while someone is reading it.
+ *
+ * A notice closes itself, so it pauses while the pointer is over it or focus is
+ * in it, and goes on from where it stopped once both have left (WCAG 2.2.1 and
+ * 2.2.2): someone reading it, or reaching for its buttons, does not lose it.
+ * The bar shows what is left, and stands still while it waits.
+ */
+export class Countdown {
+    private remaining: number;
+    private startedAt = 0;
+    private timer: number | null = null;
+
+    constructor(
+        private readonly total: number,
+        private readonly bar: HTMLElement | null,
+        private readonly done: () => void,
+    ) {
+        this.remaining = total;
+    }
+
+    /** Whether it is counting down now, rather than paused or over. */
+    get running(): boolean {
+        return this.timer !== null;
+    }
+
+    /** Count down what is left, and run the bar to empty over that time. */
+    start(): void {
+        if (this.timer !== null || this.remaining <= 0) {
+            return;
+        }
+        this.startedAt = Date.now();
+        this.timer = window.setTimeout(() => {
+            this.timer = null;
+            this.remaining = 0;
+            this.done();
+        }, this.remaining);
+        const bar = this.bar;
+        if (!bar) {
+            return;
+        }
+        bar.style.transition = `transform ${this.remaining}ms linear`;
+        // Two frames, so the bar's present width is drawn before it moves; a
+        // pause in between leaves it where it is.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                if (this.timer !== null) {
+                    bar.style.transform = "scaleX(0)";
+                }
+            });
+        });
+    }
+
+    /** Stop counting, keeping what is left, and hold the bar where it is. */
+    pause(): void {
+        if (this.timer === null) {
+            return;
+        }
+        clearTimeout(this.timer);
+        this.timer = null;
+        this.remaining = Math.max(0, this.remaining - (Date.now() - this.startedAt));
+        if (this.bar) {
+            this.bar.style.transition = "none";
+            this.bar.style.transform = `scaleX(${(this.remaining / this.total).toFixed(4)})`;
+        }
+    }
+
+    /** Stop for good: the notice is going, so nothing starts it again. */
+    stop(): void {
+        if (this.timer !== null) {
+            clearTimeout(this.timer);
+            this.timer = null;
+        }
+        this.remaining = 0;
+    }
+}
+
+/** Pause ``countdown`` while the pointer is over ``toastEl`` or focus is inside it, and resume once neither is. */
+function holdWhileRead(toastEl: HTMLElement, countdown: Countdown): void {
+    let pointed = false;
+    let focused = false;
+    const settle = (): void => {
+        if (pointed || focused) {
+            countdown.pause();
+        } else {
+            countdown.start();
+        }
+    };
+    toastEl.addEventListener("pointerenter", () => {
+        pointed = true;
+        settle();
+    });
+    toastEl.addEventListener("pointerleave", () => {
+        pointed = false;
+        settle();
+    });
+    toastEl.addEventListener("focusin", () => {
+        focused = true;
+        settle();
+    });
+    toastEl.addEventListener("focusout", e => {
+        focused = toastEl.contains(e.relatedTarget as Node | null);
+        settle();
+    });
+}
+
 export class ToastManager {
     private container!: HTMLElement;
     private active: HTMLElement[] = [];
+    private readonly countdowns = new WeakMap<HTMLElement, Countdown>();
     private readonly MAX = 4;
     /** The avatar of the agent a chat toast is from, by the name in its title. */
     private _faceOf: ((name: string) => HTMLElement) | null = null;
@@ -231,7 +339,8 @@ export class ToastManager {
         this.container.appendChild(toastEl);
         this.active.push(toastEl);
 
-        this._animateAndSchedule(toastEl, opts.sticky ? null : duration);
+        // Kept until closed when it must be, or when this browser keeps every notice so.
+        this._animateAndSchedule(toastEl, opts.sticky || noticeLife() === "stay" ? null : duration);
     }
 
     /** Dismiss every toast shown with `key`. */
@@ -261,7 +370,7 @@ export class ToastManager {
         }
     }
 
-    /** Trigger the enter animation, then run the countdown and schedule auto-dismiss unless `duration` is null. */
+    /** Trigger the enter animation, then run the countdown to auto-dismiss, unless `duration` is null. */
     private _animateAndSchedule(toastEl: HTMLElement, duration: number | null): void {
         // Animate in (next frame so transition fires)
         requestAnimationFrame(() => {
@@ -272,25 +381,18 @@ export class ToastManager {
             return;
         }
 
-        // Progress bar countdown
-        const bar = toastEl.querySelector<HTMLElement>(".wz-toast__progress-bar")!;
-        bar.style.transition = `transform ${duration}ms linear`;
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                bar.style.transform = "scaleX(0)";
-            });
-        });
-
-        // Auto-dismiss
-        const timer = window.setTimeout(() => this.dismiss(toastEl), duration);
-        toastEl.dataset["timer"] = String(timer);
+        const bar = toastEl.querySelector<HTMLElement>(".wz-toast__progress-bar");
+        const countdown = new Countdown(duration, bar, () => this.dismiss(toastEl));
+        this.countdowns.set(toastEl, countdown);
+        holdWhileRead(toastEl, countdown);
+        countdown.start();
     }
 
     private dismiss(toastEl: HTMLElement): void {
         if (!toastEl.isConnected) {
             return;
         }
-        clearTimeout(Number(toastEl.dataset["timer"]));
+        this.countdowns.get(toastEl)?.stop();
         // Gone as far as anyone reading or pressing is concerned, while it fades:
         // a notice closed is neither read out nor focused, nor its buttons pressed.
         toastEl.setAttribute("aria-hidden", "true");

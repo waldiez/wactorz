@@ -226,6 +226,86 @@ describe("ToastManager (DOM)", () => {
         void t;
     });
 
+    it("waits while the pointer is over it, and goes on with only what was left", async () => {
+        vi.useFakeTimers();
+        const t = await freshToast();
+        t.show({ title: "Read me", message: "slowly", durationMs: 1000 });
+        const el = document.querySelector<HTMLElement>(".wz-toast")!;
+        const bar = el.querySelector<HTMLElement>(".wz-toast__progress-bar")!;
+
+        vi.advanceTimersByTime(400);
+        el.dispatchEvent(new Event("pointerenter"));
+        expect(bar.style.transition).toBe("none");
+        expect(bar.style.transform).toBe("scaleX(0.6000)");
+        vi.advanceTimersByTime(5000);
+        expect(el.classList.contains("wz-toast--out")).toBe(false);
+
+        el.dispatchEvent(new Event("pointerleave"));
+        expect(bar.style.transition).toBe("transform 600ms linear");
+        vi.advanceTimersByTime(550);
+        expect(el.classList.contains("wz-toast--out")).toBe(false);
+        vi.advanceTimersByTime(100);
+        expect(el.classList.contains("wz-toast--out")).toBe(true);
+        vi.useRealTimers();
+    });
+
+    it("waits while focus is in it, until focus leaves it and the pointer is not over it", async () => {
+        vi.useFakeTimers();
+        const t = await freshToast();
+        t.show({
+            title: "Asked",
+            message: "pick",
+            durationMs: 1000,
+            actions: [{ label: "Yes", onClick: vi.fn() }],
+        });
+        const el = document.querySelector<HTMLElement>(".wz-toast")!;
+        const yes = el.querySelector<HTMLButtonElement>(".wz-toast__btn")!;
+        const outside = document.body.appendChild(document.createElement("button"));
+
+        yes.focus();
+        el.dispatchEvent(new Event("pointerenter"));
+        el.dispatchEvent(new Event("pointerleave"));
+        vi.advanceTimersByTime(5000);
+        expect(el.classList.contains("wz-toast--out")).toBe(false);
+
+        el.dispatchEvent(new FocusEvent("focusout", { relatedTarget: el }));
+        vi.advanceTimersByTime(5000);
+        expect(el.classList.contains("wz-toast--out")).toBe(false);
+
+        outside.focus();
+        vi.advanceTimersByTime(1100);
+        expect(el.classList.contains("wz-toast--out")).toBe(true);
+        vi.useRealTimers();
+    });
+
+    it("does not count again once it is going, wherever the pointer goes", async () => {
+        vi.useFakeTimers();
+        const t = await freshToast();
+        t.show({ title: "Gone", message: "soon", durationMs: 1000 });
+        const el = document.querySelector<HTMLElement>(".wz-toast")!;
+        const timers = vi.getTimerCount();
+
+        el.dispatchEvent(new Event("pointerenter"));
+        el.click();
+        el.dispatchEvent(new Event("pointerleave"));
+        expect(vi.getTimerCount()).toBeLessThanOrEqual(timers);
+        vi.useRealTimers();
+    });
+
+    it("leaves a sticky notice alone, with no countdown to pause", async () => {
+        vi.useFakeTimers();
+        const t = await freshToast();
+        t.show({ title: "Stays", message: "until closed", sticky: true, key: "q" });
+        const el = document.querySelector<HTMLElement>(".wz-toast")!;
+
+        el.dispatchEvent(new Event("pointerenter"));
+        el.dispatchEvent(new Event("pointerleave"));
+        vi.advanceTimersByTime(60_000);
+        expect(el.classList.contains("wz-toast--out")).toBe(false);
+        expect(el.querySelector(".wz-toast__progress")).toBeNull();
+        vi.useRealTimers();
+    });
+
     it("dismiss is no-op when element removed before auto-dismiss timer fires", async () => {
         vi.useFakeTimers();
         const t = await freshToast();

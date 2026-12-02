@@ -459,6 +459,11 @@ tr.shadow .af-model-role,
   min-width: 0;
   overflow-x: auto;
 }
+/* Focusable so a keyboard can scroll it: the same ring as a text field's. */
+.af-model-versions-card:focus-visible {
+  outline: 2px solid var(--af-focus);
+  outline-offset: 1px;
+}
 .af-model-below .af-model-moves {
   flex: 2 1 260px;
   min-width: 0;

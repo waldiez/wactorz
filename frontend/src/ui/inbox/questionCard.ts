@@ -9,6 +9,7 @@
  * drawn as the primary one, as in the toast: the question may be a permission,
  * which is not to be granted by the button the eye lands on first.
  */
+import { FieldError } from "../fieldError";
 import { formatRoute } from "../../router";
 import { timeLabel, toMs } from "../../time";
 import { SENT_TO_NODE } from "../../questions/QuestionInbox";
@@ -103,6 +104,8 @@ export class QuestionCard {
     private readonly _buttons: HTMLButtonElement[];
     /** What the person types, for a question asked for words; null for one with options. */
     private readonly _words: HTMLTextAreaElement | null;
+    /** What is wrong with the words, said on the refusal line and pointed to from the box. */
+    private readonly _wordsError: FieldError | null;
     private _question: LedgerQuestion;
 
     constructor(
@@ -116,6 +119,8 @@ export class QuestionCard {
         this._refusal.setAttribute("role", "alert");
         this._refusal.hidden = true;
         this._words = question.free_text ? wordsBox(question) : null;
+        this._wordsError = this._words ? new FieldError(this._words, this._refusal) : null;
+        this._words?.addEventListener("input", () => this._wordsError?.clear());
         this._buttons = this._words ? [this._sendButton()] : this._optionButtons(question);
         this.element.append(
             this._who,
@@ -177,9 +182,11 @@ export class QuestionCard {
     private async _send(): Promise<void> {
         const text = this._words?.value.trim() ?? "";
         if (!text) {
-            this._say("Type an answer first.");
+            this._wordsError?.say("Type an answer first: this question is answered in words.");
+            this._words?.focus();
             return;
         }
+        this._wordsError?.clear();
         await this._sending(() => this.host.answerText(this._question, text));
     }
 

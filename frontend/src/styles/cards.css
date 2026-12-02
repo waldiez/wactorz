@@ -22,7 +22,6 @@
   border: 1px solid var(--af-info-line);
   border-radius: 10px;
   padding: 14px 12px 12px;
-  cursor: pointer;
   text-align: left;
   color: inherit;
   transition:

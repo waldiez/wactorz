@@ -147,6 +147,31 @@
   margin-left: auto;
 }
 
+/* Closes the notice: 24px, beside the time, its cross the colour of the words. */
+.wz-toast__close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -6px -4px 0;
+  padding: 0;
+  color: var(--af-text-muted);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.wz-toast__close:hover {
+  color: var(--af-text);
+  background: var(--af-fill);
+}
+.wz-toast__close:focus-visible {
+  outline: 2px solid var(--af-focus);
+  outline-offset: 1px;
+}
+
 .wz-toast__message {
   font-size: 12.5px;
   color: var(--af-text-dim);

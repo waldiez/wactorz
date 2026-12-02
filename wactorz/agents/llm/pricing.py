@@ -78,8 +78,7 @@ _FALLBACK_PRICING: dict[str, Price] = {
     "gpt-6-sol": Price(2.00, 10.00, (Tier(272_000, 4.00, 15.00),)),
     "gpt-6.1-terra": Price(1.00, 5.00, (Tier(272_000, 2.00, 7.50),)),
     "gpt-6-luna": Price(0.10, 0.50, (Tier(272_000, 0.20, 0.75),)),
-    # 5.6 Sol's price is promotional until 2026-11-30.
-    "gpt-5.6-sol": Price(4.00, 20.00, (Tier(272_000, 8.00, 30.00),)),
+    "gpt-5.6-sol": Price(5.00, 30.00, (Tier(272_000, 10.00, 45.00),)),
     "gpt-5.6-terra": Price(2.00, 12.00, (Tier(272_000, 4.00, 18.00),)),
     "gpt-5.6-luna": Price(0.20, 1.20, (Tier(272_000, 0.40, 1.80),)),
     "gpt-5.5-pro": Price(30.00, 180.00, (Tier(272_000, 60.00, 270.00),)),
@@ -110,7 +109,7 @@ _FALLBACK_PRICING: dict[str, Price] = {
     "nim/": Price(0.00, 0.00),
     # Google Gemini
     # Google's price for 3.6 and 3.8 Flash through 2026-12-31; it doubles to
-    # $1.50 / $7.50 from 2027-01-01.
+    # $1.50 / $7.50 from 2027-01-01. 2.5 Pro is billed as 3.8 Flash (_BILLED_AS).
     "gemini-3.8-flash": Price(0.75, 3.75),
     "gemini-3.6-flash": Price(0.75, 3.75),
     "gemini-3.5-flash-lite": Price(0.30, 2.50),
@@ -118,11 +117,15 @@ _FALLBACK_PRICING: dict[str, Price] = {
     "gemini-3-flash-preview": Price(0.50, 3.00),
     "gemini-3.1-pro-preview": Price(2.00, 12.00, (Tier(200_000, 4.00, 18.00),)),
     "gemini-2.5-flash-lite": Price(0.10, 0.40),
-    # Google serves requests for 2.5 Flash and 2.5 Pro with 3.5 Flash-Lite and
-    # 3.8 Flash from 2026-12-01, and bills them at those models' prices.
-    "gemini-2.5-flash": Price(0.30, 2.50),
-    "gemini-2.5-pro": Price(1.25, 10.00, (Tier(200_000, 2.50, 15.00),)),
     "gemini-": Price(0.30, 2.50),
+}
+
+# Models a provider serves with another model and bills at that model's price,
+# by exact name. They are priced as the model that serves them, before the live
+# catalogue is read, since the catalogue may still list a name's own price.
+_BILLED_AS: dict[str, str] = {
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
+    "gemini-2.5-pro": "gemini-3.8-flash",
 }
 
 _LITELLM_PRICING_URL = (
@@ -217,8 +220,17 @@ def _fallback_pricing_key(model: str) -> str | None:
     return max(candidates, key=len) if candidates else None
 
 
+def _priced_as(model: str) -> str:
+    """The model whose price ``model`` pays: the one that serves it, or itself."""
+    return _BILLED_AS.get(model, model)
+
+
 def _price_of(model: str) -> Price | None:
-    """The live catalogue's price for exactly ``model``, else the table's by prefix, else None."""
+    """The live catalogue's price for exactly ``model``, else the table's by prefix, else None.
+
+    A model served and billed as another is priced as that one.
+    """
+    model = _priced_as(model)
     if model in _dynamic_pricing:
         return _dynamic_pricing[model]
     key = _fallback_pricing_key(model)
@@ -265,14 +277,17 @@ def pricing_info(model: str) -> dict[str, object]:
     price = _price_of(model)
     if price is None:
         return {"source": "unknown", "input_per_1m": 0.0, "output_per_1m": 0.0, "tiers": []}
+    priced_as = _priced_as(model)
     info: dict[str, object] = {
-        "source": "live" if model in _dynamic_pricing else "fallback",
+        "source": "live" if priced_as in _dynamic_pricing else "fallback",
         "input_per_1m": price.input,
         "output_per_1m": price.output,
         "tiers": _tiers_info(price),
     }
-    if model in _dynamic_pricing:
+    if priced_as != model:
+        info["billed_as"] = priced_as
+    if priced_as in _dynamic_pricing:
         info["cache_age_s"] = round(time.time() - _dynamic_pricing_ts)
     else:
-        info["matched_prefix"] = _fallback_pricing_key(model)
+        info["matched_prefix"] = _fallback_pricing_key(priced_as)
     return info

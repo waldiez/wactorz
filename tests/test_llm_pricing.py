@@ -177,7 +177,6 @@ def test_haiku_5_5_over_the_threshold_pays_the_long_prompt_rate_on_both_sides() 
 @pytest.mark.parametrize(
     ("model", "short", "long"),
     [
-        ("gemini-2.5-pro", (1.25, 10.00), (2.50, 15.00)),
         ("gemini-3.1-pro-preview", (2.00, 12.00), (4.00, 18.00)),
     ],
 )
@@ -241,8 +240,6 @@ def test_pricing_info_lists_no_tiers_for_a_single_price() -> None:
         ("gemini-3-flash-preview", (0.50, 3.00)),
         ("gemini-3.1-pro-preview", (2.00, 12.00)),
         ("gemini-2.5-flash-lite", (0.10, 0.40)),
-        ("gemini-2.5-flash", (0.30, 2.50)),
-        ("gemini-2.5-pro", (1.25, 10.00)),
     ],
 )
 def test_each_gemini_model_has_its_price(model: str, rates: tuple[float, float]) -> None:
@@ -253,6 +250,52 @@ def test_each_gemini_model_has_its_price(model: str, rates: tuple[float, float])
 
 def test_a_gemini_model_the_table_does_not_name_takes_the_family_price() -> None:
     assert pricing_info("gemini-9-flash")["matched_prefix"] == "gemini-"
+
+
+# ── a model served and billed as another ────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("model", "served_by"),
+    [("gemini-2.5-flash", "gemini-3.5-flash-lite"), ("gemini-2.5-pro", "gemini-3.8-flash")],
+)
+def test_a_gemini_2_5_model_is_billed_as_the_model_that_serves_it(
+    model: str, served_by: str
+) -> None:
+    # Google routes these to newer models and bills those models' prices.
+    assert calc_cost(model, _1M, _1M) == calc_cost(served_by, _1M, _1M)
+    info = pricing_info(model)
+    assert info["billed_as"] == served_by
+    assert info["matched_prefix"] == served_by
+
+
+def test_gemini_2_5_pro_has_no_long_prompt_tier_once_billed_as_3_8_flash() -> None:
+    assert calc_cost("gemini-2.5-pro", 300_000, 0) == pytest.approx(300_000 * 0.75 / _1M)
+
+
+def test_the_served_model_s_live_price_wins_over_the_name_s_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The live catalogue may still list the routed name at its own, older price.
+    monkeypatch.setattr(
+        pricing,
+        "_dynamic_pricing",
+        {"gemini-2.5-pro": Price(1.25, 10.00), "gemini-3.8-flash": Price(0.75, 3.75)},
+    )
+    assert calc_cost("gemini-2.5-pro", _1M, _1M) == pytest.approx(4.50)
+    info = pricing_info("gemini-2.5-pro")
+    assert info["source"] == "live"
+    assert info["billed_as"] == "gemini-3.8-flash"
+
+
+def test_a_routed_name_is_matched_exactly_not_by_prefix() -> None:
+    # 2.5 Flash-Lite starts with 2.5 Flash's name and is served as itself.
+    assert "billed_as" not in pricing_info("gemini-2.5-flash-lite")
+    assert calc_cost("gemini-2.5-flash-lite", _1M, 0) == pytest.approx(0.10)
+
+
+def test_a_model_billed_as_itself_reports_no_billed_as() -> None:
+    assert "billed_as" not in pricing_info("gemini-3.8-flash")
 
 
 # ── the OpenAI rows ─────────────────────────────────────────────────────────
@@ -270,7 +313,7 @@ def test_a_gemini_model_the_table_does_not_name_takes_the_family_price() -> None
         ("gpt-6-astra", (10.00, 50.00), (20.00, 75.00)),
         ("gpt-5.6-luna", (0.20, 1.20), (0.40, 1.80)),
         ("gpt-5.6-terra", (2.00, 12.00), (4.00, 18.00)),
-        ("gpt-5.6-sol", (4.00, 20.00), (8.00, 30.00)),
+        ("gpt-5.6-sol", (5.00, 30.00), (10.00, 45.00)),
         ("gpt-5.5", (5.00, 30.00), (10.00, 45.00)),
         ("gpt-5.5-pro", (30.00, 180.00), (60.00, 270.00)),
         ("gpt-5.4", (2.50, 15.00), (5.00, 22.50)),

@@ -730,7 +730,7 @@ Cost is tracked for all five providers (Anthropic, OpenAI, Ollama free, NIM free
 | `gemini-3.1-pro-preview` | $2.00 | $12.00 | Pro, in preview |
 | `gemini-2.5-flash-lite` | $0.10 | $0.40 | Still served, with no shutdown date announced |
 
-A Pro prompt over 200K tokens costs more: twice the input price and one and a half times the output price, for the whole request. From 2026-12-01 Google answers requests for `gemini-2.5-flash` with `gemini-3.5-flash-lite` and requests for `gemini-2.5-pro` with `gemini-3.8-flash`, and bills them at those models' prices; name the new model to keep the cost Wactorz counts right. Get an API key at [aistudio.google.com](https://aistudio.google.com).
+A Pro prompt over 200K tokens costs more: twice the input price and one and a half times the output price, for the whole request. From 2026-12-01 Google answers requests for `gemini-2.5-flash` with `gemini-3.5-flash-lite` and requests for `gemini-2.5-pro` with `gemini-3.8-flash`, and bills them at those models' prices. Wactorz counts the cost of either name at the price of the model that serves it. Get an API key at [aistudio.google.com](https://aistudio.google.com).
 
 ---
  

@@ -51,6 +51,11 @@
   min-height: 0;
   overflow-y: auto;
 }
+.af-inbox-lists:focus-visible {
+  /* Inside its edge: the region fills its column, and an outer ring is clipped. */
+  outline: 2px solid var(--af-focus);
+  outline-offset: -2px;
+}
 .af-inbox-list {
   list-style: none;
   display: flex;

@@ -94,6 +94,10 @@ export class InboxView {
             el("h1", "af-inbox-title", "Inbox"),
             el("p", "af-inbox-lead", "What the agents are waiting on you for, and what was settled."),
         );
+        // A region a keyboard can reach: on a short window it scrolls, and with
+        // nothing waiting there is nothing in it to Tab to and scroll by.
+        labelled(this._lists, "Questions").setAttribute("role", "region");
+        this._lists.tabIndex = 0;
         this._lists.append(this._waiting, this._answered, this._none);
         const columns = el("div", "af-inbox-columns");
         columns.append(side, this._lists);

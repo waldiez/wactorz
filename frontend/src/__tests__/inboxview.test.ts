@@ -92,6 +92,15 @@ describe("the Inbox", () => {
         expect(document.body.textContent).toContain("Nothing settled yet");
     });
 
+    it("lets a keyboard reach its lists, which scroll on a short window, even with nothing in them", () => {
+        open();
+        emit("af-questions-listed", { open: [], answered: [], listed: { questions: [], askedAt: 0 } });
+
+        const lists = byRole(document, "region", "Questions");
+        expect(lists.tabIndex).toBe(0);
+        expect(lists.textContent).toContain("Nothing is waiting for you");
+    });
+
     it("says a later read failed rather than that nothing is waiting", () => {
         open();
         emit("af-questions-listed", { open: [], answered: [], listed: { questions: [], askedAt: 0 } });

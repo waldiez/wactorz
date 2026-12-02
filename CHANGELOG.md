@@ -25,6 +25,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **In Windows high-contrast mode, what is chosen still shows.** The browser drops the dashboard's fills and tints there, so the chosen view tab, Settings section, Wiring box, Group by and Code choices, chart modes, chat agent, an open row and a switch that is on looked like every other. Each is now filled with the theme's highlight colour, as Windows marks a selected item; the avatar colours keep their own colours, the chosen one ringed. A test fails on any new state left without its mark.
+
 - **A Wiring box can be moved without dragging, and keeps its words whole under a reader's text spacing (WCAG 2.2 dragging movements and text spacing).** The Selected panel of a chosen box has arrows that move it a step at a time, as Alt and the arrow keys do, kept where it is put as a drag is; with the focus on one of them, or on the chosen box itself, the arrow keys move it too, no Alt needed. The chosen box is filled rather than ringed, so it is no longer mistaken for the box with the focus. With wider letter and line spacing, a box's name is no longer squeezed and cut at the bottom: the room above and below its lines gives way instead.
 
 - **A field that refuses what was typed says why, beside it (WCAG 2.2 error identification).** Saving a spend limit below 0, or one that is not a number, no longer does nothing: the line under the field says what it takes, the field is marked invalid for a screen reader and focused, and the words go as it is put right. The Inbox's "Type an answer first" is tied to the answer box in the same way, and an extension's number setting says what it did not keep and the range it takes, rather than silently putting the old value back.

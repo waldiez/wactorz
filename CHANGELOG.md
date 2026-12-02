@@ -19,6 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **A notice waits while it is being read, and can be kept until closed (WCAG 2.2 timing).** A notice that closes by itself pauses while the pointer is over it or focus is in it, its bar standing still, and goes on with the time it had left once both have gone. Settings has a Notices section whose choice, Close by themselves (as before) or Stay until closed, this browser keeps; a notice kept so closes when it is pressed, as any notice does.
+
 - **A chart can be read from the keyboard (WCAG 2.2).** On a focused chart the left and right arrows step through its samples, Home and End go to the first and the last, and a screen reader hears each value; Escape hides the readout, under the pointer as well, without closing a dialog the chart is in. The chart is announced by its name and the keys that read it rather than by its axis numbers. On Models, a narrow screen's versions table, which scrolls sideways, can be focused and scrolled with the keyboard.
 
 - **Every field, switch and slider can be told from the panel it sits on, and a chosen option from the others (WCAG 2.2 non-text contrast).** The edges of the text boxes and selects (the chat's message box and target, the filters on Chat and Models, the Feed's search and select, the Inbox's answer and note, Settings' fields), a switch's outline and a slider's track are drawn at 3:1 or more against every surface, where they were about 1.3:1, and stay so while a field is focused. A chosen option (a chart's Line, Points or Joined, a choice in Settings) is filled with the primary blue and white text, as a switch that is on, rather than a fill too faint to see.

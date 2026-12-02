@@ -206,7 +206,8 @@ class TestRepairingProcess:
         await shut_down(agent)
 
         assert agent._process_fix_rounds == 0
-        assert agent._process_fix_errors == []
+        # What the repair was made for is kept for the next crash, whenever it comes.
+        assert agent._lessons_of("error") == ["RuntimeError: Intentional crash: reached count of 5"]
 
     async def test_a_fix_that_does_not_compile_leaves_the_program_running(
         self, tmp_path: Path

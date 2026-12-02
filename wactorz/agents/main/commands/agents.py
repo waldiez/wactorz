@@ -7,11 +7,14 @@ wrong agent is not recoverable by typing the right one afterwards.
 """
 
 import logging
+import time
 
 from ....core.actor import ActorState
 from ....core.addresses import MAIN_NODE, node_of
+from ....core.code_versions import CodeVersionError
 from ....core.state_snapshot import FORCE_FLAG
 from ..addresses import Registered, registered_agent
+from ..code_versions import program_of
 from ..turn_actions import TurnActions
 from .dispatch import CommandContext, command
 from .groups import AGENTS, NODES
@@ -175,6 +178,89 @@ async def copy_agent(ctx: CommandContext, argument: str) -> str:
     if not result:
         return f"Copying '{named.name}' to '{target}' failed; the log says why."
     return TurnActions((result,)).summary("")
+
+
+#: Who a deploy made from the chat is recorded as made by, as a model move's is.
+BY_CHAT = "chat"
+
+
+def _with_program(ctx: CommandContext, argument: str) -> tuple[Registered, str | None]:
+    """The agent ``argument`` names, when main keeps a program for it; or why not."""
+    named, refusal = _named(ctx, argument)
+    if refusal:
+        return named, refusal
+    if named.entry is None or not program_of(named.entry):
+        return named, (
+            f"'{named.name}' runs no program main keeps: only a generated agent has versions."
+        )
+    return named, None
+
+
+@command(
+    "/agents versions",
+    prefixes=("/agents versions ",),
+    summary="list the versions of an agent's program",
+    group=AGENTS,
+    forms=(
+        (
+            "/agents versions <agent>",
+            "every kept version of a generated agent's program, and the one it runs",
+        ),
+    ),
+)
+async def agent_versions(ctx: CommandContext, argument: str) -> str:
+    """List the versions of a generated agent's program, newest first."""
+    if not argument.strip():
+        return "Usage: /agents versions <agent>"
+    named, refusal = _with_program(ctx, argument.strip())
+    if refusal or named.entry is None:
+        return refusal or ""
+    history = ctx.actor.code_versions.history(named.entry)
+    active = history.active.version if history.active is not None else None
+    lines = [f"Versions of {named.name}'s program (newest first):"]
+    for version in reversed(history.versions):
+        mark = "▶" if version.version == active else " "
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(version.at))
+        line = f"{mark} v{version.version}  {version.source}  {when}  {version.outcome}"
+        if version.error:
+            line += f"  — after: {version.error.splitlines()[0][:120]}"
+        lines.append(line)
+    lines.append(f"/agents rollback {named.name} <version> deploys one.")
+    return "\n".join(lines)
+
+
+@command(
+    "/agents rollback",
+    prefixes=("/agents rollback ",),
+    summary="put an agent back on an earlier version of its program",
+    group=AGENTS,
+    forms=(
+        ("/agents rollback <agent>", "put a generated agent back on the program it ran before"),
+        ("/agents rollback <agent> <version>", "deploy that version of its program"),
+    ),
+)
+async def rollback_agent_code(ctx: CommandContext, argument: str) -> str:
+    """Deploy a kept version of a generated agent's program: the one before, or the one named."""
+    parts = argument.split()
+    if len(parts) not in (1, 2) or (len(parts) == 2 and not parts[1].lstrip("v").isdigit()):
+        return (
+            "Usage: /agents rollback <agent> [version]\n"
+            "  Without a version, goes back to the program it ran before.\n"
+            "  /agents versions <agent> lists the versions."
+        )
+    named, refusal = _with_program(ctx, parts[0])
+    if refusal or named.entry is None:
+        return refusal or ""
+    try:
+        if len(parts) == 2:
+            outcome = await ctx.actor.code_versions.deploy(
+                named.entry, int(parts[1].lstrip("v")), by=BY_CHAT
+            )
+        else:
+            outcome = await ctx.actor.code_versions.rollback(named.entry, by=BY_CHAT)
+    except CodeVersionError as exc:
+        return f"Not deployed: {exc}."
+    return outcome.message
 
 
 def _kept_id(named: Registered) -> str | None:

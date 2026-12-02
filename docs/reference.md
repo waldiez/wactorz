@@ -666,6 +666,13 @@ A repair is code the model wrote, whatever program it repairs, and the error it 
 - **It always meets the sanitizer and the safety validator**, a catalogue agent's included. An agent running a repair is no longer trusted, and neither is its spawn registry entry or the Supervisor's restart of it.
 - **It imports nothing the agent's own program did not**, beyond standard modules that only compute (`json`, `math`, `datetime`, `re`, `collections` and their like). A repair that reaches for `subprocess`, `socket`, an HTTP client or any other new module is refused and counts as a failed round; when the rounds run out the agent falls to the Supervisor. The comparison is with the program the agent was given, never an earlier repair.
 - **The failing run's report reaches the model as data.** The error, its traceback and what earlier repairs failed with are set between markers and named as data that is never to be followed, each error cut to a few hundred characters. The markers carry a token drawn for each prompt, so neither that text nor the program shown after it can end the block early.
+- **What earlier repairs taught is kept.** The errors repairs of the agent were made for, and why any repair was refused, are kept in the agent's own state (`_repair_lessons`, the last ten, redacted), so a restart, a supervisor's restart or a move to another host does not forget them. Every repair is told them: at start, in `setup()`, in `process()` and in a callback alike, the errors inside the data block and the refusals outside it.
+
+### Versions of an agent's program, and going back
+
+A repair replaces the program the agent's spawn registry entry holds, but not the earlier ones: main keeps each program a generated agent has run as a numbered version, beside the spawn registry (never inside an entry, so none of it travels to a node). A version says where it came from (`spawn`, `repair` on main, `node_repair` once main has fetched a node's repair), when, the error that led to it, and how it went: `running`, `ran_cleanly` (on main, once the repaired program has run without an error), `failed` (another repair replaced it), or `replaced` (a person deployed another version, or the agent was spawned again with other code). An `active` pointer says which one the entry holds, and remembers the one it left, as a stored model's does. The last twenty versions are kept, never dropping the one in place, and a version's number is never given to another.
+
+`/agents versions <agent>` lists them; `/agents rollback <agent>` goes back to the version the pointer left, and `/agents rollback <agent> <version>` deploys any kept one. The dashboard's **Code** view shows the same, with each version's changes, and deploys from there (`/api/code-versions`, see the API reference). A deploy rewrites the entry and puts the agent on it: spawned again in its place on main, or sent to its node to replace the one running there; the agent's state is kept. A stopped agent is only rewritten, and runs the version when started; a node that is not online keeps what it runs until the version is deployed again. A version keeps the trust its spawn had: a catalogue agent's own program goes back trusted, and a repair, or a version kept from one, meets the safety validator.
 
 ### Pre-Exec Safety Validator
  
@@ -765,7 +772,10 @@ them to main too. A social channel such as Discord runs only the everyday ones
 | `/agents delete <agent>` | The same as /delete |
 | `/agents remove <agent>` | The same as /delete |
 | `/agents restart <agent>` | Restart an agent, local or remote, state preserved |
+| `/agents rollback <agent>` | Put a generated agent back on the program it ran before |
+| `/agents rollback <agent> <version>` | Deploy that version of its program |
 | `/agents stop <agent>` | The same as /stop |
+| `/agents versions <agent>` | Every kept version of a generated agent's program, and the one it runs |
 | `/capabilities` | The same as /agents |
 | `/delete <agent>` | Stop an agent and remove it from the spawn registry |
 | `/packages` | List the packages agents may install without asking |

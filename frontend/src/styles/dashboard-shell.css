@@ -314,6 +314,8 @@
   border-radius: 12px 12px 0 0;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  /* Its height is kept to the room above the bar as it opens (header.ts). */
+  overflow-y: auto;
 }
 .af-bottom-sheet-btn {
   flex: unset;

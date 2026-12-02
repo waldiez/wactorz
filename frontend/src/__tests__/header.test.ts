@@ -196,6 +196,19 @@ describe("buildHeader", () => {
         expect(document.activeElement).toBe(first);
     });
 
+    it("keeps the More sheet to the room above its bar, so a short window reaches every entry", () => {
+        const nav = buildBottomNav({ view: "overview", onSetView: vi.fn(), haUrl: null, extraViews: [] });
+        document.body.appendChild(nav);
+        const sheet = nav.querySelector<HTMLElement>(".af-bottom-sheet")!;
+        const bar = sheet.parentElement!;
+        // A window zoomed to 400 %: the bar 140 px from the top.
+        bar.getBoundingClientRect = () => ({ top: 140 }) as DOMRect;
+
+        nav.querySelector<HTMLButtonElement>(".af-bottom-more-btn")!.click();
+
+        expect(sheet.style.maxHeight).toBe("132px");
+    });
+
     it("Escape closes the More sheet and returns focus to the More button", () => {
         const nav = buildBottomNav({ view: "overview", onSetView: vi.fn(), haUrl: null, extraViews: [] });
         document.body.appendChild(nav);

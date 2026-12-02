@@ -58,6 +58,12 @@ describe("the header when its words do not fit", () => {
     });
 });
 
+describe("the phone bar's More sheet", () => {
+    it("scrolls inside itself when it is kept shorter than its entries", () => {
+        expect(rule(shell, ".af-bottom-sheet")).toContain("overflow-y: auto");
+    });
+});
+
 describe("a notice on a phone", () => {
     it("takes the window's width: the phone rule comes after the 330 px it overrides", () => {
         const base = toast.indexOf(".wz-toast {");

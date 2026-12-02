@@ -411,6 +411,19 @@ export function releaseBottomNav(): void {
     }
 }
 
+/** Room kept between the More sheet and the top of the window. */
+const SHEET_MARGIN = 8;
+
+/**
+ * Keep the More sheet within the room above the bar it rises from: on a short
+ * window, such as a page zoomed to 400 %, it is taller than that room, and its
+ * first entries would be above the window, out of reach. It scrolls instead.
+ */
+function fitSheet(sheet: HTMLElement): void {
+    const bar = sheet.parentElement ?? sheet;
+    sheet.style.maxHeight = `${Math.max(bar.getBoundingClientRect().top - SHEET_MARGIN, 0)}px`;
+}
+
 /** Wire the More button to toggle its slide-up sheet, keeping `aria-expanded`
  *  in step. Only listeners on the button itself, which die with it — dismissing
  *  the sheet from outside is `buildBottomNav`'s job, since those listeners sit
@@ -421,6 +434,9 @@ function wireMoreSheet(sheet: HTMLElement, moreBtn: HTMLButtonElement): void {
         e.stopPropagation();
         sheet.classList.toggle("open");
         const open = sheet.classList.contains("open");
+        if (open) {
+            fitSheet(sheet);
+        }
         moreBtn.classList.toggle("active", open);
         expanded(moreBtn, open);
     });

@@ -12,6 +12,7 @@ than serving a page that loads and then fails every call it makes.
 """
 
 import dataclasses
+import json
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
 from wactorz.web import auth
+from wactorz.web.static_site import FRONTEND_PUBLIC
 
 
 def _request(headers: dict[str, str] | None = None, path: str = "/api/actors") -> Any:
@@ -60,6 +62,15 @@ class TestWhatStaysOpen:
         # key, so guarding it makes every container report unhealthy — and
         # anything acting on that restarts a healthy process, in a loop.
         assert "/health" in auth.UNGUARDED_PATHS
+
+    def test_the_app_manifest_and_its_icons_are_open(self) -> None:
+        # A browser fetches the manifest on its own, and WebKit without the
+        # session cookie: guarded, Safari cannot install the dashboard as an app.
+        manifest = json.loads((FRONTEND_PUBLIC / "site.webmanifest").read_text(encoding="utf-8"))
+        icons = {"/" + icon["src"].removeprefix("./") for icon in manifest["icons"]}
+
+        assert "/site.webmanifest" in auth.UNGUARDED_PATHS
+        assert icons <= auth.UNGUARDED_PATHS
 
     def test_the_dashboard_is_not_exempt(self) -> None:
         # The decision worth pinning: a key means an honest refusal at the door,

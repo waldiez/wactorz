@@ -155,7 +155,7 @@
   width: 100%;
   box-sizing: border-box;
   background: var(--af-fill-faint);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 6px;
   padding: 5px 8px;
   font-size: 11px;
@@ -166,7 +166,7 @@
   color: var(--af-text-dim);
 }
 .af-chat-sidebar-search input:focus {
-  border-color: var(--af-info-line-strong);
+  border-color: var(--af-focus);
 }
 .af-chat-agent-list {
   flex: 1;

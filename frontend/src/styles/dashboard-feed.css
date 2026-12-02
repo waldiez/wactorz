@@ -285,7 +285,7 @@
   line-height: 1.45;
   box-sizing: border-box;
   border-radius: 6px;
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   background: var(--af-fill-faint);
   color: var(--af-text-muted);
   font-family: inherit;

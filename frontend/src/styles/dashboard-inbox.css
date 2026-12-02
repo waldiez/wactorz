@@ -138,7 +138,7 @@
   font-size: 16px; /* below this a phone zooms the page on focus */
   color: var(--af-text);
   background: var(--af-fill-faint);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 8px;
   resize: vertical;
 }
@@ -160,7 +160,7 @@
   line-height: 1.45;
   color: var(--af-text);
   background: var(--af-fill-faint);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 8px;
   resize: vertical;
 }

@@ -209,7 +209,7 @@
 .af-chart-modes,
 .af-chart-zoom {
   display: inline-flex;
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -227,8 +227,8 @@
   border-left: 1px solid var(--af-line);
 }
 .af-chart-mode[aria-checked="true"] {
-  background: var(--af-info-muted);
-  color: var(--af-text-strong);
+  background: var(--af-info-emphasis);
+  color: var(--af-text-on-accent);
 }
 /* "+" and "-" are narrower than their padding makes the words: at 24 px wide
    their centres stand far enough apart for WCAG 2.2's target size. */

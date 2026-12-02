@@ -213,7 +213,7 @@
   height: 20px;
   margin: 0;
   border-radius: 999px;
-  border: 1px solid var(--af-line-strong);
+  border: 1px solid var(--af-field-line);
   background: var(--af-fill-strong);
   cursor: pointer;
   transition:
@@ -281,7 +281,7 @@
   line-height: 1;
   padding: 0 10px;
   border-radius: 7px;
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   background: var(--af-fill-faint);
   font-size: 12px;
   color: var(--af-text-muted);
@@ -291,9 +291,9 @@
   background: var(--af-fill);
 }
 .af-segment input:checked + span {
-  background: var(--af-info-subtle);
-  border-color: var(--af-info-line-strong);
-  color: var(--af-info-pale);
+  background: var(--af-info-emphasis);
+  border-color: var(--af-info-emphasis);
+  color: var(--af-text-on-accent);
 }
 .af-segment input:focus-visible + span {
   outline: 2px solid var(--af-focus);
@@ -414,7 +414,7 @@
 /* ── Fields and buttons ─────────────────────────────────────── */
 .af-cfg-input {
   background: var(--af-shade);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 7px;
   padding: 7px 10px;
   font-size: 12px;
@@ -425,7 +425,7 @@
   box-sizing: border-box;
 }
 .af-cfg-input:focus {
-  border-color: var(--af-focus-line);
+  border-color: var(--af-focus);
   box-shadow: 0 0 0 2px var(--af-focus-subtle);
 }
 select.af-cfg-input option {

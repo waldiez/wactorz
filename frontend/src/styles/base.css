@@ -37,6 +37,9 @@
   --af-line-strong: rgba(255, 255, 255, 0.2);
   --af-line: rgba(255, 255, 255, 0.12);
   --af-line-faint: rgba(255, 255, 255, 0.07);
+  /* The edge of a field, a switch or a slider's track: what shows where it is,
+     so it stays at 3:1 or more on every surface (WCAG 1.4.11). */
+  --af-field-line: rgba(255, 255, 255, 0.4);
   --af-fill-strong: rgba(255, 255, 255, 0.12);
   --af-fill: rgba(255, 255, 255, 0.07);
   --af-fill-faint: rgba(255, 255, 255, 0.04);

@@ -72,7 +72,7 @@
   font-size: 12px;
   padding: 5px 8px;
   border-radius: 6px;
-  border: 1px solid var(--af-info-line);
+  border: 1px solid var(--af-field-line);
   background: var(--af-surface);
   color: var(--af-info-strong);
   cursor: pointer;
@@ -92,7 +92,7 @@
   flex: 0 0 auto;
   width: 100%;
   background: var(--af-fill-faint);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 8px;
   padding: 7px 12px;
   font-size: 13px;
@@ -108,7 +108,7 @@
   scrollbar-color: var(--af-line) transparent;
 }
 .af-iobar-input:focus {
-  border-color: var(--af-info-line-strong);
+  border-color: var(--af-focus);
   background: var(--af-fill);
 }
 .af-iobar-input.has-suggestion {

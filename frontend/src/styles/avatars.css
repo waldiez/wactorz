@@ -243,12 +243,12 @@
   width: 34px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 7px;
   background: transparent;
   cursor: pointer;
 }
 .af-avatar-colour.chosen {
-  border-color: var(--af-info-line-strong);
-  box-shadow: 0 0 0 1px var(--af-info-line-strong);
+  border-color: var(--af-info);
+  box-shadow: 0 0 0 1px var(--af-info);
 }

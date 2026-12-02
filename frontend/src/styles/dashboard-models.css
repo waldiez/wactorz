@@ -67,7 +67,7 @@
 .af-models-filter {
   width: 100%;
   background: var(--af-fill-faint);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 6px;
   padding: 7px 9px;
   font: inherit;
@@ -546,7 +546,7 @@ tr.shadow .af-model-role,
 .af-confirm-reason-input {
   resize: vertical;
   background: var(--af-fill-faint);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 6px;
   padding: 6px 8px;
   font: inherit;

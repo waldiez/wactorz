@@ -371,14 +371,73 @@ function tipContent(at: Pointer, t: number): HTMLElement[] {
     return rows;
 }
 
+/** The times the arrow keys step through: every measured sample in the frame, oldest first, once each. */
+export function sampleTimes(series: readonly Series[], frame: Frame): number[] {
+    const times = new Set<number>();
+    for (const s of series) {
+        for (const p of s.points) {
+            if (p.v !== null && p.t >= frame.t0 && p.t <= frame.t1) {
+                times.add(p.t);
+            }
+        }
+    }
+    return [...times].sort((a, b) => a - b);
+}
+
+/** Where ``t`` falls across the frame, from 0 at its start to 1 at its end. */
+function fractionOf(t: number, frame: Frame): number {
+    const span = frame.t1 - frame.t0;
+    return span > 0 ? (t - frame.t0) / span : 1;
+}
+
+/** The step each key takes through the samples, from ``index`` among ``count``; null for any other key. */
+export function steppedTo(key: string, index: number, count: number): number | null {
+    switch (key) {
+        case "ArrowLeft":
+            return Math.max(0, index - 1);
+        case "ArrowRight":
+            return Math.min(count - 1, index + 1);
+        case "Home":
+            return 0;
+        case "End":
+            return count - 1;
+        default:
+            return null;
+    }
+}
+
+/** The plot as a stop for the keyboard: focusable, and named with the keys that read it. */
+function nameForKeys(plot: HTMLElement, options: ChartOptions): void {
+    plot.tabIndex = 0;
+    plot.setAttribute("role", "group");
+    plot.setAttribute(
+        "aria-label",
+        `${spokenName(options)}. Left and right arrows read the values, Escape hides them.`,
+    );
+}
+
+/**
+ * The readout at a time, under the pointer or from the keyboard.
+ *
+ * The pointer reads the time under it. On the focused plot, focus reads the
+ * latest sample and the arrow keys, Home and End step through the samples; the
+ * readout is then a polite live region, so a screen reader hears each step.
+ * Escape hides it however it was shown (WCAG 1.4.13): under the pointer it stays
+ * hidden until the pointer leaves, and from the keyboard until the next step.
+ */
 function wireCrosshair(at: Pointer): void {
-    const show = (fraction: number): void => {
+    const times = sampleTimes(at.series, at.frame);
+    let index = times.length - 1;
+    let dismissed = false;
+    let stopEscape: (() => void) | null = null;
+    const show = (fraction: number, spoken: boolean): void => {
         const clamped = Math.max(0, Math.min(1, fraction));
         const t = at.frame.t0 + clamped * (at.frame.t1 - at.frame.t0);
         const px = CHART_PAD + clamped * (CHART_W - 2 * CHART_PAD);
         at.cross.setAttribute("x1", px.toFixed(1));
         at.cross.setAttribute("x2", px.toFixed(1));
         at.cross.style.display = "";
+        at.tip.setAttribute("aria-live", spoken ? "polite" : "off");
         at.tip.replaceChildren(...tipContent(at, t));
         // Over the crosshair, measured from the plot, which the gutter widens.
         const box = at.canvas.getBoundingClientRect();
@@ -389,14 +448,61 @@ function wireCrosshair(at: Pointer): void {
     const hide = (): void => {
         at.cross.style.display = "none";
         at.tip.hidden = true;
+        stopEscape?.();
+    };
+    const showSample = (): void => {
+        const t = times[index];
+        show(t === undefined ? 1 : fractionOf(t, at.frame), true);
+    };
+    // Under the pointer the plot has no focus, so Escape is heard on the document
+    // while the readout is up, and no longer once it is hidden.
+    const onEscape = (e: KeyboardEvent): void => {
+        if (e.key !== "Escape") {
+            return;
+        }
+        dismissed = true;
+        hide();
     };
     at.plot.addEventListener("pointermove", e => {
+        if (dismissed) {
+            return;
+        }
         const box = at.canvas.getBoundingClientRect();
-        show(box.width > 0 ? (e.clientX - box.left) / box.width : 1);
+        show(box.width > 0 ? (e.clientX - box.left) / box.width : 1, false);
+        if (!stopEscape) {
+            const doc = at.plot.ownerDocument;
+            doc.addEventListener("keydown", onEscape);
+            stopEscape = () => {
+                doc.removeEventListener("keydown", onEscape);
+                stopEscape = null;
+            };
+        }
     });
-    at.plot.addEventListener("pointerleave", hide);
-    // The same readout from the keyboard: focus shows the latest time.
-    at.plot.tabIndex = 0;
-    at.plot.addEventListener("focus", () => show(1));
+    at.plot.addEventListener("pointerleave", () => {
+        dismissed = false;
+        hide();
+    });
+    nameForKeys(at.plot, at.options);
+    at.plot.addEventListener("focus", () => {
+        index = times.length - 1;
+        showSample();
+    });
     at.plot.addEventListener("blur", hide);
+    at.plot.addEventListener("keydown", e => {
+        if (e.key === "Escape") {
+            if (!at.tip.hidden) {
+                // Taken here, so a dialog the chart sits in does not close as well.
+                e.stopPropagation();
+                hide();
+            }
+            return;
+        }
+        const next = steppedTo(e.key, index, times.length);
+        if (next === null || !times.length) {
+            return;
+        }
+        e.preventDefault();
+        index = next;
+        showSample();
+    });
 }

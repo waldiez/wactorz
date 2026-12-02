@@ -137,7 +137,15 @@ describe("the Inbox card", () => {
         await Promise.resolve();
 
         expect(answering.answerText).not.toHaveBeenCalled();
-        expect(card.element.querySelector(".af-inbox-refusal")!.textContent).toBe("Type an answer first.");
+        const said = card.element.querySelector<HTMLElement>(".af-inbox-refusal")!;
+        expect(said.textContent).toBe("Type an answer first: this question is answered in words.");
+        expect(box(card).getAttribute("aria-invalid")).toBe("true");
+        expect(box(card).getAttribute("aria-describedby")).toContain(said.id);
+
+        box(card).value = "S";
+        box(card).dispatchEvent(new Event("input"));
+        expect(said.hidden).toBe(true);
+        expect(box(card).hasAttribute("aria-invalid")).toBe(false);
     });
 
     it("keeps the words and says why on a refusal", async () => {

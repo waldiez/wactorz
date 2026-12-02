@@ -19,6 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **A field that refuses what was typed says why, beside it (WCAG 2.2 error identification).** Saving a spend limit below 0, or one that is not a number, no longer does nothing: the line under the field says what it takes, the field is marked invalid for a screen reader and focused, and the words go as it is put right. The Inbox's "Type an answer first" is tied to the answer box in the same way, and an extension's number setting says what it did not keep and the range it takes, rather than silently putting the old value back.
+
 - **A notice waits while it is being read, and can be kept until closed (WCAG 2.2 timing).** A notice that closes by itself pauses while the pointer is over it or focus is in it, its bar standing still, and goes on with the time it had left once both have gone. Settings has a Notices section whose choice, Close by themselves (as before) or Stay until closed, this browser keeps; a notice kept so closes when it is pressed, as any notice does.
 
 - **A chart can be read from the keyboard (WCAG 2.2).** On a focused chart the left and right arrows step through its samples, Home and End go to the first and the last, and a screen reader hears each value; Escape hides the readout, under the pointer as well, without closing a dialog the chart is in. The chart is announced by its name and the keys that read it rather than by its axis numbers. On Models, a narrow screen's versions table, which scrolls sideways, can be focused and scrolled with the keyboard.

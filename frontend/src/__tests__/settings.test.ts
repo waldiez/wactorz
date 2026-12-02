@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SettingsView } from "../ui/settings/SettingsView";
 import type { SettingsSection } from "../types/settings";
 import type { CostLimitInfo } from "../io/costApi";
-import { buildBudgetSection, type CostLimitCallbacks } from "../ui/settings/budget";
+import { buildBudgetSection, limitProblem, type CostLimitCallbacks } from "../ui/settings/budget";
 import { allByRole, byRole } from "./queries";
 
 function section(key: string, over: Partial<SettingsSection> = {}): SettingsSection {
@@ -213,6 +213,41 @@ describe("Settings → Budget", () => {
     it("holds no Home Assistant field: its URL comes from /api/config, and no token reaches the browser", () => {
         const root = budget(null, cbs());
         expect(root.querySelector('input[type="password"]')).toBeNull();
+    });
+
+    it("says beside the limit what is wrong with it, saves nothing, and takes the words away as it is put right", async () => {
+        const cb = cbs();
+        const root = document.body.appendChild(budget({ limit_usd: 5, spend_usd: 0 }, cb));
+        const field = limitField(root);
+
+        field.value = "-3";
+        press(root, "Save limit");
+        expect(cb.onSaveLimit).not.toHaveBeenCalled();
+        const said = document.getElementById(field.getAttribute("aria-describedby")!.split(" ").at(-1)!)!;
+        expect(said.textContent).toBe(
+            "A limit cannot be below 0: type 0 for no limit, or the dollars to stop at.",
+        );
+        expect(field.getAttribute("aria-invalid")).toBe("true");
+        expect(document.activeElement).toBe(field);
+
+        field.value = "7";
+        field.dispatchEvent(new Event("input"));
+        expect(said.hidden).toBe(true);
+        const save = byRole(root, "button", "Save limit") as HTMLButtonElement;
+        await vi.waitFor(() => expect(save.disabled).toBe(false));
+        save.click();
+        await vi.waitFor(() => expect(cb.onSaveLimit).toHaveBeenCalledWith(7, "monthly"));
+    });
+
+    it("reads a limit that is not a number as one to put right, and an empty one as no limit", () => {
+        const typed = (value: string): HTMLInputElement =>
+            Object.assign(document.createElement("input"), { value });
+
+        expect(limitProblem(typed("lots"))).toBe(
+            "Type the limit as a number of dollars, such as 5 or 12.50; 0 for no limit.",
+        );
+        expect(limitProblem(typed(""))).toBeNull();
+        expect(limitProblem(typed("12.50"))).toBeNull();
     });
 
     it("prefills the limit and period from cost info", () => {

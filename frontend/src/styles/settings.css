@@ -450,3 +450,26 @@ select.af-cfg-input option:checked {
 .af-mini-btn.danger:hover {
   background: var(--af-danger-muted);
 }
+
+/* A field with what is wrong with it said under it (`ui/fieldError.ts`). */
+.af-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.af-field-error {
+  margin: 0;
+  max-width: 280px;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+  color: var(--af-danger-strong);
+}
+.af-field-error[hidden] {
+  display: none;
+}
+.af-cfg-input[aria-invalid="true"] {
+  border-color: var(--af-danger);
+}

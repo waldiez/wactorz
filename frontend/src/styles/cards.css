@@ -100,9 +100,12 @@
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
-/* HA Custom Components */
+/* Every slider looks the same in every browser: the track and the thumb are
+   drawn here, once for Chromium and Safari and once for Firefox, so no slider
+   sets a colour of its own (an accent-color would reach Firefox only). */
 input[type="range"] {
   -webkit-appearance: none;
+  appearance: none;
   height: 4px;
   background: var(--af-fill-strong);
   border-radius: 2px;
@@ -112,9 +115,22 @@ input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 12px;
   height: 12px;
-  background: var(--af-success);
+  background: var(--af-info);
   border-radius: 50%;
   cursor: pointer;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  background: var(--af-info);
+  border-radius: 50%;
+  cursor: pointer;
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  background: var(--af-fill-strong);
+  border-radius: 2px;
 }
 /* Restore a focus indicator for keyboard users (the rule above clears outline). */
 input[type="range"]:focus-visible {

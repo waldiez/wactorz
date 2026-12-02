@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from . import axe, waiting
+from . import axe, targets, waiting
 
 if TYPE_CHECKING:
     from playwright.sync_api import BrowserContext, ConsoleMessage, Locator, Page
@@ -761,8 +761,8 @@ class Dashboard:
         return stops
 
     def accessibility_findings(self) -> list[str]:
-        """The serious and critical axe findings on screen now that nobody accepted."""
-        return axe.blocking_findings(self.page)
+        """The serious and critical axe findings on screen now that nobody accepted, and controls too small."""
+        return axe.blocking_findings(self.page) + targets.small_targets(self.page)
 
     # ── Inbox ──────────────────────────────────────────────────────────────
 
@@ -820,9 +820,9 @@ class Dashboard:
         return self
 
     def assert_accessible(self, where: str) -> Dashboard:
-        """Fail on any serious or critical axe finding on screen now, saying ``where`` it was."""
+        """Fail on any serious or critical axe finding, or control too small, on screen now, saying ``where``."""
         found = self.accessibility_findings()
-        assert not found, f"axe, on {where}:\n" + "\n".join(found)
+        assert not found, f"accessibility, on {where}:\n" + "\n".join(found)
         return self
 
     def note_toasts(self) -> None:

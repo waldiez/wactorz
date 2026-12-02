@@ -208,9 +208,11 @@
   cursor: default;
 }
 .af-wire-zoom-btn.fit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   margin-left: 2px;
-  padding: 0 10px;
-  font-size: 12px;
+  padding: 0 8px;
   border-left: 1px solid var(--af-line);
   border-radius: 0 6px 6px 0;
 }
@@ -220,7 +222,6 @@
 .af-wire-zoom-slider {
   width: 110px;
   margin: 0 2px;
-  accent-color: var(--af-info);
   cursor: pointer;
 }
 .af-wire-zoom-level {

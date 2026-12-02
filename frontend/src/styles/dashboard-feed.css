@@ -116,11 +116,17 @@
   color: var(--af-success);
 }
 /* A name or a turn that narrows the feed when clicked: text, not a button, to
-   look at, with an underline on hover to say it does something. */
+   look at, with an underline on hover to say it does something. Clear borders
+   above and below make it 24 px tall to a pointer (WCAG 2.2 target size), and
+   the negative margins keep the row as tall as its text; the background stops
+   at the borders, so a turn's chip looks no larger. */
 .af-feed-pick {
   padding: 0;
   border: 0;
+  border-block: 5px solid transparent;
+  margin-block: -5px;
   background: none;
+  background-clip: padding-box;
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -141,7 +147,9 @@
 .af-feed-turn {
   flex-shrink: 0;
   padding: 0 6px;
-  border-radius: 8px;
+  /* Measured to the outer edge of the clear borders: 8 px across, 8 + 5 down,
+     so the chip inside them is rounded 8 px both ways. */
+  border-radius: 8px / 13px;
   font-family: "JetBrains Mono", monospace;
   font-size: 10px;
   color: var(--af-text-soft);

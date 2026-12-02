@@ -230,6 +230,11 @@
   background: var(--af-info-muted);
   color: var(--af-text-strong);
 }
+/* "+" and "-" are narrower than their padding makes the words: at 24 px wide
+   their centres stand far enough apart for WCAG 2.2's target size. */
+.af-chart-zoom-btn {
+  min-width: 24px;
+}
 .af-chart-zoom-btn:disabled {
   color: var(--af-text-disabled);
   cursor: default;

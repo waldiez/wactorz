@@ -301,7 +301,6 @@
 }
 .af-setting-slider {
   width: 200px;
-  accent-color: var(--af-info-emphasis);
   cursor: pointer;
 }
 

@@ -285,6 +285,16 @@ describe("the drawing's view", () => {
         expect(safeStorage.get(VIEW_KEY)).toBeNull();
     });
 
+    it("draws Fit as an icon, still named Fit", async () => {
+        frameSize(4000, 3000);
+        const { root } = await open();
+        const fit = byRole(root, "button", "Fit");
+
+        expect(fit.querySelector("svg")).not.toBeNull();
+        expect(fit.textContent).toBe("");
+        expect(fit.title).toBe("Fit");
+    });
+
     it("opens a drawing larger than its frame smaller, so the whole of it is seen", async () => {
         frameSize(1200, 4000);
         const { root } = await open();

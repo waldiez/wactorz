@@ -80,7 +80,10 @@
   font-size: 12px;
   color: var(--af-text-soft);
 }
+/* 24 px tall to a pointer (WCAG 2.2 target size), the line no taller. */
 .af-inbox-agent {
+  padding-block: 5px;
+  margin-block: -5px;
   color: var(--af-info-strong);
 }
 .af-inbox-text {

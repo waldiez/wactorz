@@ -50,6 +50,8 @@ it shows something new: every view, a conversation, the feed with entries in it,
 the history panel, the question before a delete, a question on a notice and in
 the thread. `dashboard.assert_accessible(where)` fails on a serious or critical
 finding, saying what axe measured (for contrast, the ratio and both colours).
+It also measures every control on screen against WCAG 2.2's target size
+(`harness/targets.py`): at least 24 by 24 CSS pixels, or room around it.
 
 The frontend's unit tests apply the same rule to every view under happy-dom,
 which judges structure but not colour; the browser here judges both.

@@ -13,7 +13,10 @@ version in place, as ``/agents rollback`` does in the chat, recorded as made
 - ``POST /api/actors/{actor_id}/code-versions/rollback``: back to the version
   the pointer last left.
 
-Each takes an optional ``reason``. ``actor_id`` is the agent's id, or a name
+Each takes an optional ``reason``, and ``keep_state`` (true unless said):
+whether the agent goes on with what it holds, its program swapped where it
+runs, or starts again on the version with only what it persisted. An agent on
+a node always starts again. ``actor_id`` is the agent's id, or a name
 (``name@node`` where the name is kept in more than one place). A version that
 is not kept is a 404, a move that would change nothing or has nowhere to go a
 409. A deploy that was saved but did not reach the agent -- its node is away,
@@ -90,10 +93,14 @@ def _detail(versions: CodeVersions, main: Any, entry: dict[str, Any]) -> dict[st
     }
 
 
-async def _reason(request: web.Request) -> str | web.Response | None:
-    """The reason the body gives, None for none, or the 400 for a body that is not one."""
+async def _asked(request: web.Request) -> tuple[str | None, bool] | web.Response:
+    """The reason the body gives (None for none) and whether the agent keeps its state.
+
+    ``keep_state`` defaults to true: the agent goes on with what it holds. Or
+    the 400 for a body that is not one.
+    """
     if not request.can_read_body:
-        return None
+        return None, True
     try:
         body = await request.json()
     except ValueError:
@@ -101,11 +108,12 @@ async def _reason(request: web.Request) -> str | web.Response | None:
     if not isinstance(body, dict):
         return web.json_response({"error": "the body is a JSON object"}, status=400)
     reason = body.get("reason")
-    if reason is None:
-        return None
-    if not isinstance(reason, str):
+    if reason is not None and not isinstance(reason, str):
         return web.json_response({"error": "a reason is text"}, status=400)
-    return reason.strip()[:MAX_REASON_CHARS] or None
+    keep_state = body.get("keep_state", True)
+    if not isinstance(keep_state, bool):
+        return web.json_response({"error": "keep_state is true or false"}, status=400)
+    return ((reason or "").strip()[:MAX_REASON_CHARS] or None), keep_state
 
 
 def _refusal(exc: CodeVersionError) -> web.Response:
@@ -151,14 +159,17 @@ async def _move(request: web.Request, version: int | None) -> web.Response:
     entry = _entry(main, request.match_info["actor_id"])
     if isinstance(entry, web.Response):
         return entry
-    reason = await _reason(request)
-    if isinstance(reason, web.Response):
-        return reason
+    asked = await _asked(request)
+    if isinstance(asked, web.Response):
+        return asked
+    reason, keep_state = asked
     try:
         if version is None:
-            outcome = await versions.rollback(entry, by=BY, reason=reason)
+            outcome = await versions.rollback(entry, by=BY, reason=reason, keep_state=keep_state)
         else:
-            outcome = await versions.deploy(entry, version, by=BY, reason=reason)
+            outcome = await versions.deploy(
+                entry, version, by=BY, reason=reason, keep_state=keep_state
+            )
     except CodeVersionError as exc:
         return _refusal(exc)
     kept = main._get_spawn_registry().by_id(entry["actor_id"]) or entry

@@ -44,7 +44,7 @@ from ...monitoring.log_redaction import redact
 from ..llm_agent import accumulate_global_cost
 from ..lookup import find_main_actor
 from .api import AgentAPI
-from .carryover import carry_over_globals
+from .carryover import Held, carry_over_globals, give_back, hold
 from .cv2_shim import resilient_cv2_module
 from .listener import hub_for
 from .resources import release_open_resources
@@ -130,6 +130,27 @@ def _failure_block(failure: str) -> str:
     """
     token = secrets.token_hex(8)
     return f"<<<FAILURE DATA {token}>>>\n{failure}\n<<<END FAILURE DATA {token}>>>"
+
+
+def _factory_on(old_factory: Any, code: str, trusted: bool) -> Any:
+    """A factory that builds what ``old_factory`` built, with ``code`` as its program.
+
+    It carries nothing else. The broker and the registry are applied to the
+    actor by whoever spawns it -- the supervisor's inject step -- so capturing
+    them here would only hold an MQTT client alive for the life of the spec. A
+    second change wraps this one in turn, and the newest program wins.
+    """
+
+    async def factory() -> Any:
+        built = old_factory()
+        actor = await built if inspect.isawaitable(built) else built
+        # Patched before the actor starts, so it compiles this program rather
+        # than the one the spec was made with.
+        actor._code = code
+        actor._trusted = trusted
+        return actor
+
+    return factory
 
 
 class DynamicAgent(Actor):
@@ -226,6 +247,10 @@ class DynamicAgent(Actor):
         #: Set when a repair is put in place; cleared once its program has run
         #: cleanly and main has been told so (`_ran_cleanly`).
         self._repair_unconfirmed = False
+        #: What the agent held when its program was last swapped in place,
+        #: until the new program's setup() has returned and it is given back
+        #: (`wactorz.agents.dynamic.carryover`). None when nothing is waiting.
+        self._held: Held | None = None
 
         # What recent calls took, for the percentiles in the metrics frame.
         self._task_seconds = agent_metrics.RecentDurations()
@@ -372,7 +397,10 @@ class DynamicAgent(Actor):
             self._track_program_task(
                 asyncio.create_task(outside_any_turn(self._run_setup, self.name))
             )
-        elif self._fn_process:
+            return
+        # No setup() to start anything over: nothing is waiting to be given back.
+        self._held = None
+        if self._fn_process:
             self._track_program_task(
                 asyncio.create_task(outside_any_turn(self._process_loop, self.name))
             )
@@ -464,7 +492,9 @@ class DynamicAgent(Actor):
 
         What the old program remembered is kept: `agent.state` and persisted
         keys live outside the namespace, and its plain module-level values are
-        copied into the new one before setup() runs.
+        copied into the new one before setup() runs. What that setup() then
+        starts over -- it is written to start an agent from nothing -- is given
+        back once it returns (`_give_back_held`).
         """
         old_ns = self._ns
         self._ns = {}
@@ -478,11 +508,72 @@ class DynamicAgent(Actor):
         new_ns = self._ns
         self._ns = old_ns
         await self._tear_down_program()
-        carry_over_globals(old_ns, new_ns, self.name)
+        self._hold_across_setup(new_ns, carry_over_globals(old_ns, new_ns, self.name))
         self._ns = new_ns
         self._running_a_repair(fixed)
         self._consecutive_errors = 0  # give the fixed code a clean slate
         self._persist_fixed_code(fixed, error=error)
+        self._start_program()
+        return None
+
+    def _hold_across_setup(self, new_ns: dict[str, Any], carried: list[str]) -> None:
+        """Set aside what the agent holds, to be given back once the new setup() has run.
+
+        A swap that comes while an earlier one's setup() is still running keeps
+        what was set aside then: that is what the agent held, and what it holds
+        now may be what that setup() has already started over.
+        """
+        held = hold(self._api.state, new_ns, carried)
+        if self._held is not None:
+            held.state.update(self._held.state)
+            held.module.update(self._held.module)
+        self._held = held
+
+    def _give_back_held(self) -> None:
+        """setup() has returned: put back what it started over. See `carryover`."""
+        held, self._held = self._held, None
+        if held is not None:
+            give_back(held, self._api.state, self._ns, self.name)
+
+    async def deploy_program(self, code: str, *, trusted: bool = False) -> str | None:
+        """Run ``code``, a kept version a person chose, in place of the program running now.
+
+        Swapped as a repair swaps one (`_replace_program`): the new program
+        starts from its own setup(), and what the running one remembered goes
+        on -- `agent.state`, its plain module-level values and its persisted
+        keys -- so a counter counts on rather than starting again. ``trusted``
+        is the trust the version's spawn had: a catalogue agent's own program
+        compiles as it did when it was spawned, and anything else meets the
+        safety validator.
+
+        It is not a repair: nothing is asked of the model, no import is
+        refused for being new, and no lesson is learned. Main has already
+        written the version to its spawn registry; this keeps the
+        supervisor's restart in step. Returns the compile error, with the
+        running program untouched, or None once the version runs.
+        """
+        old_ns, was_trusted = self._ns, self._trusted
+        self._ns = {}
+        self._trusted = trusted
+        compile_err = self._compile_code(code)
+        if compile_err is not None:
+            self._ns, self._trusted = old_ns, was_trusted
+            self._fn_setup = old_ns.get("setup")
+            self._fn_process = old_ns.get("process")
+            self._fn_handle_task = old_ns.get("handle_task")
+            return compile_err
+        new_ns = self._ns
+        self._ns = old_ns
+        await self._tear_down_program()
+        self._hold_across_setup(new_ns, carry_over_globals(old_ns, new_ns, self.name))
+        self._ns = new_ns
+        self._code = code
+        # Heard of as the version main now records as running: its first clean
+        # run is said of it, as a repair's is.
+        self._repair_unconfirmed = True
+        self._consecutive_errors = 0
+        self._process_fix_rounds = 0
+        self._patch_supervisor_factory(code, trusted=trusted)
         self._start_program()
         return None
 
@@ -1040,7 +1131,11 @@ class DynamicAgent(Actor):
             )
             return
 
-        # setup() returned cleanly — start process() loop if defined
+        # setup() returned cleanly. After a swap it has just started over what
+        # the agent held; that goes back before process() reads any of it.
+        self._give_back_held()
+
+        # Start process() loop if defined
         if self._fn_process and self.state not in (ActorState.STOPPED, ActorState.FAILED):
             self._track_program_task(asyncio.create_task(self._process_loop()))
         elif self._fn_process is None:
@@ -1692,41 +1787,26 @@ class DynamicAgent(Actor):
                         )
 
             # ── 2. Update Supervisor factory (survives Supervisor-driven restart) ─
-            # The factory closure captures the original kwargs including the old code.
-            # Replace it with a new closure that uses fixed_code so the next
-            # Supervisor restart spawns a working agent.
-            if self._registry and hasattr(self._registry, "_supervisor_ref"):
-                supervisor = self._registry._supervisor_ref
-                if supervisor is not None and self.name in supervisor._specs:
-                    spec = supervisor._specs[self.name]
-
-                    # A factory that builds what the old one built, with the
-                    # fixed code in it. Both are bound as defaults so this
-                    # closure keeps the factory it is wrapping: `spec.factory`
-                    # is reassigned on the next line, and a second repair wraps
-                    # this one in turn.
-                    #
-                    # It carries nothing else. The broker and the registry are
-                    # applied to the actor by whoever spawns it -- the
-                    # supervisor's inject step -- so capturing them here only
-                    # held an MQTT client alive for the life of the spec.
-                    async def _fixed_factory(
-                        old_f: Any = spec.factory,
-                        code: str = fixed_code,
-                    ) -> Any:
-                        actor = await old_f() if inspect.iscoroutinefunction(old_f) else old_f()
-                        # Patched before the actor starts, so it compiles the
-                        # repaired program rather than the one that failed,
-                        # and as the model's code, untrusted.
-                        actor._code = code
-                        actor._trusted = False
-                        return actor
-
-                    spec.factory = _fixed_factory
-                    logger.info("[%s] Supervisor factory updated with fixed code.", self.name)
+            self._patch_supervisor_factory(fixed_code, trusted=False)
 
         except Exception as exc:
             logger.warning("[%s] Could not persist fixed code: %s", self.name, exc)
+
+    def _patch_supervisor_factory(self, code: str, *, trusted: bool) -> None:
+        """Have the Supervisor's next restart of this agent build it on ``code``.
+
+        The factory closure captures the original kwargs, including the code it
+        was spawned with, so it is wrapped in one that patches the program in
+        before the actor starts: a repair's untrusted, a deployed version with
+        the trust its spawn had.
+        """
+        registry = self._registry
+        supervisor = getattr(registry, "_supervisor_ref", None) if registry else None
+        if supervisor is None or self.name not in supervisor._specs:
+            return
+        spec = supervisor._specs[self.name]
+        spec.factory = _factory_on(spec.factory, code, trusted)
+        logger.info("[%s] Supervisor factory updated with the program in place.", self.name)
 
     def get_status(self) -> dict[str, Any]:
         """The actor's status, with the agent's description and program."""

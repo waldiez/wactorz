@@ -123,11 +123,11 @@ One agent's history: every kept version, oldest first, each with its program (`c
 
 ### `POST /api/actors/{actor_id}/code-versions/{version}/deploy` · `POST /api/actors/{actor_id}/code-versions/rollback`
 
-Put the agent on a kept version, or back on the one the pointer last left. Body optional: `{"reason": "..."}`. Recorded as made `by` `dashboard`.
+Put the agent on a kept version, or back on the one the pointer last left. Body optional: `{"reason": "...", "keep_state": true}`. Recorded as made `by` `dashboard`.
 
-The agent's entry is rewritten with the version's program and the agent is put on it: spawned again in its place on main, or sent to its node to replace the one running there, its state kept. A stopped agent is only rewritten.
+The agent's entry is rewritten with the version's program and the agent is put on it. With `keep_state` true, the default, an agent running on main has the version swapped in where it runs and goes on with everything it holds (`agent.state`, its module-level values, its persisted keys); a version it cannot compile is refused with a `200` and `deployed` false, and nothing changes. With `keep_state` false it is spawned again in its place and keeps only what it persisted. An agent on a node is sent the version and started again there, keeping only what it persisted, whatever `keep_state` says. A stopped agent is only rewritten.
 
-**Response** `200 OK`: the history as above, with `deployed` (false when the version was saved but did not reach the agent: its node is not online, or the spawn was refused) and `message`, which says which. `404` for a version not kept, `409` for the version already deployed or a rollback with nowhere to go, `400` for a version that is not a number or a reason that is not text.
+**Response** `200 OK`: the history as above, with `deployed` (false when the version was saved but did not reach the agent: its node is not online, or the spawn was refused) and `message`, which says which. `404` for a version not kept, `409` for the version already deployed or a rollback with nowhere to go, `400` for a version that is not a number, a reason that is not text, or a `keep_state` that is not true or false.
 
 ---
 

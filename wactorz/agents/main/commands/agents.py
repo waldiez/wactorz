@@ -183,6 +183,9 @@ async def copy_agent(ctx: CommandContext, argument: str) -> str:
 #: Who a deploy made from the chat is recorded as made by, as a model move's is.
 BY_CHAT = "chat"
 
+#: Asks a deploy to start the agent again rather than keep what it holds.
+FRESH_FLAG = "--fresh"
+
 
 def _with_program(ctx: CommandContext, argument: str) -> tuple[Registered, str | None]:
     """The agent ``argument`` names, when main keeps a program for it; or why not."""
@@ -237,15 +240,26 @@ async def agent_versions(ctx: CommandContext, argument: str) -> str:
     forms=(
         ("/agents rollback <agent>", "put a generated agent back on the program it ran before"),
         ("/agents rollback <agent> <version>", "deploy that version of its program"),
+        (
+            "/agents rollback <agent> [version] --fresh",
+            "the same, the agent starting again with only what it persisted",
+        ),
     ),
 )
 async def rollback_agent_code(ctx: CommandContext, argument: str) -> str:
-    """Deploy a kept version of a generated agent's program: the one before, or the one named."""
-    parts = argument.split()
+    """Deploy a kept version of a generated agent's program: the one before, or the one named.
+
+    The agent goes on with what it holds, as after a repair; ``--fresh`` starts
+    it again on the version instead, with only what it persisted.
+    """
+    words = argument.split()
+    fresh = FRESH_FLAG in words
+    parts = [w for w in words if w != FRESH_FLAG]
     if len(parts) not in (1, 2) or (len(parts) == 2 and not parts[1].lstrip("v").isdigit()):
         return (
-            "Usage: /agents rollback <agent> [version]\n"
+            "Usage: /agents rollback <agent> [version] [--fresh]\n"
             "  Without a version, goes back to the program it ran before.\n"
+            "  The agent keeps what it holds; --fresh starts it again with only what it persisted.\n"
             "  /agents versions <agent> lists the versions."
         )
     named, refusal = _with_program(ctx, parts[0])
@@ -254,10 +268,12 @@ async def rollback_agent_code(ctx: CommandContext, argument: str) -> str:
     try:
         if len(parts) == 2:
             outcome = await ctx.actor.code_versions.deploy(
-                named.entry, int(parts[1].lstrip("v")), by=BY_CHAT
+                named.entry, int(parts[1].lstrip("v")), by=BY_CHAT, keep_state=not fresh
             )
         else:
-            outcome = await ctx.actor.code_versions.rollback(named.entry, by=BY_CHAT)
+            outcome = await ctx.actor.code_versions.rollback(
+                named.entry, by=BY_CHAT, keep_state=not fresh
+            )
     except CodeVersionError as exc:
         return f"Not deployed: {exc}."
     return outcome.message

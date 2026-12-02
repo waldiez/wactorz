@@ -248,8 +248,10 @@ describe("the Code view", () => {
         press("Deploy version 1");
         const dialog = byTestId(document, "confirm-dialog");
         expect(byTestId(dialog, "confirm-message").textContent).toContain(
-            "collector is spawned again on version 1",
+            "collector runs version 1 of its program from here on",
         );
+        // What it holds is kept unless the person says otherwise.
+        expect((byRole(dialog, "checkbox") as HTMLInputElement).checked).toBe(true);
         (byRole(dialog, "textbox", "Reason (optional)") as HTMLTextAreaElement).value =
             " the repair is worse ";
         byTestId(dialog, "confirm-ok").click();
@@ -267,6 +269,43 @@ describe("the Code view", () => {
                 expect.objectContaining({ title: "Version 1 deployed", message: "now runs it" }),
             ),
         );
+    });
+
+    it("starts the agent afresh when asked not to keep what it holds", async () => {
+        await open("#/code/collector");
+        await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
+
+        press("Deploy version 1");
+        const dialog = byTestId(document, "confirm-dialog");
+        const keep = byRole(dialog, "checkbox") as HTMLInputElement;
+        expect(keep.closest("label")?.textContent).toContain("Keep what it holds now");
+        keep.checked = false;
+        byTestId(dialog, "confirm-ok").click();
+
+        await vi.waitFor(() => expect(posted()).toHaveLength(1));
+        expect(posted()[0]?.[1]).toEqual(
+            expect.objectContaining({ body: JSON.stringify({ keep_state: false }) }),
+        );
+    });
+
+    it("says an agent on a node starts again, with nothing to choose", async () => {
+        const onNode = { ...CAMERA, agent: { ...CAMERA.agent, stopped: false } };
+        await open(
+            "#/code/camera@rpi",
+            serverOf(() => Response.json({ agents: AGENTS }), { "camera@rpi": onNode }),
+        );
+        await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
+
+        press("Deploy version 2");
+        const dialog = byTestId(document, "confirm-dialog");
+
+        expect(byTestId(dialog, "confirm-message").textContent).toContain(
+            "camera on rpi is started again on version 2 by its node. It keeps what it saved with agent.persist",
+        );
+        expect(allByRole(dialog, "checkbox")).toHaveLength(0);
+        byTestId(dialog, "confirm-ok").click();
+        await vi.waitFor(() => expect(posted()).toHaveLength(1));
+        expect(posted()[0]?.[1]).toEqual(expect.objectContaining({ body: JSON.stringify({}) }));
     });
 
     it("rolls back to the version the pointer left", async () => {

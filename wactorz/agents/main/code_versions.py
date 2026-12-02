@@ -13,8 +13,11 @@ program with the version in place, each time a history is read or written,
 so a spawn needs no hook of its own.
 
 A deploy is a person choosing a version: the entry is rewritten with its
-program and the agent is put on it, spawned again here in its place, or sent
-to its node to replace the one running there. A stopped agent is only
+program and the agent is put on it. One running here has the version swapped
+in where it runs, as a repair is, and goes on with what it holds -- unless the
+person asks for it to start afresh, when it is spawned again in its place. One
+on a node is sent the version, and the node starts it again: what it persisted
+goes on there, what it held only in memory does not. A stopped agent is only
 rewritten, and runs the version when started.
 """
 
@@ -24,6 +27,7 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from ...core.actor import ActorState
 from ...core.code_versions import CodeHistory, CodeVersion, CodeVersionError
 from .spawn_registry import placed_on
 from .stop_start import Outcome
@@ -130,28 +134,69 @@ class CodeVersions:
     # ── Deploying ─────────────────────────────────────────────────────────
 
     async def deploy(
-        self, entry: Mapping[str, Any], version: int, *, by: str, reason: str | None = None
+        self,
+        entry: Mapping[str, Any],
+        version: int,
+        *,
+        by: str,
+        reason: str | None = None,
+        keep_state: bool = True,
     ) -> Outcome:
-        """Put ``entry``'s agent on its ``version``. Raises `CodeVersionError` for a refused move."""
+        """Put ``entry``'s agent on its ``version``. Raises `CodeVersionError` for a refused move.
+
+        ``keep_state`` is whether the agent goes on with what it holds (see
+        `_put_in_place`); without it, it starts again on the version.
+        """
         history = self.history(entry)
         target = history.deploy(version, by=by, reason=reason)
-        return await self._put_in_place(entry, history, target)
+        return await self._put_in_place(entry, history, target, keep_state=keep_state)
 
     async def rollback(
-        self, entry: Mapping[str, Any], *, by: str, reason: str | None = None
+        self,
+        entry: Mapping[str, Any],
+        *,
+        by: str,
+        reason: str | None = None,
+        keep_state: bool = True,
     ) -> Outcome:
         """Put ``entry``'s agent back on the version it last left. Raises as `deploy`."""
         history = self.history(entry)
         target = history.rollback(by=by, reason=reason)
-        return await self._put_in_place(entry, history, target)
+        return await self._put_in_place(entry, history, target, keep_state=keep_state)
 
     async def _put_in_place(
-        self, entry: Mapping[str, Any], history: CodeHistory, target: CodeVersion
+        self,
+        entry: Mapping[str, Any],
+        history: CodeHistory,
+        target: CodeVersion,
+        *,
+        keep_state: bool,
     ) -> Outcome:
-        """Rewrite the entry with ``target``'s program, keep the history, and run it."""
+        """Rewrite the entry with ``target``'s program, keep the history, and run it.
+
+        An agent running here, with its state kept, has the version swapped in
+        where it runs, as a repair is: `agent.state`, its module-level values
+        and its persisted keys go on. Anything else starts again on it -- one
+        asked to start afresh, one that is not running, one on a node -- and
+        keeps only what it persisted. The history and the entry change only
+        once the version is in place, or certain to be: a version the running
+        agent cannot compile changes nothing.
+        """
         host = self.host
         if host is None:
             return Outcome(False, f"Nothing can deploy {history.name}'s code here.")
+        actor_id, name, node = str(entry["actor_id"]), str(entry["name"]), placed_on(entry)
+        where = f"'{name}' on node '{node}'" if node else f"'{name}'"
+        stopped = host._get_spawn_registry().is_stopped(actor_id)
+        running = None if node or stopped or not keep_state else self._running_here(name)
+        if running is not None:
+            problem = await running.deploy_program(target.code, trusted=target.trusted)
+            if problem is not None:
+                return Outcome(
+                    False,
+                    f"Version {target.version} was not deployed: it does not compile here "
+                    f"({problem}). {where} runs what it ran.",
+                )
         updated = {k: v for k, v in entry.items() if k != "replace"}
         updated["code"] = target.code
         # The spawn vouched for its own program and for nothing else: a repair,
@@ -161,46 +206,30 @@ class CodeVersions:
         else:
             updated.pop("trusted", None)
         host._save_to_spawn_registry(updated)
-        self._keep(str(entry["actor_id"]), history)
-        name, node = str(entry["name"]), placed_on(entry)
-        where = f"'{name}' on node '{node}'" if node else f"'{name}'"
-        logger.info("[%s] Deploying version %s of %s", host.name, target.version, where)
+        self._keep(actor_id, history)
+        logger.info("[%s] Deployed version %s of %s", host.name, target.version, where)
 
-        if host._get_spawn_registry().is_stopped(str(entry["actor_id"])):
+        if running is not None:
+            return Outcome(
+                True, f"{where} now runs version {target.version}, with what it held kept."
+            )
+        if stopped:
             return Outcome(
                 True,
                 f"Version {target.version} is saved for {where}, which is stopped: "
                 "it runs that version when started.",
             )
         if not node:
-            spawned = await host._spawn_from_config(
-                {**updated, "replace": True}, True, from_registry=True
-            )
-            if spawned is None:
-                return Outcome(
-                    False,
-                    f"Version {target.version} is saved for {where}, but it did not start; "
-                    "the log says why.",
-                )
-            return Outcome(True, f"{where.capitalize()} now runs version {target.version}.")
-        if node not in host._online_node_names():
-            return Outcome(
-                False,
-                f"Version {target.version} is saved for {where}, but the node is not online. "
-                "Deploy it again once the node is back: until then the node keeps running "
-                "what it ran.",
-            )
-        sent = await host._spawn_remote({**updated, "replace": True}, node, False, kept=True)
-        # The spawn left with `replace` in its desired state; published again
-        # from the registry so a reconnect does not replace the agent each time.
-        await host._update_node_desired_state(node)
-        if not sent:
-            return Outcome(
-                False,
-                f"Version {target.version} is saved for {where}, but the node did not take it; "
-                "the feed says why.",
-            )
-        return Outcome(True, f"Version {target.version} sent to {where}, to replace what it runs.")
+            return await _start_again_here(host, updated, where, target.version, keep_state)
+        return await _send_to_node(host, updated, node, where, target.version)
+
+    def _running_here(self, name: str) -> Any:
+        """The agent ``name`` running in this process, when its program can be swapped in place."""
+        registry = getattr(self.host, "_registry", None)
+        actor = registry.find_by_name(name) if registry is not None else None
+        if actor is None or getattr(actor, "state", None) != ActorState.RUNNING:
+            return None
+        return actor if callable(getattr(actor, "deploy_program", None)) else None
 
     # ── Storage ───────────────────────────────────────────────────────────
 
@@ -218,6 +247,52 @@ class CodeVersions:
         stored = {k: v for k, v in self._stored().items() if k in kept}
         stored[actor_id] = history.to_json()
         self.host.persist(CODE_VERSIONS_KEY, stored)
+
+
+async def _start_again_here(
+    host: CodeVersionsHost, updated: dict[str, Any], where: str, version: int, keep_state: bool
+) -> Outcome:
+    """Spawn the agent again on main, on the version just saved."""
+    spawned = await host._spawn_from_config({**updated, "replace": True}, True, from_registry=True)
+    if spawned is None:
+        return Outcome(
+            False,
+            f"Version {version} is saved for {where}, but it did not start; the log says why.",
+        )
+    why = "afresh" if not keep_state else "again, as it was not running"
+    return Outcome(
+        True,
+        f"{where} was started {why} on version {version}: it keeps what it saved with "
+        "agent.persist, and what it held only in memory starts empty.",
+    )
+
+
+async def _send_to_node(
+    host: CodeVersionsHost, updated: dict[str, Any], node: str, where: str, version: int
+) -> Outcome:
+    """Send the version to the agent's node, which replaces the agent running there."""
+    if node not in host._online_node_names():
+        return Outcome(
+            False,
+            f"Version {version} is saved for {where}, but the node is not online. "
+            "Deploy it again once the node is back: until then the node keeps running "
+            "what it ran.",
+        )
+    sent = await host._spawn_remote({**updated, "replace": True}, node, False, kept=True)
+    # The spawn left with `replace` in its desired state; published again
+    # from the registry so a reconnect does not replace the agent each time.
+    await host._update_node_desired_state(node)
+    if not sent:
+        return Outcome(
+            False,
+            f"Version {version} is saved for {where}, but the node did not take it; "
+            "the feed says why.",
+        )
+    return Outcome(
+        True,
+        f"Version {version} sent to {where}, which starts the agent again on it: it keeps "
+        "what it saved with agent.persist, and what it held only in memory starts empty.",
+    )
 
 
 __all__ = ["CODE_VERSIONS_KEY", "CodeVersionError", "CodeVersions", "program_of"]

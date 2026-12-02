@@ -237,6 +237,22 @@
   cursor: default;
 }
 
+/* The choice a deploy asks for, inside the confirm dialog. */
+.af-code-keep {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--af-text);
+}
+.af-code-keep-hint {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--af-text-dim);
+}
+
 /* A phone shows the list or the agent open, not both. */
 @media (max-width: 760px) {
   .af-code-columns {

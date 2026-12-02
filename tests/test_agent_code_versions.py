@@ -78,6 +78,9 @@ class FakeMain:
         self.published: list[tuple[str, Any]] = []
         self.spawn_result: Any = object()
         self.remote_result = True
+        #: The agents running in this process, by name: what a deploy swaps in place.
+        self.running: dict[str, Any] = {}
+        self._registry = SimpleNamespace(find_by_name=self.running.get)
 
     def persist(self, key: str, value: Any) -> None:
         self.store[key] = copy.deepcopy(value)
@@ -233,7 +236,7 @@ class TestRecording:
 
 
 class TestDeploying:
-    async def test_here_the_agent_is_spawned_again_on_the_version(self) -> None:
+    async def test_one_not_running_here_is_spawned_again_on_the_version(self) -> None:
         fake = FakeMain(entry())
         versions = versions_of(fake)
         repair(versions, fake, source=REPAIR)
@@ -241,6 +244,8 @@ class TestDeploying:
         outcome = await versions.deploy(fake.entries[ID], 1, by="chat", reason="worse")
 
         assert outcome.sent
+        assert "as it was not running" in outcome.message
+        assert "keeps what it saved with agent.persist" in outcome.message
         assert fake.entries[ID]["code"] == SPAWNED
         ((config, save, from_registry),) = fake.local_spawns
         assert (config["code"], config["replace"], save, from_registry) == (
@@ -288,6 +293,7 @@ class TestDeploying:
         # Published again from the registry, so `replace` is not left retained.
         assert fake.desired == [("rpi", None)]
         assert not fake.local_spawns
+        assert "what it held only in memory starts empty" in outcome.message
 
     async def test_on_a_node_that_is_away_it_is_saved_and_says_so(self) -> None:
         fake = FakeMain(entry(node="rpi"), online=())
@@ -521,6 +527,148 @@ class TestLessons:
         assert agent._lessons() == []
 
 
+# ── A deploy that keeps what the agent holds ──────────────────────────────
+
+COUNTING = """
+ticks = 0
+
+async def process(agent):
+    global ticks
+    ticks += 1
+    agent.state["count"] = agent.state.get("count", 0) + 1
+"""
+
+COUNTING_BY_TWO = """
+ticks = 0
+
+async def process(agent):
+    global ticks
+    ticks += 1
+    agent.state["count"] = agent.state.get("count", 0) + 2
+"""
+
+#: A program the safety validator refuses, which a catalogue agent's own may be.
+SHELLS_OUT = """
+import os
+
+async def process(agent):
+    os.system("true")
+"""
+
+
+def running_counter(tmp_path: Path, code: str = COUNTING) -> DynamicAgent:
+    return make_agent(tmp_path, code, None, name="collector")
+
+
+def kept_besides(versions: CodeVersions, fake: FakeMain, actor_id: str, *codes: str) -> None:
+    """Keep ``codes`` as versions after the spawn's, the spawn's still in place."""
+    for code in codes:
+        versions.record(fake.entries[actor_id], code, source=REPAIR)
+        fake.entries[actor_id]["code"] = code
+    history = versions.history(fake.entries[actor_id])
+    history.deploy(1, by="test")
+    fake.entries[actor_id]["code"] = history.get(1).code
+    versions._keep(actor_id, history)
+
+
+class TestKeepingWhatItHolds:
+    @staticmethod
+    async def _on_main(tmp_path: Path, *more: str) -> tuple[FakeMain, CodeVersions, DynamicAgent]:
+        """A counter running v1 on main, counting by one; v2 counts by two."""
+        agent = running_counter(tmp_path)
+        fake = FakeMain({"actor_id": agent.actor_id, "name": "collector", "code": COUNTING})
+        fake.running["collector"] = agent
+        versions = versions_of(fake)
+        kept_besides(versions, fake, agent.actor_id, COUNTING_BY_TWO, *more)
+        await agent.on_start()
+        await until(lambda: agent._api.state.get("count", 0) >= 3)
+        return fake, versions, agent
+
+    async def test_a_deploy_swaps_the_program_where_it_runs_and_the_count_goes_on(
+        self, tmp_path: Path
+    ) -> None:
+        fake, versions, agent = await self._on_main(tmp_path)
+        before = agent._api.state["count"]
+        ticks = agent._ns["ticks"]
+
+        outcome = await versions.deploy(fake.entries[agent.actor_id], 2, by="dashboard")
+        await until(lambda: agent._api.state["count"] >= before + 4)
+        await shut_down(agent)
+
+        assert outcome.sent and "with what it held kept" in outcome.message
+        assert not fake.local_spawns
+        assert agent._code == COUNTING_BY_TWO
+        # agent.state went on, and so did the module-level value.
+        assert agent._api.state["count"] > before
+        assert agent._ns["ticks"] > ticks
+        assert fake.entries[agent.actor_id]["code"] == COUNTING_BY_TWO
+        assert versions.history(fake.entries[agent.actor_id]).active.version == 2  # pyright: ignore[reportOptionalMemberAccess]
+
+    async def test_starting_afresh_spawns_it_again(self, tmp_path: Path) -> None:
+        fake, versions, agent = await self._on_main(tmp_path)
+
+        outcome = await versions.deploy(
+            fake.entries[agent.actor_id], 2, by="dashboard", keep_state=False
+        )
+        await shut_down(agent)
+
+        assert outcome.sent and "started afresh" in outcome.message
+        ((config, _save, _from_registry),) = fake.local_spawns
+        assert config["code"] == COUNTING_BY_TWO
+        assert agent._code == COUNTING
+
+    async def test_a_version_the_agent_cannot_compile_changes_nothing(self, tmp_path: Path) -> None:
+        fake, versions, agent = await self._on_main(tmp_path, SHELLS_OUT)
+        before = versions.history(fake.entries[agent.actor_id]).active
+
+        outcome = await versions.deploy(fake.entries[agent.actor_id], 3, by="chat")
+        await shut_down(agent)
+
+        assert not outcome.sent
+        assert "does not compile here" in outcome.message
+        assert agent._code == COUNTING
+        assert fake.entries[agent.actor_id]["code"] == COUNTING
+        assert versions.history(fake.entries[agent.actor_id]).active == before
+
+
+class TestDeployProgram:
+    async def test_a_trusted_version_compiles_as_its_spawn_did(self, tmp_path: Path) -> None:
+        agent = running_counter(tmp_path)
+        await agent.on_start()
+
+        refused = await agent.deploy_program(SHELLS_OUT, trusted=False)
+        assert refused is not None
+        assert agent._code == COUNTING
+
+        assert await agent.deploy_program(SHELLS_OUT, trusted=True) is None
+        await shut_down(agent)
+        assert (agent._code, agent._trusted) == (SHELLS_OUT, True)
+
+    async def test_the_supervisors_restart_builds_the_version(self, tmp_path: Path) -> None:
+        agent = running_counter(tmp_path)
+        spec = _Spec(lambda: running_counter(tmp_path))
+        agent._registry = cast(
+            "Any", SimpleNamespace(_supervisor_ref=_Supervisor({"collector": spec}))
+        )
+        await agent.on_start()
+
+        await agent.deploy_program(SHELLS_OUT, trusted=True)
+        await shut_down(agent)
+        rebuilt = await spec.factory()
+
+        assert (rebuilt._code, rebuilt._trusted) == (SHELLS_OUT, True)
+
+
+class _Spec:
+    def __init__(self, factory: Any) -> None:
+        self.factory = factory
+
+
+class _Supervisor:
+    def __init__(self, specs: dict[str, _Spec]) -> None:
+        self._specs = specs
+
+
 # ── The chat ──────────────────────────────────────────────────────────────
 
 
@@ -544,8 +692,19 @@ class TestTheCommands:
 
         reply = await agent_cmds.rollback_agent_code(CommandContext(actor=main), "collector")
 
-        assert "now runs version 1" in reply
+        assert "on version 1" in reply
         assert fake.entries[ID]["code"] == SPAWNED
+
+    async def test_rollback_fresh_starts_it_again(self) -> None:
+        fake = FakeMain(entry())
+        main = main_over(fake)
+        repair(main.code_versions, fake)
+
+        reply = await agent_cmds.rollback_agent_code(
+            CommandContext(actor=main), "collector --fresh"
+        )
+
+        assert "started afresh on version 1" in reply
 
     async def test_rollback_to_a_named_version(self) -> None:
         fake = FakeMain(entry())
@@ -554,7 +713,7 @@ class TestTheCommands:
 
         reply = await agent_cmds.rollback_agent_code(CommandContext(actor=main), "collector v1")
 
-        assert "now runs version 1" in reply
+        assert "on version 1" in reply
 
     @pytest.mark.parametrize(
         ("argument", "said"),
@@ -681,6 +840,30 @@ class TestTheRoutes:
 
         assert response.status == status
         assert "error" in await response.json()
+
+    async def test_a_deploy_can_ask_to_start_afresh(
+        self, fake: FakeMain, client: TestClient[Any, Any]
+    ) -> None:
+        repair(versions_of(fake), fake)
+
+        response = await client.post(
+            "/api/actors/" + ID + "/code-versions/1/deploy", json={"keep_state": False}
+        )
+
+        body = await response.json()
+        assert response.status == 200
+        assert "started afresh" in body["message"]
+
+    async def test_keep_state_that_is_not_a_boolean_is_refused(
+        self, fake: FakeMain, client: TestClient[Any, Any]
+    ) -> None:
+        repair(versions_of(fake), fake)
+
+        response = await client.post(
+            "/api/actors/" + ID + "/code-versions/1/deploy", json={"keep_state": "no"}
+        )
+
+        assert response.status == 400
 
     async def test_a_reason_that_is_not_text_is_refused(
         self, fake: FakeMain, client: TestClient[Any, Any]

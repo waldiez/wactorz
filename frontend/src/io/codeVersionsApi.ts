@@ -9,9 +9,9 @@
 import type { CodeAgentRow, CodeDeployAnswer, CodeHistory } from "../types/codeVersions";
 import { posting, requestJson, type Answer } from "./api";
 
-/** `{ reason }` when there is one, else an empty body. */
-function withReason(reason: string): object {
-    return reason ? { reason } : {};
+/** `{ reason }` when there is one, and `keep_state: false` when the agent is to start afresh. */
+function body(reason: string, keepState: boolean): object {
+    return { ...(reason ? { reason } : {}), ...(keepState ? {} : { keep_state: false }) };
 }
 
 /** Reads agents' program versions and deploys one, against the server at `apiBase`. */
@@ -29,17 +29,23 @@ export class CodeVersionsApi {
         return requestJson<CodeHistory>(this._url(agent));
     }
 
-    /** Put `agent` on `version`, saying `reason` when there is one. */
-    deploy(agent: string, version: number, reason = ""): Promise<Answer<CodeDeployAnswer>> {
+    /**
+     * Put `agent` on `version`, saying `reason` when there is one. With `keepState` (the
+     * default) the agent goes on with what it holds; without, it starts again on the version.
+     */
+    deploy(agent: string, version: number, reason = "", keepState = true): Promise<Answer<CodeDeployAnswer>> {
         return requestJson<CodeDeployAnswer>(
             `${this._url(agent)}/${version}/deploy`,
-            posting(withReason(reason)),
+            posting(body(reason, keepState)),
         );
     }
 
-    /** Put `agent` back on the version it last left. */
-    rollback(agent: string, reason = ""): Promise<Answer<CodeDeployAnswer>> {
-        return requestJson<CodeDeployAnswer>(`${this._url(agent)}/rollback`, posting(withReason(reason)));
+    /** Put `agent` back on the version it last left; `keepState` as for `deploy`. */
+    rollback(agent: string, reason = "", keepState = true): Promise<Answer<CodeDeployAnswer>> {
+        return requestJson<CodeDeployAnswer>(
+            `${this._url(agent)}/rollback`,
+            posting(body(reason, keepState)),
+        );
     }
 
     private _url(agent: string): string {

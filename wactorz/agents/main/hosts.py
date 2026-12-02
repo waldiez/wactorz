@@ -401,6 +401,8 @@ class CodeVersionsHost(Protocol):
     """
 
     name: str
+    #: The agents running in this process: one of them is swapped onto a version in place.
+    _registry: Any
 
     def persist(self, key: str, value: Any) -> None:
         """Keep ``value`` under ``key`` in the actor's own state."""

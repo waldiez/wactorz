@@ -122,16 +122,60 @@ function diffBlock(before: string, after: string, label: string): HTMLElement {
     return pre;
 }
 
-/** Ask before `version` of `agent`'s program is put in place: the reason given, or null for no. */
-function askToDeploy(agent: CodeAgent, version: number, rollback: boolean): Promise<string | null> {
+/** What a person said when asked to deploy: why, and whether the agent keeps what it holds. */
+interface DeployAnswer {
+    reason: string;
+    keepState: boolean;
+}
+
+/** What deploying `version` does to `agent`, said before it is done. */
+function deployMessage(agent: CodeAgent, version: number): string {
     const name = agent.node ? `${agent.name} on ${agent.node}` : agent.name;
-    return confirmWithReason({
+    if (agent.stopped) {
+        return `${name} is stopped. Version ${version} of its program is saved and runs when it is started.`;
+    }
+    if (agent.node) {
+        return (
+            `${name} is started again on version ${version} by its node. It keeps what it saved ` +
+            "with agent.persist; what it holds only in memory starts empty."
+        );
+    }
+    return `${name} runs version ${version} of its program from here on.`;
+}
+
+/** The choice to keep what an agent on main holds: ticked, as after a repair. */
+function keepStateBox(): { field: HTMLElement; box: HTMLInputElement } {
+    const field = el("label", "af-code-keep");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = true;
+    field.append(
+        box,
+        el("span", "", "Keep what it holds now"),
+        el(
+            "span",
+            "af-code-keep-hint",
+            "Its memory, module values and saved keys go on. Untick to start it afresh, keeping only what it saved with agent.persist.",
+        ),
+    );
+    return { field, box };
+}
+
+/** Ask before `version` of `agent`'s program is put in place; null for no. */
+async function askToDeploy(
+    agent: CodeAgent,
+    version: number,
+    rollback: boolean,
+): Promise<DeployAnswer | null> {
+    // Only an agent running on main can go on with what it holds: a node starts it again.
+    const choice = agent.node || agent.stopped ? null : keepStateBox();
+    const reason = await confirmWithReason({
         title: rollback ? `Roll back to version ${version}?` : `Deploy version ${version}?`,
-        message: agent.stopped
-            ? `${name} is stopped. Version ${version} of its program is saved and runs when it is started.`
-            : `${name} is spawned again on version ${version} of its program. What it keeps in its state is kept.`,
+        message: deployMessage(agent, version),
         confirmLabel: rollback ? "Roll back" : "Deploy",
+        ...(choice ? { extra: choice.field } : {}),
     });
+    return reason === null ? null : { reason, keepState: choice?.box.checked ?? true };
 }
 
 export class CodeView {
@@ -420,15 +464,16 @@ export class CodeView {
             return;
         }
         const agent = this._open;
-        const reason = await askToDeploy(history.agent, version, rollback);
-        if (reason === null || agent !== this._open) {
+        const asked = await askToDeploy(history.agent, version, rollback);
+        if (asked === null || agent !== this._open) {
             return;
         }
         this._busy = true;
         this._drawPane();
+        const { reason, keepState } = asked;
         const got = rollback
-            ? await this.api.rollback(agent, reason)
-            : await this.api.deploy(agent, version, reason);
+            ? await this.api.rollback(agent, reason, keepState)
+            : await this.api.deploy(agent, version, reason, keepState);
         this._busy = false;
         if (!got.ok) {
             sayRefusal(

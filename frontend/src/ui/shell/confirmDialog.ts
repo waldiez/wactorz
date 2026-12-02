@@ -31,6 +31,8 @@ export interface ConfirmOptions {
     message: string;
     /** Label for the confirming button. Say the verb, not "OK". */
     confirmLabel: string;
+    /** A control of the caller's, shown under the message: a choice the action takes. The caller reads it. */
+    extra?: HTMLElement;
 }
 
 /** The longest reason the server keeps with an action: a sentence, not a document. */
@@ -63,6 +65,9 @@ function buildOverlay(
 
     const box = el("div", "af-confirm");
     box.append(testId(el("div", "af-confirm-title", opts.title), "confirm-title"), message);
+    if (opts.extra) {
+        box.appendChild(opts.extra);
+    }
     const reason = asksWhy ? reasonBox() : null;
     if (reason) {
         box.appendChild(reason.parentElement ?? reason);

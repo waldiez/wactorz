@@ -55,6 +55,19 @@ describe("CodeVersionsApi", () => {
         expect(backInit.body).toBe(JSON.stringify({}));
     });
 
+    it("asks for a fresh start only when the agent is not to keep what it holds", async () => {
+        const fetched = answering(200, { deployed: true, message: "ok", versions: [] });
+        vi.stubGlobal("fetch", fetched);
+        const api = new CodeVersionsApi("");
+
+        await api.deploy("collector", 2, "", false);
+        await api.rollback("collector", "worse", false);
+
+        const calls = fetched.mock.calls as [string, RequestInit][];
+        expect(calls[0]![1].body).toBe(JSON.stringify({ keep_state: false }));
+        expect(calls[1]![1].body).toBe(JSON.stringify({ reason: "worse", keep_state: false }));
+    });
+
     it("says the server's words for a refusal", async () => {
         vi.stubGlobal("fetch", answering(409, { error: "collector already runs version 1" }));
 

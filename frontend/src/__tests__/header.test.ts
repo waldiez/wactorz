@@ -37,10 +37,71 @@ describe("buildHeader", () => {
         });
         expect(header.querySelector(".af-title")!.textContent).toBe("Wactorz");
         expect(header.querySelector(".af-conn-badge")!.classList.contains("af-conn-live")).toBe(true);
-        // 7 built-in view tabs + Settings + the Devices link + the speaker, reset and sign-out
-        // icon buttons. Devices and sign-out are always built and hidden until
-        // /api/config says otherwise, so both are here whatever it will answer.
-        expect(header.querySelectorAll(".af-view-btn").length).toBe(12);
+        // 7 built-in view tabs + Settings + More + the Devices link + the speaker, reset and
+        // sign-out icon buttons. More, Devices and sign-out are always built and hidden
+        // until needed, so all three are here whatever the window or /api/config say.
+        expect(header.querySelectorAll(".af-view-btn").length).toBe(13);
+    });
+
+    it("gives each view button its words as a title, for when only its icon shows", () => {
+        const header = buildHeader({
+            view: "overview",
+            connState: "live",
+            onSetView: vi.fn(),
+            haUrl: null,
+            extraViews: [],
+        });
+        for (const btn of header.querySelectorAll<HTMLElement>(".af-view-btn[data-view]")) {
+            expect(btn.title).toBe(btn.querySelector(".af-view-label")!.textContent);
+        }
+    });
+
+    it("ends the view buttons with a More, hidden until a view is moved into it", () => {
+        const header = buildHeader({
+            view: "overview",
+            connState: "live",
+            onSetView: vi.fn(),
+            haUrl: null,
+            extraViews: [],
+        });
+        const more = header.querySelector<HTMLButtonElement>(".af-view-nav > .af-view-more")!;
+        expect(more.hidden).toBe(true);
+        expect(more.getAttribute("aria-label")).toBe("More views");
+        expect(more.getAttribute("aria-expanded")).toBe("false");
+        expect(header.querySelector(".af-view-nav")!.lastElementChild).toBe(more);
+    });
+
+    it("lists in More the views moved there, and opens the one chosen", () => {
+        const onSetView = vi.fn();
+        const header = buildHeader({
+            view: "overview",
+            connState: "live",
+            onSetView,
+            haUrl: null,
+            extraViews: [],
+        });
+        document.body.appendChild(header);
+        for (const key of ["models", "code"]) {
+            header.querySelector(`[data-view=${key}]`)!.classList.add("af-view-moved");
+        }
+        const more = header.querySelector<HTMLButtonElement>(".af-view-more")!;
+        more.hidden = false;
+
+        more.click();
+
+        const menu = document.getElementById(more.getAttribute("aria-controls")!)!;
+        expect(menu.classList.contains("open")).toBe(true);
+        expect(menu.getAttribute("aria-label")).toBe("More views");
+        const items = [...menu.querySelectorAll<HTMLButtonElement>(".af-view-more-item")];
+        expect(items.map(i => i.textContent)).toEqual(["Models", "Code"]);
+        expect(document.activeElement).toBe(items[0]);
+
+        items[1]!.click();
+
+        expect(onSetView).toHaveBeenCalledWith("code");
+        expect(menu.classList.contains("open")).toBe(false);
+        expect(more.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(header.querySelector("[data-view=code]"));
     });
 
     it("marks the current view active (class + aria-current)", () => {

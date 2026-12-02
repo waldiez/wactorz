@@ -189,7 +189,9 @@ describe("CardDashboard and the address", () => {
         history.replaceState(null, "", "#/settings/tabs");
         open();
         const views = () =>
-            allByRole(allByRole(document, "navigation", "Views")[0]!, "button").map(b => b.textContent);
+            allByRole(allByRole(document, "navigation", "Views")[0]!, "button")
+                .filter(b => !b.hidden)
+                .map(b => b.textContent);
         expect(views().slice(0, 2)).toEqual(["Overview", "Chat"]);
 
         byRole(document, "button", "Move Chat up").click();

@@ -30,6 +30,10 @@
   .af-header-right .af-view-btn:not([data-view]) {
     display: inline-flex;
   }
+  /* The views' More is the bottom bar's here. */
+  .af-header .af-view-nav .af-view-btn.af-view-more {
+    display: none;
+  }
 
   /* ── Host resource bar ──────────────────────────────────────────────
      `.af-host-metric` sets `min-width: 0`, but that cannot shrink it: its own

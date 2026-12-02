@@ -25,6 +25,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Every control in the header stays in the window, whatever its width and whatever tabs it holds (WCAG 2.2 reflow).** From about 1030 pixels down to the phone layout, the header ran past the window and its last controls, Inbox, Settings, the speaker, reset and Sign out among them, could be neither seen nor pressed; that is 1280 pixels at 200 % zoom. The header now measures itself: when the view buttons' words do not fit, they show their icons alone, the words kept as their names and titles; when even the icons do not fit, as with many tabs from extensions, the last of them move into a More menu (⋯). The open view and the Inbox, with its count, always stay. It follows the tabs chosen in Settings and the ones extensions add, and the name, the connection and the health line keep their words on one line.
+
+- **A notice fits a phone's width.** It stayed 330 pixels wide, so on a narrow phone, or at 400 % zoom, its right side, its time and its Close button were cut off.
+
 - **The Feed's "Show the whole message" arrow is large enough to press (WCAG 2.2 target size).** It was 18 by 13 pixels beside other controls; it is now a 24 pixel square, and its rows are as tall as before.
 
 - **Every notice can be closed from the keyboard (WCAG 2.2 keyboard).** A notice with nothing to press closed only when clicked, so one kept until closed (Settings > Notices) stayed until newer ones pushed it out. Each notice now has a Close button beside its time; closing a question's notice leaves the question in the Inbox. The Overview cards no longer show a hand cursor, since a card itself does nothing when clicked.

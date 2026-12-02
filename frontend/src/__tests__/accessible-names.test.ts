@@ -77,7 +77,9 @@ describe("the header", () => {
     it("puts the view buttons in a navigation landmark, the open one marked current", () => {
         const nav = byRole(header(), "navigation", "Views");
 
-        expect(allByRole(nav, "button").map(nameOf)).toEqual([
+        // More is hidden until a view is moved into it, and hidden is left out of what is read.
+        const shown = allByRole(nav, "button").filter(b => !b.hidden);
+        expect(shown.map(nameOf)).toEqual([
             "Overview",
             "Chat",
             "Wiring",

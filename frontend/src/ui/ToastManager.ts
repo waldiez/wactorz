@@ -11,7 +11,8 @@
 
 import { noticeLife } from "../config/noticePrefs";
 import { faded, token } from "./colour";
-import { button, el, testId } from "./dom";
+import { button, el, iconButton, testId } from "./dom";
+import { iconMarkup } from "./shell/icons";
 
 export type ToastType = "chat" | "spawn" | "alert-error" | "alert-warning" | "welcome" | "system";
 
@@ -333,8 +334,7 @@ export class ToastManager {
             this._renderActions(toastEl, opts.actions, theme);
         }
 
-        // Click anywhere to dismiss
-        toastEl.addEventListener("click", () => this.dismiss(toastEl));
+        this._closable(toastEl);
 
         this.container.appendChild(toastEl);
         this.active.push(toastEl);
@@ -348,6 +348,23 @@ export class ToastManager {
         for (const toastEl of this.active.filter(t => t.dataset["key"] === key)) {
             this.dismiss(toastEl);
         }
+    }
+
+    /**
+     * Give `toastEl` a button that closes it: without it a notice with nothing to
+     * press could be closed only by a click, and one kept until closed not at
+     * all from the keyboard. A question's notice closes, its question stays in
+     * the Inbox.
+     */
+    private _closable(toastEl: HTMLElement): void {
+        const close = iconButton("wz-toast__close", "Close notice", iconMarkup("x", 14));
+        close.addEventListener("click", e => {
+            e.stopPropagation();
+            this.dismiss(toastEl);
+        });
+        toastEl.querySelector(".wz-toast__header")?.append(close);
+        // With a pointer, a click anywhere on it closes it too.
+        toastEl.addEventListener("click", () => this.dismiss(toastEl));
     }
 
     /** Build and wire the action buttons into the toast's actions container. */

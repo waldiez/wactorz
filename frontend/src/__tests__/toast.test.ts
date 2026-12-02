@@ -161,6 +161,39 @@ describe("ToastManager (DOM)", () => {
         expect(el.classList.contains("wz-toast--out")).toBe(true);
     });
 
+    it("every notice has a Close button, beside the time, that closes it from the keyboard", async () => {
+        const t = await freshToast();
+        t.show({ title: "Hi", message: "there", sticky: true });
+        t.show({ title: "triage", message: "Restart?", actions: [{ label: "Yes", onClick: vi.fn() }] });
+        const [plain, asked] = [...document.querySelectorAll<HTMLElement>(".wz-toast")];
+        for (const shown of [plain!, asked!]) {
+            const close = shown.querySelector<HTMLButtonElement>(
+                ".wz-toast__header > button.wz-toast__close",
+            );
+            expect(close?.getAttribute("aria-label")).toBe("Close notice");
+            expect(close?.type).toBe("button");
+            // A cross that is drawn: an icon name that is not registered gives an empty button.
+            expect(close?.querySelector("svg path")).not.toBeNull();
+        }
+
+        plain!.querySelector<HTMLButtonElement>(".wz-toast__close")!.click();
+
+        expect(plain!.classList.contains("wz-toast--out")).toBe(true);
+        expect(asked!.classList.contains("wz-toast--out")).toBe(false);
+    });
+
+    it("closing a question's notice answers nothing", async () => {
+        const t = await freshToast();
+        const yes = vi.fn();
+        t.show({ title: "triage", message: "Restart?", actions: [{ label: "Yes", onClick: yes }] });
+        const shown = document.querySelector<HTMLElement>(".wz-toast")!;
+
+        shown.querySelector<HTMLButtonElement>(".wz-toast__close")!.click();
+
+        expect(yes).not.toHaveBeenCalled();
+        expect(shown.classList.contains("wz-toast--out")).toBe(true);
+    });
+
     it("show() with actions uses longer default duration", async () => {
         const t = await freshToast();
         vi.useFakeTimers();

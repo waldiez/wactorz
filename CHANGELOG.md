@@ -25,6 +25,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Every notice can be closed from the keyboard (WCAG 2.2 keyboard).** A notice with nothing to press closed only when clicked, so one kept until closed (Settings > Notices) stayed until newer ones pushed it out. Each notice now has a Close button beside its time; closing a question's notice leaves the question in the Inbox. The Overview cards no longer show a hand cursor, since a card itself does nothing when clicked.
+
 - **In Windows high-contrast mode, what is chosen still shows.** The browser drops the dashboard's fills and tints there, so the chosen view tab, Settings section, Wiring box, Group by and Code choices, chart modes, chat agent, an open row and a switch that is on looked like every other. Each is now filled with the theme's highlight colour, as Windows marks a selected item; the avatar colours keep their own colours, the chosen one ringed. A test fails on any new state left without its mark.
 
 - **A Wiring box can be moved without dragging, and keeps its words whole under a reader's text spacing (WCAG 2.2 dragging movements and text spacing).** The Selected panel of a chosen box has arrows that move it a step at a time, as Alt and the arrow keys do, kept where it is put as a drag is; with the focus on one of them, or on the chosen box itself, the arrow keys move it too, no Alt needed. The chosen box is filled rather than ringed, so it is no longer mistaken for the box with the focus. With wider letter and line spacing, a box's name is no longer squeezed and cut at the bottom: the room above and below its lines gives way instead.

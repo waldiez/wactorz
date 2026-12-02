@@ -83,6 +83,7 @@ describe("the header", () => {
             "Wiring",
             "Feed",
             "Models",
+            "Code",
             "Inbox",
             "Settings",
         ]);

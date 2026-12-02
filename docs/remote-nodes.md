@@ -801,6 +801,11 @@ A program filed this way is no longer trusted, even for a catalogue agent: a
 repair is model-written, and the node is not trusted to say what it wrote. It
 meets the safety scanner wherever the agent is spawned next, main included.
 
+A program filed this way is also kept as a version of the agent's program, with
+the one it replaced kept before it, so it can be seen and gone back from with
+`/agents rollback` or the dashboard's Code view. A repair main never fetched is
+not kept: the node's notice is what starts the exchange.
+
 Two limits keep a notice from being worth sending. Main asks about one agent at
 a time and no more often than every ten seconds, because each question is a
 signed message and signing records a sequence number to disk — a rate meant for

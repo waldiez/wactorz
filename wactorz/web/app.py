@@ -23,6 +23,7 @@ from ..monitoring import http_metrics
 from . import (
     answers,
     api_actors,
+    api_code,
     api_commands,
     api_data,
     api_labels,
@@ -177,6 +178,13 @@ def build_app() -> web.Application:
     app.router.add_get("/actors/{actor_id}/metrics", api_actors.actor_metrics_handler)
     app.router.add_get("/api/actors/{actor_id}/history", api_actors.actor_history_handler)
     app.router.add_get("/actors/{actor_id}/history", api_actors.actor_history_handler)
+    # `/api/` only, as every route added since `/api/logs`: they return agents' programs.
+    app.router.add_get("/api/code-versions", api_code.listing_handler)
+    app.router.add_get("/api/actors/{actor_id}/code-versions", api_code.history_handler)
+    app.router.add_post("/api/actors/{actor_id}/code-versions/rollback", api_code.rollback_handler)
+    app.router.add_post(
+        "/api/actors/{actor_id}/code-versions/{version}/deploy", api_code.deploy_handler
+    )
 
     # Actor CRUD
     app.router.add_get("/api/actors/{actor_id}", api_actors.actor_handler)

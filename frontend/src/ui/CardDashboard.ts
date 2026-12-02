@@ -55,6 +55,8 @@ import { ViewRoutes } from "./shell/viewRoutes";
 import { ModelsView } from "./models/ModelsView";
 import { ModelCatalog } from "../models/ModelCatalog";
 import { ModelsApi } from "../io/modelsApi";
+import { CodeView } from "./code/CodeView";
+import { CodeVersionsApi } from "../io/codeVersionsApi";
 import { QuestionsApi } from "../io/openQuestions";
 import { QuestionInbox } from "../questions/QuestionInbox";
 import { InboxView } from "./inbox/InboxView";
@@ -84,6 +86,7 @@ export class CardDashboard {
     private _trendPanel = new TrendPanel();
     /** The stored models and their pointers. */
     private _models = new ModelsView(new ModelCatalog(new ModelsApi(ingressBase())));
+    private _code = new CodeView(new CodeVersionsApi(ingressBase()));
     /** The wiring, read when it may have changed while its view shows, and the view of it. */
     private _wiringData = new WiringData({ isShowing: () => this.view === "wiring" });
     private _wiring = new WiringView(this._wiringData);
@@ -148,6 +151,8 @@ export class CardDashboard {
             setChatTarget: name => this._chat.openByName(name),
             model: () => this._models.open,
             setModel: name => this._models.show(name),
+            codeAgent: () => this._code.open,
+            setCodeAgent: agent => this._code.show(agent),
             inboxTab: () => this._inboxView.tab,
             setInboxTab: tab => this._inboxView.show(tab),
             settingsSection: () => this._settings.section,
@@ -429,6 +434,8 @@ export class CardDashboard {
             this._chat.afterMount();
         } else if (this.view === "models") {
             body.appendChild(this._models.build());
+        } else if (this.view === "code") {
+            body.appendChild(this._code.build());
         } else if (this.view === "inbox") {
             body.appendChild(this._inboxView.build());
         } else if (this.view === "wiring") {

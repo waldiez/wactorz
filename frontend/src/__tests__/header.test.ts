@@ -37,10 +37,10 @@ describe("buildHeader", () => {
         });
         expect(header.querySelector(".af-title")!.textContent).toBe("Wactorz");
         expect(header.querySelector(".af-conn-badge")!.classList.contains("af-conn-live")).toBe(true);
-        // 6 built-in view tabs + Settings + the Devices link + the speaker, reset and sign-out
+        // 7 built-in view tabs + Settings + the Devices link + the speaker, reset and sign-out
         // icon buttons. Devices and sign-out are always built and hidden until
         // /api/config says otherwise, so both are here whatever it will answer.
-        expect(header.querySelectorAll(".af-view-btn").length).toBe(11);
+        expect(header.querySelectorAll(".af-view-btn").length).toBe(12);
     });
 
     it("marks the current view active (class + aria-current)", () => {
@@ -336,6 +336,7 @@ describe("buildBottomNav", () => {
             "wiring",
             "feed",
             "models",
+            "code",
             "settings",
         ]);
         expect(nav.querySelector(':scope > [data-view="models"]')).toBeNull();
@@ -372,7 +373,7 @@ describe("the tabs this browser hides", () => {
             hidden: new Set([...hidden, "panel-x"]),
         });
 
-        expect(shown(header)).toEqual(["overview", "chat", "wiring", "inbox", "settings"]);
+        expect(shown(header)).toEqual(["overview", "chat", "wiring", "code", "inbox", "settings"]);
         expect(header.querySelector(".af-ha-nav-link")).toBeNull();
     });
 
@@ -385,7 +386,7 @@ describe("the tabs this browser hides", () => {
             hidden,
         });
 
-        expect(shown(nav)).toEqual(["overview", "chat", "inbox", "wiring", "settings"]);
+        expect(shown(nav)).toEqual(["overview", "chat", "inbox", "wiring", "code", "settings"]);
         expect(nav.querySelector(".af-ha-nav-link")).toBeNull();
     });
 });
@@ -418,6 +419,7 @@ describe("the order this browser keeps", () => {
             "overview",
             "chat",
             "wiring",
+            "code",
             "inbox",
             "settings",
         ]);
@@ -432,7 +434,16 @@ describe("the order this browser keeps", () => {
             order,
         });
 
-        expect(shown(nav)).toEqual(["overview", "chat", "inbox", "models", "feed", "wiring", "settings"]);
+        expect(shown(nav)).toEqual([
+            "overview",
+            "chat",
+            "inbox",
+            "models",
+            "feed",
+            "wiring",
+            "code",
+            "settings",
+        ]);
     });
 });
 

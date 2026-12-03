@@ -30,7 +30,7 @@ mosquitto_sub -t drafts/reviewed
 AG2 talks to each provider through that provider's SDK, and asks for it
 through an extra of its own, at a version floor of its own: install
 `ag2[anthropic]`, `ag2[openai]` (also for Ollama and NIM, which speak the
-OpenAI protocol) or `ag2[gemini]` for the provider you run. Without it the
+OpenAI protocol), `ag2[gemini]` or `ag2[bedrock]` for the provider you run. Without it the
 agent answers with `AG2's openai client is not usable ... pip install
 'ag2[openai]'` and nothing else happens.
 
@@ -61,7 +61,7 @@ async def review(draft: dict, me: wactorz.FunctionAgent) -> dict | None:
 ```
 
 - **`model_config(me)`**, from `wactorz.core.integrations.ag2`, turns the
-  provider Wactorz runs on into AG2's configuration: Anthropic and Gemini
+  provider Wactorz runs on into AG2's configuration: Anthropic, Gemini and Bedrock
   through AG2's clients of the same name, OpenAI, NIM and Ollama through the
   OpenAI protocol, Ollama at no cost. Without a model the agents run on AG2's
   test client with canned replies, and the agent says so on the feed.

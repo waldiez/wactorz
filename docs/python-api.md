@@ -186,6 +186,7 @@ Providers (all implement `complete(messages, system)` and `stream(messages, syst
 | `OllamaProvider` | `ollama` | — (no key needed) | — |
 | `NIMProvider` | `nim` | `NIM_API_KEY` | `LLM_API_KEY` |
 | `GeminiProvider` | `gemini` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | `LLM_API_KEY` |
+| `BedrockProvider` | `bedrock` | AWS's own (`AWS_PROFILE`, keys, a role, `AWS_BEARER_TOKEN_BEDROCK`) | — |
 
 ### `wactorz.agents.main.MainActor`
 

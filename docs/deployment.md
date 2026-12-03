@@ -156,7 +156,7 @@ See `.env.template` for the full annotated list.  The most important ones:
 
 | Variable | Default | Notes |
 |---|---|---|
-| `LLM_PROVIDER` | `anthropic` | `anthropic` / `openai` / `ollama` / `gemini` / `nim` |
+| `LLM_PROVIDER` | `anthropic` | `anthropic` / `openai` / `ollama` / `gemini` / `nim` / `bedrock` |
 | `LLM_MODEL` | `claude-sonnet-4-6` | Any model ID |
 | `LLM_API_KEY` | _(required for cloud providers)_ | API key — not needed for Ollama only |
 | `OPENAI_URL` | _(unset)_ | Redirect `openai` provider to a compatible endpoint (Groq, Together, vLLM, etc.) |

@@ -36,6 +36,7 @@ import os
 from collections.abc import Callable
 
 from .agents.llm.providers.anthropic import AnthropicProvider
+from .agents.llm.providers.bedrock import BedrockProvider
 from .agents.llm.providers.fake import INTENTS, FakeProvider, parse_script
 from .agents.llm.providers.gemini import DEFAULT_MODEL as GEMINI_DEFAULT_MODEL
 from .agents.llm.providers.gemini import GeminiProvider
@@ -126,6 +127,18 @@ def _build_gemini(model: str | None, shared_key: str) -> LLMProvider:
     )
 
 
+def _build_bedrock(model: str | None, shared_key: str) -> LLMProvider:
+    """Bedrock, on AWS's own credentials: ``shared_key`` is never sent to it.
+
+    The model is a Bedrock model id, which the system's default model name is
+    not, so one must be named: by the caller, or in ``LLM_MODEL`` itself.
+    """
+    model = model or os.getenv("LLM_MODEL", "").strip()
+    if not model:
+        raise ProviderUnavailableError.no_model("bedrock")
+    return BedrockProvider(model=model, region=CONFIG.bedrock_region or None)
+
+
 def _build_fake(model: str | None, shared_key: str) -> LLMProvider:
     """The deterministic provider, configured from the environment.
 
@@ -151,6 +164,7 @@ _PROVIDERS: dict[str, Callable[[str | None, str], LLMProvider]] = {
     "ollama": _build_ollama,
     "nim": _build_nim,
     "gemini": _build_gemini,
+    "bedrock": _build_bedrock,
     # Answers deterministically and never calls out. Shipped rather than kept in
     # the test tree so an end-to-end run reaches it the way a user would, and so
     # the dashboard is usable without an API key. It is not a degraded model —
@@ -188,6 +202,7 @@ _EXTRAS: dict[str, str] = {
     "openai": "openai",
     "nim": "openai",
     "gemini": "google",
+    "bedrock": "bedrock",
 }
 
 
@@ -325,6 +340,28 @@ def provider_for(
         return default
     # An explicit "site=none" disables the LLM for that site.
     return provider
+
+
+async def close_cached_providers() -> None:
+    """Close every provider built for an ``LLM_OVERRIDES`` site, and forget them.
+
+    For shutdown, once no agent will call one again. A provider that fails to
+    close is logged and the rest are still closed.
+    """
+    providers = list(_provider_cache.values())
+    _provider_cache.clear()
+    for provider in providers:
+        await close_provider(provider)
+
+
+async def close_provider(provider: LLMProvider | None) -> None:
+    """Close ``provider``, logging rather than raising when it cannot be."""
+    if provider is None:
+        return
+    try:
+        await provider.aclose()
+    except Exception as exc:
+        logger.warning("Could not close the %s provider: %s", type(provider).__name__, exc)
 
 
 def reset_provider_cache() -> None:

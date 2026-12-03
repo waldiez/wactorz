@@ -1079,6 +1079,12 @@ a read, the agent gets no rows (<code>None</code> for a DataFrame) and the node 
 <td><code>GEMINI_API_KEY</code></td>
 <td>Google Gemini via the <code>google-genai</code> SDK. Free tier available.</td>
 </tr>
+<tr>
+<td><code>BedrockProvider</code></td>
+<td><code>--llm bedrock</code> (model in <code>LLM_MODEL</code>)</td>
+<td>AWS credentials</td>
+<td>Amazon Bedrock, every model it serves, through the Converse API.</td>
+</tr>
 </tbody>
 </table>
 <p>All providers receive the same <code>complete(messages, system)</code> and <code>stream(messages, system)</code> calls. Ollama sends the system prompt as the first <code>{"role": "system"}</code> message in the native <code>/api/chat</code> payload, so local models receive the same persona/instructions as hosted providers.</p>

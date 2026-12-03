@@ -53,6 +53,9 @@ dependencies = [
 anthropic = ["anthropic>=0.86.0"]
 openai    = ["openai>=2.29.0"]
 google    = ["google-genai>=1.7.0"]
+# Amazon Bedrock, every model it serves, through the Converse API: async botocore.
+# botocore's `crt` extra is what an `aws login` profile's credentials need.
+bedrock   = ["aiobotocore>=3.10.0", "botocore[crt]"]
 discord   = ["discord.py>=2.7.1"]
 telegram  = ["python-telegram-bot>=21.0"]
 whatsapp  = ["twilio>=9.10.4"]
@@ -147,6 +150,7 @@ all = [
     "wactorz[anthropic]",
     "wactorz[openai]",
     "wactorz[google]",
+    "wactorz[bedrock]",
     "wactorz[discord]",
     "wactorz[telegram]",
     "wactorz[whatsapp]",

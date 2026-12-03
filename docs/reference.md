@@ -122,6 +122,16 @@ All LLM-backed agents inherit from `LLMAgent`, which inherits from `Actor`. It m
 | Ollama | _(none)_ | Local models, `--llm ollama --ollama-model llama3` |
 | NVIDIA NIM | `NIM_API_KEY` | Free tier 1000 req/month, `--llm nim --nim-model meta/llama-3.3-70b-instruct` |
 | Google Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Free tier available, `--llm gemini --gemini-model gemini-3.5-flash-lite` |
+| Amazon Bedrock | AWS credentials (see below) | Every model Bedrock serves, through the Converse API: `--llm bedrock` with `LLM_MODEL=global.amazon.ergo-1.0` |
+
+**Amazon Bedrock** (`pip install 'wactorz[bedrock]'`, in `[all]`) reaches every model the account may call (Claude, Amazon's own, and the other vendors Bedrock serves) through one API, Converse. The model is named as Bedrock names it, and is sent as given: a base id (`amazon.nova-pro-v1:0`), an inference profile (`eu.anthropic.claude-haiku-5-5`, `global.moonshotai.kimi-k3.1`), or an ARN. There is no default model: with `LLM_PROVIDER=bedrock`, `LLM_MODEL` must name one, or Wactorz stops at start and says so. An agent asks for one as `bedrock:<model id>`.
+
+- **Credentials** are AWS's standard chain, as every AWS SDK reads it: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (with `AWS_SESSION_TOKEN`), `AWS_PROFILE` and the shared files, SSO and `aws login`, a role (assumed, by web identity as on EKS, a container's as on ECS, or an instance's as on EC2), or a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK`, which is used over keys when both are set. `LLM_API_KEY` is never sent to Bedrock.
+- **Region**: `BEDROCK_REGION`, else `AWS_REGION`, else `AWS_DEFAULT_REGION` or the profile's region. A model may be served in a region only through an inference profile, an id that starts with a geography.
+- **Model ids**: AWS's [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) has a card per model with its id, its inference profiles and the regions that serve it. What an account can call in a region: `aws bedrock list-inference-profiles --region <region>`, and `aws bedrock list-foundation-models --region <region>` for base ids.
+- **Access**: a model must be enabled for the account in the Bedrock console; some vendors ask for a one-time use-case form first. A refusal says which of these it is.
+- **Prices** come from LiteLLM's catalogue, which names Bedrock ids exactly. When it cannot be read, a Bedrock id is priced as the model it serves, 10 % more for a regional profile (`eu.`, `us.`, ...), as Bedrock charges; an ARN is not priced.
+- **Reasoning models** spend their output budget on hidden reasoning first: a request that ends at its token limit before any answer is refused with that reason, not returned empty.
 
 Ollama uses the native `/api/chat` endpoint. Wactorz sends `system_prompt` as the first `{"role": "system"}` chat message for both blocking and streaming requests, matching the chat message format used by modern Ollama models.
 
@@ -725,7 +735,7 @@ This is a best-effort blocklist, not a sandbox. A name the parser cannot follow 
 
 Every LLM call across every agent accumulates token usage into three counters: `total_input_tokens`, `total_output_tokens`, and `total_cost_usd`. These are visible per-agent in the dashboard and via `/cost` in the CLI.
 
-Cost is tracked for all five providers (Anthropic, OpenAI, Ollama free, NIM free/paid, Google Gemini). The `HomeAssistantAgent` tracks costs across all of its internal LLM calls: classification, hardware selection, correction retry, automation generation, delete confirmation, edit identification, edit generation, and the `other`-action tool-call loop (up to 3 rounds).
+Cost is tracked for every provider (Anthropic, OpenAI, Ollama free, NIM free/paid, Google Gemini, Amazon Bedrock). The `HomeAssistantAgent` tracks costs across all of its internal LLM calls: classification, hardware selection, correction retry, automation generation, delete confirmation, edit identification, edit generation, and the `other`-action tool-call loop (up to 3 rounds).
 
 ### Google Gemini Pricing (per 1M tokens, standard context ≤200K)
 
@@ -754,6 +764,7 @@ python -m wactorz --llm ollama --ollama-model llama3
 python -m wactorz --llm nim --nim-model meta/llama-3.3-70b-instruct
 python -m wactorz --llm gemini                                         # gemini-3.5-flash-lite default
 python -m wactorz --llm gemini --gemini-model gemini-3.8-flash
+LLM_MODEL=global.amazon.ergo-1.0 python -m wactorz --llm bedrock     # AWS credentials, BEDROCK_REGION
 python -m wactorz --interface discord                                # token: DISCORD_BOT_TOKEN in .env
 ```
 
@@ -1394,6 +1405,7 @@ By default Wactorz connects to `localhost:1883`. Override with `--mqtt-broker` a
 | `OPENAI_API_KEY` | OpenAI key (alternative LLM) |
 | `NIM_API_KEY` | NVIDIA NIM key (free tier — get at build.nvidia.com) |
 | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Google Gemini API key (free tier — get at aistudio.google.com) |
+| `BEDROCK_REGION` | AWS region for Amazon Bedrock; unset, `AWS_REGION`, then `AWS_DEFAULT_REGION` or the profile's region. Credentials are AWS's standard chain, never a variable of Wactorz's |
 | `HA_URL` / `HOME_ASSISTANT_URL` | Home Assistant base URL (e.g. `http://homeassistant.local:8123`) |
 | `HA_TOKEN` / `HOME_ASSISTANT_TOKEN` | HA long-lived access token |
 | `HA_MAP_AGENT_OUTPUT_TOPIC` | MQTT topic for `HomeAssistantMapAgent` (default: `homeassistant/map/entities_with_location`) |

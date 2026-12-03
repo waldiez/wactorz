@@ -165,6 +165,14 @@ class LLMProvider:
         """
         return False
 
+    async def aclose(self) -> None:
+        """Release what this provider holds open, such as a client's connections.
+
+        Nothing by default. Whoever owns the provider calls it once it is done
+        with it: the app for the system's, an agent for one it built for itself.
+        Safe to call twice, and a provider used again after it opens afresh.
+        """
+
     # ── Provider implementations ────────────────────────────────────────────
 
     async def _complete(

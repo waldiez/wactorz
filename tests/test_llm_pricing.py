@@ -370,3 +370,50 @@ def test_a_shut_down_variant_takes_its_familys_price(model: str, family: str) ->
     # Their rows are gone with the models; a stray id still costs what its
     # family does rather than 0.
     assert pricing_info(model)["matched_prefix"] == family
+
+
+# ── Bedrock ids, when the live catalogue cannot be read ──────────────────────
+
+
+@pytest.mark.parametrize(
+    ("model", "rates"),
+    [
+        # A global profile and a bare id cost the base rate.
+        ("global.anthropic.claude-opus-5-5", (4.00, 20.00)),
+        ("anthropic.claude-opus-5-5", (4.00, 20.00)),
+        # A regional profile costs 10 % more, as Bedrock prices it.
+        ("eu.anthropic.claude-opus-5-5", (4.40, 22.00)),
+        ("us-gov.anthropic.claude-opus-5-5", (4.40, 22.00)),
+        # The dated form of an older id inherits its family's rate.
+        ("eu.anthropic.claude-haiku-4-5-20251001-v1:0", (1.10, 5.50)),
+    ],
+)
+def test_a_bedrock_id_is_priced_as_the_model_it_serves(
+    model: str, rates: tuple[float, float]
+) -> None:
+    assert calc_cost(model, 1_000_000, 1_000_000) == pytest.approx(sum(rates))
+
+
+def test_a_regional_bedrock_profile_raises_a_long_prompts_tier_too() -> None:
+    # Haiku 5's rate rises above 100K prompt tokens.
+    assert calc_cost("eu.anthropic.claude-haiku-5-5", 200_000, 0) == pytest.approx(
+        0.2 * 0.50 * 1.10
+    )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        # An ARN names no model; a model the table does not know stays unknown.
+        "arn:aws:bedrock:eu-central-1:123456789012:application-inference-profile/abc",
+        "global.amazon.ergo-1.0",
+    ],
+)
+def test_what_the_table_cannot_name_stays_unpriced(model: str) -> None:
+    assert calc_cost(model, 1_000_000, 1_000_000) == 0
+
+
+def test_the_live_catalogue_names_a_bedrock_id_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pricing, "_dynamic_pricing", {"global.amazon.ergo-1.0": Price(1.00, 3.00)})
+
+    assert calc_cost("global.amazon.ergo-1.0", 1_000_000, 1_000_000) == pytest.approx(4.00)

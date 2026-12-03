@@ -46,6 +46,7 @@ The `[all]` extra installs everything except the heavier stacks, `ml` and `visio
 | `wactorz[anthropic]` | `anthropic` | `--llm anthropic` (default) |
 | `wactorz[openai]` | `openai` | `--llm openai` |
 | `wactorz[google]` | `google-genai` | `--llm gemini` |
+| `wactorz[bedrock]` | `aiobotocore`, `botocore[crt]` | `--llm bedrock` (the CRT is for `aws login` profiles) |
 | `wactorz[discord]` | `discord.py` | `--interface discord` |
 | `wactorz[whatsapp]` | `twilio` | `--interface whatsapp` |
 | `wactorz[telegram]` | `python-telegram-bot` | `--interface telegram` |
@@ -88,6 +89,9 @@ The broker in step 2 accepts anyone who can reach it, so it is published on `127
 ```bash
 # Use Gemini instead of Claude
 wactorz --llm gemini --gemini-model gemini-3.5-flash-lite
+
+# Or a model on Amazon Bedrock, with AWS's own credentials
+LLM_MODEL=global.amazon.ergo-1.0 BEDROCK_REGION=eu-central-1 wactorz --llm bedrock
 
 # Discord bot
 wactorz --interface discord   # the token is DISCORD_BOT_TOKEN, in .env or the environment
@@ -138,7 +142,7 @@ Wactorz reads configuration from a `.env` file in the working directory. All val
 #### Core
 
 ```env
-# LLM provider — anthropic | openai | ollama | nim | gemini
+# LLM provider — anthropic | openai | ollama | nim | gemini | bedrock
 LLM_PROVIDER=anthropic
 LLM_MODEL=claude-sonnet-4-6
 

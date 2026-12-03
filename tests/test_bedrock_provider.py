@@ -6,8 +6,9 @@ the Converse API's service model.
 """
 
 import base64
+import copy
 import os
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -671,3 +672,125 @@ def test_botocores_credential_and_region_errors_are_said_with_what_to_do(
     member = type(f"Some{base}", (family,), {})
 
     assert says in str(bedrock.translated(member("the detail"), MODEL))
+
+
+#: What Bedrock answers when a model is served only through an inference profile (as received).
+ON_DEMAND_REFUSED = (
+    "Invocation of model ID moonshotai.kimi-k3 with on-demand throughput isn’t supported. "
+    "Retry your request with the ID or ARN of an inference profile that contains this model."
+)
+
+
+async def test_a_bare_id_served_only_through_a_profile_is_answered_with_the_ids_to_try() -> None:
+    client = FakeClient(error=ClientError("ValidationException", 400, ON_DEMAND_REFUSED))
+
+    with pytest.raises(BedrockError) as caught:
+        await provider_over(client, "moonshotai.kimi-k3")._complete(  # pyright: ignore[reportPrivateUsage]
+            [{"role": "user", "content": "hi"}]
+        )
+
+    said = str(caught.value)
+    assert "global.moonshotai.kimi-k3 or eu.moonshotai.kimi-k3" in said
+    assert "aws bedrock list-inference-profiles" in said
+    assert ".." not in said
+    assert not retry.is_retryable(caught.value)
+
+
+def test_a_profile_that_does_not_serve_the_model_is_not_told_to_add_a_profile() -> None:
+    said = str(
+        BedrockError.from_aws(
+            "ValidationException", 400, ON_DEMAND_REFUSED, "eu.moonshotai.kimi-k3"
+        )
+    )
+
+    assert "eu.eu." not in said and "global.eu." not in said
+    assert "does not serve it here" in said
+
+
+# ── A model that refuses temperature ─────────────────────────────────────────
+
+#: What Bedrock answers a model that takes no temperature (as received, for Kimi K3).
+NO_TEMPERATURE = (
+    "This model doesn't support the temperature field. Remove temperature and try again."
+)
+
+
+@pytest.fixture(autouse=True)
+def forget_learned_models() -> Iterator[None]:
+    bedrock._learned_no_temperature.clear()  # pyright: ignore[reportPrivateUsage]
+    yield
+    bedrock._learned_no_temperature.clear()  # pyright: ignore[reportPrivateUsage]
+
+
+class RefusesTemperature(FakeClient):
+    """Refuses any request that carries a temperature, with ``refusal``; answers the rest."""
+
+    def __init__(self, refusal: str = NO_TEMPERATURE) -> None:
+        super().__init__(answered({"text": "ok"}), events=[text_event("ok"), USAGE_EVENT])
+        self.refusal = refusal
+
+    def _check(self, request: dict[str, Any]) -> None:
+        if "temperature" in request["inferenceConfig"]:
+            raise ClientError("ValidationException", 400, self.refusal)
+
+    async def converse(self, **request: Any) -> Mapping[str, Any]:
+        self.requests.append(copy.deepcopy(request))
+        self._check(request)
+        return self.response
+
+    async def converse_stream(self, **request: Any) -> Mapping[str, Any]:
+        self.requests.append(copy.deepcopy(request))
+        self._check(request)
+        return {"stream": _events(self.events)}
+
+
+def temperatures(client: FakeClient) -> list[float | None]:
+    return [r["inferenceConfig"].get("temperature") for r in client.requests]
+
+
+async def test_a_model_that_refuses_temperature_is_asked_again_without_it_and_remembered() -> None:
+    client = RefusesTemperature()
+    provider = provider_over(client, "global.moonshotai.kimi-k3")
+    asked = [{"role": "user", "content": "hi"}]
+
+    text, _usage = await provider.complete(asked, temperature=0.2)
+    await provider.complete(asked, temperature=0.2)
+
+    assert text == "ok"
+    # Refused once, then left out: the second call goes without it from the start.
+    assert temperatures(client) == [0.2, None, None]
+
+
+async def test_a_stream_is_asked_again_without_temperature_too() -> None:
+    client = RefusesTemperature()
+    provider = provider_over(client, "global.moonshotai.kimi-k3")
+
+    got = [
+        item async for item in provider.stream([{"role": "user", "content": "hi"}], temperature=0.2)
+    ]
+
+    assert got[0] == "ok"
+    assert temperatures(client) == [0.2, None]
+
+
+async def test_a_temperature_out_of_range_is_said_rather_than_dropped() -> None:
+    # A value the model would take in another range is a setting to fix, not to drop.
+    client = RefusesTemperature("temperature must be less than or equal to 1")
+    provider = provider_over(client, "global.moonshotai.kimi-k3")
+
+    with pytest.raises(BedrockError, match="less than or equal to 1"):
+        await provider._complete([{"role": "user", "content": "hi"}], temperature=1.5)  # pyright: ignore[reportPrivateUsage]
+
+    assert temperatures(client) == [1.5]
+    assert "global.moonshotai.kimi-k3" not in bedrock._learned_no_temperature  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_another_model_still_gets_its_temperature() -> None:
+    bedrock._learned_no_temperature.add("global.moonshotai.kimi-k3")  # pyright: ignore[reportPrivateUsage]
+    client = FakeClient(answered({"text": "ok"}))
+
+    await provider_over(client, "global.amazon.ergo-1.0").complete(
+        [{"role": "user", "content": "hi"}], temperature=0.2
+    )
+
+    assert temperatures(client) == [0.2]

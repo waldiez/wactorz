@@ -23,6 +23,7 @@ import binascii
 import contextlib
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
@@ -99,9 +100,10 @@ class BedrockError(Exception):
     @classmethod
     def from_aws(cls, code: str, status: int | None, detail: str, model: str) -> "BedrockError":
         """The error Bedrock answered with, said with what to do about it."""
-        hint = _HINTS.get(code, "")
+        detail = detail.strip().rstrip(".")
+        hint = _profile_hint(model) if _wants_a_profile(detail) else _HINTS.get(code, "")
         said = f"Bedrock refused {model!r}: {code or 'error'}: {detail}"
-        return cls(f"{said}. {hint}" if hint else said, status_code=status, code=code)
+        return cls(f"{said}. {hint}." if hint else f"{said}.", status_code=status, code=code)
 
     @classmethod
     def no_region(cls) -> "BedrockError":
@@ -160,6 +162,29 @@ _HINTS = {
     "ExpiredTokenException": "The AWS credentials have expired; sign in again",
     "UnrecognizedClientException": "The AWS credentials were not recognised",
 }
+
+
+def _wants_a_profile(detail: str) -> bool:
+    """Whether Bedrock refused a model id that it serves only through an inference profile."""
+    return "inference profile" in detail.lower()
+
+
+def _profile_hint(model: str) -> str:
+    """How to name ``model`` through an inference profile, the id to try first included."""
+    listing = (
+        "aws bedrock list-inference-profiles --region <region> lists those this account can call"
+    )
+    found = _GEO_PREFIX.match(model)
+    if found is not None or model.startswith("arn:"):
+        return f"This profile does not serve it here; {listing}"
+    return (
+        f"Name it through an inference profile: the same id with a geography first, "
+        f"such as global.{model} or eu.{model}; {listing}"
+    )
+
+
+#: An inference profile's geography at the front of a model id (``eu.``, ``us-gov.``, ``global.``).
+_GEO_PREFIX = re.compile(r"^(?:global|[a-z]{2,4}(?:-gov)?)\.[a-z][a-z-]*\.")
 
 
 def _image_block(source: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -288,13 +313,31 @@ def converse_tools(tools: list[dict[str, Any]]) -> dict[str, Any]:
     return {"tools": specs}
 
 
+#: Models that refused ``temperature`` in this process, so later requests leave it out.
+_learned_no_temperature: set[str] = set()
+
+#: How Bedrock words a refusal of the field itself, as opposed to a value out of range,
+#: which is a configuration error to surface rather than drop.
+_FIELD_REFUSED = ("doesn't support", "does not support", "not supported", "unsupported")
+
+
+def refuses_temperature(error: Exception) -> bool:
+    """Whether ``error`` is Bedrock refusing ``temperature`` outright for this model."""
+    said = str(error).lower()
+    return (
+        getattr(error, "code", "") == "ValidationException"
+        and "temperature" in said
+        and any(phrase in said for phrase in _FIELD_REFUSED)
+    )
+
+
 def request_for(
     model: str, messages: list[dict[str, Any]], system: str, kwargs: Mapping[str, Any]
 ) -> dict[str, Any]:
     """The Converse request for one call: the model, the turns, and the settings asked for."""
     inference: dict[str, Any] = {"maxTokens": int(kwargs.get("max_tokens") or DEFAULT_MAX_TOKENS)}
     temperature = _resolve_temperature(dict(kwargs))
-    if temperature is not None:
+    if temperature is not None and model not in _learned_no_temperature:
         inference["temperature"] = temperature
     if stop := kwargs.get("stop"):
         inference["stopSequences"] = [stop] if isinstance(stop, str) else list(stop)
@@ -495,8 +538,32 @@ class BedrockProvider(LLMProvider):
 
     async def _converse(self, request: dict[str, Any]) -> Mapping[str, Any]:
         client = await self._bedrock()
+        return await self._send(client.converse, request)
+
+    async def _send(self, call: Any, request: dict[str, Any]) -> Any:
+        """``call(**request)``, its error said with what to do.
+
+        A model that refuses ``temperature`` is asked once more without it, and
+        is remembered, so the rest of the process leaves it out from the start.
+        """
         try:
-            return await client.converse(**request)
+            return await self._sent(call, request)
+        except BedrockError as error:
+            inference = request.get("inferenceConfig") or {}
+            if "temperature" not in inference or not refuses_temperature(error):
+                raise
+            inference.pop("temperature")
+            _learned_no_temperature.add(self.model)
+            logger.warning(
+                "[bedrock] %s does not accept `temperature`; retrying without it "
+                "and leaving it out for the rest of this process",
+                self.model,
+            )
+            return await self._sent(call, request)
+
+    async def _sent(self, call: Any, request: dict[str, Any]) -> Any:
+        try:
+            return await call(**request)
         except Exception as exc:
             error = translated(exc, self.model)
             if error is exc:
@@ -552,13 +619,7 @@ class BedrockProvider(LLMProvider):
         """
         client = await self._bedrock()
         request = request_for(self.model, messages, system, kwargs)
-        try:
-            response = await client.converse_stream(**request)
-        except Exception as exc:
-            error = translated(exc, self.model)
-            if error is exc:
-                raise
-            raise error from exc
+        response = await self._send(client.converse_stream, request)
         delivered = False
         usage: Mapping[str, Any] | None = None
         reason = ""

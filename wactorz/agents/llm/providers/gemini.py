@@ -247,7 +247,9 @@ class GeminiProvider(LLMProvider):
         """Yield text chunks as they arrive. Final item is a dict with usage."""
         contents = self._to_gemini_contents(messages)
         config = self._types.GenerateContentConfig(
-            system_instruction=system or None, **_temp_params(kwargs)
+            system_instruction=system or None,
+            max_output_tokens=kwargs.get("max_tokens"),
+            **_temp_params(kwargs),
         )
 
         # Stream via SDK in a thread, bridge to async via queue

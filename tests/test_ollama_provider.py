@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import json as json_
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 import aiohttp
@@ -13,6 +14,7 @@ from typing import Any
 
 from wactorz.agents.llm.retry import ProviderUnavailable
 from wactorz.agents.llm_agent import OllamaProvider
+from wactorz.config import CONFIG
 
 
 class _FakeResponse:
@@ -193,6 +195,52 @@ class OllamaTimeoutTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(timeout)
         self.assertIsNotNone(timeout.sock_read, "a stalled stream would never be noticed")
         self.assertIsNone(timeout.total, "a total would cut off a long but healthy stream")
+
+
+class OllamaTokenLimitTest(unittest.IsolatedAsyncioTestCase):
+    """The output limit a caller names reaches Ollama, as ``options.num_predict``.
+
+    Ollama's own default is no limit, so without it a classifier asking for one
+    word gets as many as the model cares to write, on every path.
+    """
+
+    def _session(self, calls: list[dict[str, Any]]) -> "_FakeSession":
+        return _FakeSession(_FakeResponse(json_data={"message": {"content": "hi"}}), calls)
+
+    async def test_every_path_sends_the_limit_asked_for(self) -> None:
+        calls: list[dict[str, Any]] = []
+        provider = OllamaProvider(model="llama3", base_url="http://ollama.local")
+        asked = [{"role": "user", "content": "ping"}]
+        with patch.object(aiohttp, "ClientSession", lambda *a, **k: self._session(calls)):
+            await provider.complete(messages=asked, max_tokens=10)
+            await provider.complete_with_tools(messages=asked, tools=[], max_tokens=10)
+        streamed = _FakeSession(_FakeResponse(content_chunks=[b'{"done":true}']), calls)
+        with patch.object(aiohttp, "ClientSession", lambda *a, **k: streamed):
+            async for _ in provider.stream(messages=asked, max_tokens=10):
+                pass
+
+        self.assertEqual([call["json"]["options"]["num_predict"] for call in calls], [10, 10, 10])
+
+    async def test_without_a_limit_the_models_own_default_stands(self) -> None:
+        calls: list[dict[str, Any]] = []
+        provider = OllamaProvider(model="llama3", base_url="http://ollama.local")
+        with (
+            patch("wactorz.config.CONFIG", replace(CONFIG, llm_temperature=None)),
+            patch.object(aiohttp, "ClientSession", lambda *a, **k: self._session(calls)),
+        ):
+            await provider.complete(messages=[{"role": "user", "content": "ping"}])
+
+        self.assertNotIn("options", calls[0]["json"])
+
+    async def test_the_limit_and_the_temperature_go_together(self) -> None:
+        calls: list[dict[str, Any]] = []
+        provider = OllamaProvider(model="llama3", base_url="http://ollama.local")
+        with patch.object(aiohttp, "ClientSession", lambda *a, **k: self._session(calls)):
+            await provider.complete(
+                messages=[{"role": "user", "content": "ping"}], max_tokens=300, temperature=0.2
+            )
+
+        self.assertEqual(calls[0]["json"]["options"], {"temperature": 0.2, "num_predict": 300})
 
 
 class OllamaErrorTest(unittest.IsolatedAsyncioTestCase):

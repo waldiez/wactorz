@@ -42,9 +42,20 @@ def _temp_params(kwargs: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ollama_options(kwargs: dict[str, Any]) -> dict[str, Any]:
-    """Ollama takes sampling settings under ``options``, not at the top level."""
+    """Ollama's ``options``: the temperature, and the output limit a caller named.
+
+    Ollama takes both under ``options``, not at the top level, and calls the limit
+    ``num_predict``. Its own default is no limit at all, so a caller asking for a few
+    tokens (a classifier's one word) would otherwise get as many as the model likes.
+    With no limit named, the model's own default stands.
+    """
+    options: dict[str, Any] = {}
     temperature = _resolve_temperature(kwargs)
-    return {} if temperature is None else {"options": {"temperature": temperature}}
+    if temperature is not None:
+        options["temperature"] = temperature
+    if max_tokens := kwargs.get("max_tokens"):
+        options["num_predict"] = int(max_tokens)
+    return {"options": options} if options else {}
 
 
 class LLMProvider:

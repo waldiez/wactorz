@@ -54,7 +54,7 @@ from ..core.avatars import Avatar, checked_avatar
 from ..core.paths import resolve_state_dir
 from ..core.subscriptions import ConcurrencyError
 from ..core.topics import agent_topic
-from ..llm_factory import agent_provider
+from ..llm_factory import agent_provider, close_provider
 from .shadow_serving import PairRecorder, ShadowView, flush_every, now_ms, pair_row, shadow_topic
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -407,6 +407,10 @@ class FunctionAgent(Actor):
                 logger.warning(
                     "[%s] cannot write the pairs of %s: %s", self.name, recorder.model, exc
                 )
+        # Built by `llm_for` for this agent alone, so closed with it; a start again builds anew.
+        llms, self._llms = list(self._llms.values()), {}
+        for metered in llms:
+            await close_provider(metered.provider)
         await super().on_stop()
 
     # ── The shadow version ────────────────────────────────────────────────

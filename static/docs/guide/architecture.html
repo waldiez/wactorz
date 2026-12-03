@@ -482,6 +482,12 @@ Discord channel
 <td><code>GEMINI_API_KEY</code></td>
 <td><code>gemini-3.5-flash-lite</code> (Gemini's own default, used when <code>LLM_MODEL</code> is explicitly empty)</td>
 </tr>
+<tr>
+<td><code>BedrockProvider</code></td>
+<td><code>--llm bedrock</code></td>
+<td>AWS credentials; <code>BEDROCK_REGION</code></td>
+<td><code>global.amazon.ergo-1.0</code> (no default: <code>LLM_MODEL</code> names it)</td>
+</tr>
 </tbody>
 </table>
 <p>All providers implement <code>complete(messages, system) → (text, usage)</code> and <code>stream(messages, system) → AsyncGenerator</code>. Cost tracking (USD per 1M tokens) is built into every provider and accumulated in <code>LLMAgent.metrics</code>.</p>
@@ -607,6 +613,7 @@ wactorz<span class="w"> </span>--llm<span class="w"> </span>gemini<span class="w
 wactorz<span class="w"> </span>--llm<span class="w"> </span>openai
 wactorz<span class="w"> </span>--llm<span class="w"> </span>ollama<span class="w"> </span>--ollama-model<span class="w"> </span>llama3
 wactorz<span class="w"> </span>--llm<span class="w"> </span>nim<span class="w"> </span>--nim-model<span class="w"> </span>meta/llama-3.3-70b-instruct
+<span class="nv">LLM_MODEL</span><span class="o">=</span>eu.anthropic.claude-haiku-5-5<span class="w"> </span>wactorz<span class="w"> </span>--llm<span class="w"> </span>bedrock<span class="w">   </span><span class="c1"># AWS credentials and region</span>
 
 <span class="c1"># Hot-reload in dev (restarts on source file changes)</span>
 wactorz<span class="w"> </span>--reload

@@ -208,6 +208,11 @@ pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </s
 <td><code>--llm gemini</code></td>
 </tr>
 <tr>
+<td><code>wactorz[bedrock]</code></td>
+<td><code>aiobotocore</code>, <code>botocore[crt]</code></td>
+<td><code>--llm bedrock</code> (the CRT is for <code>aws login</code> profiles)</td>
+</tr>
+<tr>
 <td><code>wactorz[discord]</code></td>
 <td><code>discord.py</code></td>
 <td><code>--interface discord</code></td>
@@ -285,6 +290,9 @@ wactorz
 <div class="highlight"><pre><span></span><code><span class="c1"># Use Gemini instead of Claude</span>
 wactorz<span class="w"> </span>--llm<span class="w"> </span>gemini<span class="w"> </span>--gemini-model<span class="w"> </span>gemini-3.5-flash-lite
 
+<span class="c1"># Or a model on Amazon Bedrock, with AWS's own credentials</span>
+<span class="nv">LLM_MODEL</span><span class="o">=</span>global.amazon.ergo-1.0<span class="w"> </span><span class="nv">BEDROCK_REGION</span><span class="o">=</span>eu-central-1<span class="w"> </span>wactorz<span class="w"> </span>--llm<span class="w"> </span>bedrock
+
 <span class="c1"># Discord bot</span>
 wactorz<span class="w"> </span>--interface<span class="w"> </span>discord<span class="w">   </span><span class="c1"># the token is DISCORD_BOT_TOKEN, in .env or the environment</span>
 
@@ -323,7 +331,7 @@ docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> 
 <h2 id="configuration">Configuration</h2>
 <p>Wactorz reads configuration from a <code>.env</code> file in the working directory. All values can also be passed as environment variables.</p>
 <h4 id="core">Core</h4>
-<div class="highlight"><pre><span></span><code><span class="gh">#</span> LLM provider — anthropic | openai | ollama | nim | gemini
+<div class="highlight"><pre><span></span><code><span class="gh">#</span> LLM provider — anthropic | openai | ollama | nim | gemini | bedrock
 LLM_PROVIDER=anthropic
 LLM_MODEL=claude-sonnet-4-6
 

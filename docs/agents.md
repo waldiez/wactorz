@@ -573,6 +573,7 @@ Base class for all LLM-backed agents. Manages conversation history, rolling summ
 | `OllamaProvider` | `--llm ollama --ollama-model llama3` | — | Local. No cost tracking. |
 | `NIMProvider` | `--llm nim --nim-model meta/llama-3.3-70b-instruct` | `NIM_API_KEY` | NVIDIA NIM. Free tier: 1000 req/month per model. |
 | `GeminiProvider` | `--llm gemini --gemini-model gemini-3.5-flash-lite` | `GEMINI_API_KEY` | Google Gemini via the `google-genai` SDK. Free tier available. |
+| `BedrockProvider` | `--llm bedrock` (model in `LLM_MODEL`) | AWS credentials | Amazon Bedrock, every model it serves, through the Converse API. |
 
 All providers receive the same `complete(messages, system)` and `stream(messages, system)` calls. Ollama sends the system prompt as the first `{"role": "system"}` message in the native `/api/chat` payload, so local models receive the same persona/instructions as hosted providers.
 

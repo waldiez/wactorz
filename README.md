@@ -39,7 +39,7 @@ listen to sensors and MQTT topics, act through Home Assistant or other services,
 keep state across restarts, and run on another machine when the job belongs closer
 to the hardware.
 
-Bring a hosted model from Anthropic, OpenAI, Gemini, or NVIDIA NIM, or keep model
+Bring a hosted model from Anthropic, OpenAI, Gemini, Amazon Bedrock, or NVIDIA NIM, or keep model
 inference local with Ollama. The runtime, agent state, dashboard, and MQTT control
 plane remain on hardware you control.
 

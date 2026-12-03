@@ -98,6 +98,19 @@ def _api_key() -> str:
         return ""
 
 
+def _bedrock_region() -> str:
+    """``BEDROCK_REGION``, else ``AWS_REGION``, else empty for botocore to decide.
+
+    ``AWS_REGION`` is what Lambda, ECS and CodeBuild set and what the AWS CLI and
+    the other SDKs read; botocore reads only ``AWS_DEFAULT_REGION`` and the
+    profile's region, so a host that sets ``AWS_REGION`` alone would have none.
+    """
+    for variable in ("BEDROCK_REGION", "AWS_REGION"):
+        if region := os.getenv(variable, "").strip():
+            return region
+    return ""
+
+
 def _dashboard_port() -> int:
     """The port the dashboard is served on, from either of the names it has had.
 
@@ -667,6 +680,10 @@ class AppConfig:
     bind_host: str
     nim_api_key: str
     nvidia_api_key: str
+    #: The AWS region Bedrock is called in: ``BEDROCK_REGION``, else ``AWS_REGION``
+    #: (which Lambda, ECS and the AWS CLI set, and botocore does not read); empty
+    #: leaves it to botocore (``AWS_DEFAULT_REGION``, the profile's region).
+    bedrock_region: str
     twilio_account_sid: str
     twilio_auth_token: str
     twilio_whatsapp_number: str
@@ -757,6 +774,7 @@ CONFIG = AppConfig(
     ws_port=_dashboard_port(),
     nim_api_key=os.getenv("NIM_API_KEY", ""),
     nvidia_api_key=os.getenv("NVIDIA_API_KEY", ""),
+    bedrock_region=_bedrock_region(),
     twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
     twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", ""),
     twilio_whatsapp_number=os.getenv("TWILIO_WHATSAPP_NUMBER", ""),

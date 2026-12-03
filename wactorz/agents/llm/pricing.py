@@ -225,16 +225,56 @@ def _priced_as(model: str) -> str:
     return _BILLED_AS.get(model, model)
 
 
+#: A Bedrock model id: an optional inference-profile geography (``eu.``, ``us-gov.``,
+#: ``global.``), the vendor (letters only, so a name with a version such as
+#: ``gpt-4.1`` is not read as one), then the vendor's own model name.
+_BEDROCK_ID = re.compile(
+    r"^(?:(?P<geo>global|[a-z]{2,4}(?:-gov)?)\.)?(?P<vendor>[a-z][a-z-]*)\.(?P<name>[^.].*)$"
+)
+
+#: What a regional (in-geography) Bedrock inference profile costs over the base rate.
+#: A ``global.`` profile and a bare id cost the base rate.
+_BEDROCK_REGIONAL_MARKUP = 1.10
+
+
+def _bedrock_fallback(model: str) -> Price | None:
+    """The table's price for a Bedrock id, from its model name; None if it is not one or unpriced.
+
+    The live catalogue names Bedrock ids exactly and is read first; this is for
+    when it cannot be fetched, so that a Bedrock Claude call is not counted as free
+    against the spend limit. An ARN carries no model name and stays unpriced.
+    """
+    found = _BEDROCK_ID.match(model)
+    if found is None:
+        return None
+    key = _fallback_pricing_key(found["name"])
+    if key is None:
+        return None
+    price = _FALLBACK_PRICING[key]
+    geo = found["geo"]
+    if geo is None or geo == "global":
+        return price
+    up = _BEDROCK_REGIONAL_MARKUP
+    return Price(
+        price.input * up,
+        price.output * up,
+        tuple(Tier(t.above, t.input * up, t.output * up) for t in price.tiers),
+    )
+
+
 def _price_of(model: str) -> Price | None:
     """The live catalogue's price for exactly ``model``, else the table's by prefix, else None.
 
-    A model served and billed as another is priced as that one.
+    A model served and billed as another is priced as that one, and a Bedrock id
+    the table does not name as the model it serves.
     """
     model = _priced_as(model)
     if model in _dynamic_pricing:
         return _dynamic_pricing[model]
     key = _fallback_pricing_key(model)
-    return _FALLBACK_PRICING[key] if key else None
+    if key is not None:
+        return _FALLBACK_PRICING[key]
+    return _bedrock_fallback(model)
 
 
 def calc_cost(model: str, input_tokens: int, output_tokens: int) -> float:

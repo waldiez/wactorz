@@ -220,9 +220,18 @@ def _fallback_pricing_key(model: str) -> str | None:
     return max(candidates, key=len) if candidates else None
 
 
+def served_as(model: str) -> str:
+    """The model that answers a request for ``model``: the one Google serves it with, or itself.
+
+    What a request is billed at and what it may be sent both follow the model that
+    serves it, so this is read for both.
+    """
+    return _BILLED_AS.get(model, model)
+
+
 def _priced_as(model: str) -> str:
     """The model whose price ``model`` pays: the one that serves it, or itself."""
-    return _BILLED_AS.get(model, model)
+    return served_as(model)
 
 
 #: A Bedrock model id: an optional inference-profile geography (``eu.``, ``us-gov.``,

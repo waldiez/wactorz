@@ -206,7 +206,11 @@ class TestRepairingProcess:
         agent = make_agent(tmp_path, CRASHING_PROCESS, llm)
         await agent.on_start()
 
-        await until(lambda: agent._api.state.get("repaired_runs", 0) >= 1)
+        # The budget comes back once the loop has seen the clean run end, a step after
+        # process() itself has returned: waited for, not sampled at the run.
+        await until(
+            lambda: agent._api.state.get("repaired_runs", 0) >= 1 and agent._process_fix_rounds == 0
+        )
         await shut_down(agent)
 
         assert agent._process_fix_rounds == 0

@@ -21,6 +21,8 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, TypeVar
 
+from ...core.cancellation import wait_bounded
+
 logger: logging.Logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
@@ -218,29 +220,11 @@ async def _pause(exc: BaseException, attempt: int, attempts: int, label: str, de
 async def _bounded(operation: Callable[[], Awaitable[T]], timeout: float | None) -> T:
     """One attempt, abandoned after ``timeout`` seconds.
 
-    ``asyncio.wait``, not ``wait_for``, for the reason given in
-    ``Actor._wind_down_tasks``: on Python 3.11 a ``wait_for`` whose guarded
-    future completes in the same instant the caller is cancelled returns the
-    result from inside its own ``CancelledError`` handler, and the caller never
-    learns it was cancelled. An LLM call is the longest await an actor makes, so
-    it is the one most likely to be in flight when a stop or a shutdown arrives
-    — precisely the window that would be lost.
+    Through `wait_bounded`, never ``wait_for``: an LLM call is the longest await an
+    actor makes, so it is the one most likely to be in flight when a stop or a
+    shutdown arrives, and on Python 3.11 ``wait_for`` can lose that cancellation.
     """
-    if timeout is None:
-        return await operation()
-    task = asyncio.ensure_future(operation())
-    try:
-        done, _pending = await asyncio.wait({task}, timeout=timeout)
-    except BaseException:
-        # Cancelled while waiting: the request is ours, and asyncio.wait leaves
-        # it running. Hand the cancellation on once it has been passed down.
-        task.cancel()
-        raise
-    if not done:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-        raise TimeoutError
-    return task.result()
+    return await wait_bounded(operation(), timeout)
 
 
 async def call_with_retry(operation: Callable[[], Awaitable[T]], label: str) -> T:

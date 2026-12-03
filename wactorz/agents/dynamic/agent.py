@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from ...core import topic_bus
 from ...core.actor import Actor, ActorState, Message, MessageType
-from ...core.cancellation import cancel_all_until_done
+from ...core.cancellation import cancel_all_until_done, wait_bounded
 from ...core.code_versions import RAN_CLEANLY, REPAIR
 from ...core.heartbeats import DynamicAgentHeartbeat
 from ...core.paths import resolve_state_dir
@@ -75,7 +75,12 @@ class _ProgramHalted(Exception):
 
 
 async def _bounded_call(call: Any, timeout: float) -> Any:
-    """`wait_for` over a generated call, with anything it raises boxed.
+    """A generated call under ``timeout``, with anything it raises boxed.
+
+    Through `wait_bounded`, never ``wait_for``: a process() that returns at once is
+    almost always finishing when a deploy or a stop cancels its loop, the instant in
+    which Python 3.11's ``wait_for`` loses the cancellation, and the old program would
+    go on running beside the new one.
 
     `KeyboardInterrupt` is boxed as well and re-raised by the caller, which
     sends it through coroutine awaits rather than across a task boundary —
@@ -90,7 +95,7 @@ async def _bounded_call(call: Any, timeout: float) -> Any:
         except BaseException as e:
             raise _ProgramHalted(e) from e
 
-    return await asyncio.wait_for(invoke(), timeout=timeout)
+    return await wait_bounded(invoke(), timeout)
 
 
 #: How much of one error message goes into a repair prompt: enough to name the

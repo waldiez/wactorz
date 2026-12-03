@@ -25,6 +25,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **An open model can be read in a short window.** At 400 % zoom (320 by 256 pixels) the Models view's title took the whole height and the open model's pane was squeezed to nothing. The view now keeps its columns readable and scrolls as a whole, as the Code view does.
+
 - **A repaired agent goes on from where it was, whatever its `setup()` does.** A repair made while an agent runs starts the repaired program from its own `setup()`, and a `setup()` is written to start an agent from nothing: `agent.state["count"] = 0`, or `count = 0` through `global count`. So an agent whose `setup()` initialised its memory lost it at every repair, and a counter at 12 went back to 1, though a repair was meant to keep it. What the agent held is now set aside before that `setup()` runs and given back once it has returned: every plain value in `agent.state` and at module level is as it was, a list emptied in place included, and `setup()` still rebuilds what is not memory (a client, a camera, its subscriptions) and adds what was not there. A deploy of a kept version that keeps what the agent holds does the same. A `setup()` that never returns, because it runs a loop of its own, is not given anything back.
 
 - **Safari can install the dashboard as an app.** The app manifest, `site.webmanifest`, and the icons it names were behind sign-in, and WebKit fetches a manifest without the session cookie, so it was refused and an error reported on every sign-in. They are now served without a key, as the favicon is: a name, colours and icons, nothing a stranger could use.

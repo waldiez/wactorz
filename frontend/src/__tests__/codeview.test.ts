@@ -207,11 +207,29 @@ describe("the Code view", () => {
         expect(allByRole(items[1]!, "button").map(b => b.textContent)).toEqual(["Show changes"]);
     });
 
+    it("names each control by the words it shows, as voice control needs", async () => {
+        await open("#/code/collector");
+        await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
+
+        // WCAG 2.5.3: the visible words lead the accessible name.
+        for (const compare of allByRole(pane(), "button").filter(b => b.textContent === "Show changes")) {
+            expect(compare.getAttribute("aria-label")).toMatch(/^Show changes in version \d+$/);
+        }
+
+        press("Deploy version 1");
+        const dialog = byTestId(document, "confirm-dialog");
+        const keep = byRole(dialog, "checkbox", "Keep what it holds now");
+        const hint = document.getElementById(keep.getAttribute("aria-describedby") ?? "");
+        expect(hint?.textContent).toContain("Untick to start it afresh");
+        expect(hint?.closest("label")).toBeNull();
+        byTestId(dialog, "confirm-cancel").click();
+    });
+
     it("shows a program and an error as text, never as markup", async () => {
         await open("#/code/collector");
         await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
 
-        byRole(pane(), "button", "Show what version 3 changes").click();
+        byRole(pane(), "button", "Show changes in version 3").click();
 
         expect(pane().querySelector("img")).toBeNull();
         expect(pane().querySelector("b")).toBeNull();
@@ -223,7 +241,7 @@ describe("the Code view", () => {
         await open("#/code/collector");
         await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
 
-        const toggle = byRole(pane(), "button", "Show what version 1 changes");
+        const toggle = byRole(pane(), "button", "Show changes in version 1");
         toggle.click();
 
         const diff = byRole(pane(), "region", "What deploying version 1 changes in version 2");
@@ -232,11 +250,11 @@ describe("the Code view", () => {
             "-     pass\n",
             "+     boom()\n",
         ]);
-        expect(byRole(pane(), "button", "Show what version 1 changes").getAttribute("aria-pressed")).toBe(
+        expect(byRole(pane(), "button", "Show changes in version 1").getAttribute("aria-pressed")).toBe(
             "true",
         );
 
-        byRole(pane(), "button", "Show what version 1 changes").click();
+        byRole(pane(), "button", "Show changes in version 1").click();
         expect(pane().textContent).not.toContain("What deploying version 1 changes");
     });
 
@@ -277,8 +295,7 @@ describe("the Code view", () => {
 
         press("Deploy version 1");
         const dialog = byTestId(document, "confirm-dialog");
-        const keep = byRole(dialog, "checkbox") as HTMLInputElement;
-        expect(keep.closest("label")?.textContent).toContain("Keep what it holds now");
+        const keep = byRole(dialog, "checkbox", "Keep what it holds now") as HTMLInputElement;
         keep.checked = false;
         byTestId(dialog, "confirm-ok").click();
 
@@ -447,7 +464,7 @@ describe("the Code view", () => {
         );
         await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
 
-        byRole(pane(), "button", "Show what version 1 changes").click();
+        byRole(pane(), "button", "Show changes in version 1").click();
 
         expect(byRole(pane(), "region", "Version 1 is the first kept").textContent).toBe(SPAWNED);
     });
@@ -469,10 +486,10 @@ describe("the Code view", () => {
         );
         await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
 
-        byRole(pane(), "button", "Show what version 3 changes").click();
+        byRole(pane(), "button", "Show changes in version 3").click();
         expect(pane().textContent).toContain("The two programs are the same.");
 
-        byRole(pane(), "button", "Show what version 4 changes").click();
+        byRole(pane(), "button", "Show changes in version 4").click();
         expect(pane().textContent).toContain("What deploying version 4 changes in version 3");
         expect(pane().querySelector(".af-code-diff")).not.toBeNull();
 
@@ -484,7 +501,7 @@ describe("the Code view", () => {
             serverOf(() => Response.json({ agents: AGENTS }), { collector: long }),
         );
         await vi.waitFor(() => expect(pane().textContent).toContain("Running program"));
-        byRole(pane(), "button", "Show what version 4 changes").click();
+        byRole(pane(), "button", "Show changes in version 4").click();
         expect(pane().textContent).toContain("These two versions are too long to compare here.");
         expect(allByRole(pane(), "button").some(b => b.textContent?.startsWith("Roll back"))).toBe(false);
     });

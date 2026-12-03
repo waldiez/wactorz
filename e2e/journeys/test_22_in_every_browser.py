@@ -52,6 +52,38 @@ def test_every_view_passes_at_every_size(elsewhere: browser.Dashboard) -> None:
     )
 
 
+def _program_findings(tab: browser.Dashboard) -> dict[str, list[str]]:
+    """What fails on an agent's history in the Code view, at every size.
+
+    The Code view's list is one of the views; an agent's history, with controls
+    of its own, opens only from it, and only once some agent has a program.
+    """
+    found: dict[str, list[str]] = {}
+    for size, (width, height) in SIZES.items():
+        tab.at_size(width, height)
+        found[size] = tab.show_a_program().accessibility_findings()
+    tab.at_desktop_size()
+    return found
+
+
+def _report(found: dict[str, list[str]]) -> str:
+    return "\n".join(f"{where}: {line}" for where, lines in found.items() for line in lines)
+
+
+def test_an_agents_program_passes_at_every_size(elsewhere: browser.Dashboard) -> None:
+    found = _program_findings(elsewhere)
+
+    assert not any(found.values()), _report(found)
+
+
+def test_an_agents_program_passes_in_chromium_too(dashboard: browser.Dashboard) -> None:
+    # Journey 1 checks Chromium's views before any agent has a program; by now
+    # the journeys have left generated agents behind.
+    found = _program_findings(dashboard)
+
+    assert not any(found.values()), _report(found)
+
+
 def test_every_view_shows_where_keyboard_focus_is(elsewhere: browser.Dashboard) -> None:
     walked = {view: elsewhere.show(view).tab_stops() for view in browser.VIEWS}
 

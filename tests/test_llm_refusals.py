@@ -383,3 +383,100 @@ async def test_an_effort_the_model_has_no_level_for_reaches_the_caller_and_is_no
     assert len(completions.calls) == 2
     assert completions.calls[1]["reasoning_effort"] == "high"
     assert not refusals.has_refused("gpt-5.4-mini", "reasoning_effort")
+
+
+# ── A compatible server without all of OpenAI's API (`OPENAI_URL`) ───────────
+
+COMPATIBLE = "http://llama.local:8080/v1"
+
+
+async def test_a_server_that_predates_max_completion_tokens_gets_the_limit_as_max_tokens() -> None:
+    refused = RuntimeError("Unrecognized request argument supplied: max_completion_tokens")
+    completions = _Completions(refused, _ok(), _ok())
+    provider = _openai("llama-3.1-8b", completions, base_url=COMPATIBLE)
+
+    for _ in range(2):
+        await provider._complete([{"role": "user", "content": "x"}], max_tokens=10)  # pyright: ignore[reportPrivateUsage]
+
+    # Renamed, not dropped: the limit still goes, under the name the server knows.
+    assert completions.calls[0]["max_completion_tokens"] == 10
+    assert [("max_completion_tokens" in c, c.get("max_tokens")) for c in completions.calls[1:]] == [
+        (False, 10),
+        (False, 10),
+    ]
+
+
+async def test_a_limit_over_the_servers_context_is_reported_not_renamed() -> None:
+    # vLLM's words for a limit above the model's context: a value, not the field.
+    too_big = RuntimeError(
+        "max_completion_tokens=8192 cannot be greater than max_model_len=4096. Please request fewer output tokens."
+    )
+    completions = _Completions(too_big)
+
+    with pytest.raises(RuntimeError, match="max_model_len"):
+        await _openai("qwen3", completions, base_url=COMPATIBLE)._complete(  # pyright: ignore[reportPrivateUsage]
+            [{"role": "user", "content": "x"}], max_tokens=8192
+        )
+
+
+async def test_a_server_without_stream_usage_still_streams() -> None:
+    refused = RuntimeError("stream_options: Extra inputs are not permitted")
+    stream = _StreamOf(["ok"])
+    completions = _Completions(refused, stream)
+    provider = _openai("llama-3.1-8b", completions, base_url=COMPATIBLE)
+
+    got = [item async for item in provider._stream([{"role": "user", "content": "x"}])]  # pyright: ignore[reportPrivateUsage]
+
+    assert got[0] == "ok"
+    assert "stream_options" in completions.calls[0]
+    assert "stream_options" not in completions.calls[1]
+
+
+@pytest.mark.parametrize(
+    ("base_url", "asked", "sent"),
+    [
+        # OpenAI's own API: its default when none is named.
+        (None, {}, 16384),
+        # A compatible server: no limit the caller did not name, since its context may be smaller.
+        (COMPATIBLE, {}, None),
+        # A limit named is sent either way.
+        (COMPATIBLE, {"max_tokens": 10}, 10),
+        (None, {"max_tokens": 10}, 10),
+    ],
+)
+async def test_the_output_limit_sent(
+    base_url: str | None, asked: dict[str, Any], sent: int | None
+) -> None:
+    completions = _Completions(_ok())
+
+    await _openai("a-model", completions, base_url=base_url)._complete(
+        [{"role": "user", "content": "x"}], **asked
+    )  # pyright: ignore[reportPrivateUsage]
+
+    assert completions.calls[0].get("max_completion_tokens") == sent
+
+
+class _StreamOf:
+    """An OpenAI stream of ``texts``, as an async context manager over chunks."""
+
+    def __init__(self, texts: list[str]) -> None:
+        self.chunks = [
+            types.SimpleNamespace(
+                choices=[types.SimpleNamespace(delta=types.SimpleNamespace(content=t))], usage=None
+            )
+            for t in texts
+        ]
+
+    async def __aenter__(self) -> "_StreamOf":
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    def __aiter__(self) -> "_StreamOf":
+        return self
+
+    async def __anext__(self) -> Any:
+        if not self.chunks:
+            raise StopAsyncIteration
+        return self.chunks.pop(0)

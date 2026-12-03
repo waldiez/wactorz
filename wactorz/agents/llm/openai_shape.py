@@ -194,6 +194,25 @@ TEMPLATE_THINKING = Droppable(
 )  # fmt: skip
 
 
+def _rename_token_limit(params: dict[str, Any]) -> None:
+    params["max_tokens"] = params.pop("max_completion_tokens")
+
+
+#: The output limit under OpenAI's name for it. A server that predates the name knows it
+#: as `max_tokens`, so the limit is sent under that name rather than dropped.
+MAX_COMPLETION_TOKENS = Droppable(
+    "max_completion_tokens", _has("max_completion_tokens"), _rename_token_limit,
+    lambda exc: refuses_field(exc, "max_completion_tokens"),
+)  # fmt: skip
+
+#: The request that a stream end with its token counts. A server without it streams all
+#: the same; only the usage of that answer goes uncounted.
+STREAM_USAGE = Droppable(
+    "stream_options", _has("stream_options"), _drop("stream_options"),
+    lambda exc: refuses_field(exc, "stream_options", "include_usage"),
+)  # fmt: skip
+
+
 def _has_reasoning_knobs(params: dict[str, Any]) -> bool:
     return _has_template_thinking(params) or "reasoning_effort" in params
 

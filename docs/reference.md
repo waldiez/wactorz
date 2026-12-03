@@ -134,6 +134,13 @@ All LLM-backed agents inherit from `LLMAgent`, which inherits from `Actor`. It m
 - **No reasoning**: a request that asks for none reaches Claude as the Anthropic provider sends it (thinking switched off, or the lowest effort for a model that cannot stop). Another vendor's model is asked the way its model card documents for Converse: Kimi K3 and K3.1, which reason at `max` by default, get `reasoning_effort: none` in `additionalModelRequestFields`. Ergo, which cannot stop reasoning, gets Converse's `outputConfig.effort` at `low`, its least; it still reasons a few dozen tokens before answering, so a very small `max_tokens` is refused with that reason. A model listed nowhere is sent nothing.
 - **Reasoning models** spend their output budget on hidden reasoning first: a request that ends at its token limit before any answer is refused with that reason, not returned empty.
 
+**OpenAI-compatible servers** (vLLM, llama.cpp's `llama-server`, Ollama's `/v1`, SGLang, LM Studio, Groq, Together...) take `--llm openai` with `OPENAI_URL` set to the server's `/v1` address, `LLM_MODEL` to the model as the server names it, and `OPENAI_API_KEY` to its key (any value for a server that asks none).
+
+- **What is sent:** the output limit only when the call names one, since the server's model may have a smaller context than any default (a limit above it is refused on every call); "no reasoning" as the chat-template switch `chat_template_kwargs.enable_thinking: false`, which open models such as Qwen3 need (they otherwise think inside the answer), with `reasoning_effort` when a level is asked for; on a stream, `stream_options.include_usage` for its token counts.
+- **A field the server does not take** is handled once and remembered for the model: `max_completion_tokens` is sent again as `max_tokens`, the name older servers know; the template switch and `stream_options` are dropped (a stream without it goes uncounted). A value it rejects (a limit over the model's context) is reported, not dropped.
+- **vLLM** needs `--enable-auto-tool-choice --tool-call-parser <the model's>` (`hermes` for Qwen3) before it takes tools, which the Home Assistant agent and tool-calling agents use, and `--reasoning-parser <the model's>` (`qwen3`) to keep thinking, when asked for, out of the answer. Its `--max-model-len` bounds the largest output limit.
+- Checked against vLLM 0.34 (Qwen3) and Ollama's `/v1`.
+
 Ollama uses the native `/api/chat` endpoint. Wactorz sends `system_prompt` as the first `{"role": "system"}` chat message for both blocking and streaming requests, matching the chat message format used by modern Ollama models.
 
 ### DynamicAgent

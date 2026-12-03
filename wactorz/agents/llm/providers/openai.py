@@ -12,7 +12,9 @@ if TYPE_CHECKING:
 
 from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
 from ..openai_shape import (
+    MAX_COMPLETION_TOKENS,
     REASONING_EFFORT,
+    STREAM_USAGE,
     TEMPERATURE,
     TEMPLATE_THINKING,
     _openai_tool_result_message,
@@ -31,8 +33,12 @@ logger: logging.Logger = logging.getLogger(__name__)
 # Completions with reasoning off by default, which is how Wactorz asks for them.
 DEFAULT_MODEL = "gpt-5.4-mini"
 
-#: What an OpenAI request may leave out when its model refuses it.
-_DROPPABLE = (TEMPERATURE, REASONING_EFFORT, TEMPLATE_THINKING)
+#: The output limit sent to OpenAI's own API when the caller names none.
+DEFAULT_MAX_TOKENS = 16384
+
+#: What an OpenAI request may leave out, or rename, when its model or server refuses it.
+#: Most of these are for servers that speak the API without all of it (`OPENAI_URL`).
+_DROPPABLE = (TEMPERATURE, REASONING_EFFORT, TEMPLATE_THINKING, MAX_COMPLETION_TOKENS, STREAM_USAGE)
 
 
 class OpenAIProvider(LLMProvider):
@@ -69,6 +75,18 @@ class OpenAIProvider(LLMProvider):
         """
         return True
 
+    def _token_limit(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """The output limit to send: the caller's, else OpenAI's default for OpenAI's own API.
+
+        A server at ``base_url`` that is not OpenAI's gets no limit the caller did not
+        name: its model may have a context smaller than any default chosen here, and a
+        limit above it is refused on every call ("cannot be greater than
+        max_model_len"). The server then applies its own.
+        """
+        if (limit := kwargs.get("max_tokens")) is not None:
+            return {"max_completion_tokens": limit}
+        return {} if self.base_url is not None else {"max_completion_tokens": DEFAULT_MAX_TOKENS}
+
     def _apply_reasoning(self, params: dict[str, Any], reasoning_effort: str | None) -> None:
         """Set how much the model reasons, in place: the same on every path.
 
@@ -103,7 +121,7 @@ class OpenAIProvider(LLMProvider):
         params: dict[str, Any] = {
             "model": self.model,
             "messages": full_messages,
-            "max_completion_tokens": kwargs.get("max_tokens", 16384),
+            **self._token_limit(kwargs),
             **_temp_params(kwargs),
         }
         self._apply_reasoning(params, kwargs.get("reasoning_effort"))
@@ -135,7 +153,7 @@ class OpenAIProvider(LLMProvider):
             "messages": cast("list[ChatCompletionMessageParam]", full_messages),
             "tools": cast("list[ChatCompletionToolUnionParam]", _openai_tools(tools)),
             "tool_choice": kwargs.get("tool_choice", "auto"),
-            "max_completion_tokens": kwargs.get("max_tokens", 16384),
+            **self._token_limit(kwargs),
             **_temp_params(kwargs),
         }
         self._apply_reasoning(params, kwargs.get("reasoning_effort"))
@@ -186,7 +204,7 @@ class OpenAIProvider(LLMProvider):
         params = {
             "model": self.model,
             "messages": full_messages,
-            "max_completion_tokens": kwargs.get("max_tokens", 16384),
+            **self._token_limit(kwargs),
             "stream": True,
             "stream_options": {"include_usage": True},
             **_temp_params(kwargs),

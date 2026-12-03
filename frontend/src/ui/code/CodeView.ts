@@ -143,21 +143,25 @@ function deployMessage(agent: CodeAgent, version: number): string {
     return `${name} runs version ${version} of its program from here on.`;
 }
 
+/** The id of the words under the keep box, which describe it without being its name. */
+const KEEP_HINT_ID = "af-code-keep-hint";
+
 /** The choice to keep what an agent on main holds: ticked, as after a repair. */
 function keepStateBox(): { field: HTMLElement; box: HTMLInputElement } {
-    const field = el("label", "af-code-keep");
+    const field = el("div", "af-code-keep");
+    const choice = el("label", "af-code-keep-choice");
     const box = el("input");
     box.type = "checkbox";
     box.checked = true;
-    field.append(
-        box,
-        el("span", "", "Keep what it holds now"),
-        el(
-            "span",
-            "af-code-keep-hint",
-            "Its memory, module values and saved keys go on. Untick to start it afresh, keeping only what it saved with agent.persist.",
-        ),
+    box.setAttribute("aria-describedby", KEEP_HINT_ID);
+    choice.append(box, el("span", "", "Keep what it holds now"));
+    const hint = el(
+        "p",
+        "af-code-keep-hint",
+        "Its memory, module values and saved keys go on. Untick to start it afresh, keeping only what it saved with agent.persist.",
     );
+    hint.id = KEEP_HINT_ID;
+    field.append(choice, hint);
     return { field, box };
 }
 
@@ -417,7 +421,7 @@ export class CodeView {
         const actions = el("div", "af-code-version-actions");
         const shown = this._selected === version.version;
         const compare = pressed(button("af-code-compare", "Show changes"), shown);
-        compare.setAttribute("aria-label", `Show what version ${version.version} changes`);
+        compare.setAttribute("aria-label", `Show changes in version ${version.version}`);
         compare.addEventListener("click", () => {
             this._selected = shown ? null : version.version;
             this._drawPane();

@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 /* ── Models view (see ui/models/) ───────────────────────────────────── */
+/* In a short window (400 % zoom) the columns keep room to be read and the view scrolls as a whole,
+   rather than squeezing them to nothing under the title. */
 .af-models {
   flex: 1;
   min-height: 0;
@@ -9,7 +11,8 @@
   flex-direction: column;
   gap: 14px;
   padding: 16px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .af-models-page-title {
   font-size: 20px;
@@ -22,8 +25,8 @@
   color: var(--af-text-soft);
 }
 .af-models-columns {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 240px;
+  min-height: 240px;
   display: grid;
   grid-template-columns: 280px 1fr;
   gap: 16px;

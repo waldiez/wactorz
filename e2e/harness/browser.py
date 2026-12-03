@@ -76,6 +76,7 @@ LOGIN_SUBMIT = "Sign in"
 NAV = "Views"
 AGENTS = "Agents"
 NODES = "Nodes"
+CODE_AGENTS = "Agents with a program"
 
 #: Installed in the page by `Dashboard.watch_card`: records each change in
 #: whether a card for the agent is on the page. Transitions rather than DOM
@@ -284,6 +285,25 @@ class Dashboard:
             button = self.page.get_by_role("button", name=_view_name(view)).first
         button.click()
         self.page.get_by_test_id(f"view-{view}").wait_for(state="visible")
+        return self
+
+    def show_a_program(self) -> Dashboard:
+        """Open the Code view on the first agent it lists, its program and versions in view.
+
+        The view alone shows only the list; what a person presses on an agent's
+        history (compare, deploy, back to the list) is drawn once one is open.
+        """
+        self.show("code")
+        # A narrow window shows the list or an open agent, not both: back to the list.
+        back = self.page.get_by_test_id("view-code").get_by_role(
+            "link", name="All agents", exact=True
+        )
+        if back.is_visible():
+            back.click()
+        rows = self.page.get_by_role("list", name=CODE_AGENTS, exact=True).get_by_role("link")
+        rows.first.wait_for(state="visible")
+        rows.first.click()
+        self.page.get_by_role("list", name=re.compile(r"^Versions of ")).wait_for(state="visible")
         return self
 
     # ── Agents ──────────────────────────────────────────────────────────────

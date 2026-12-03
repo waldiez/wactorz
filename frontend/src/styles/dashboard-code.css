@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 /* ── Code view (see ui/code/) ───────────────────────────────────────── */
+/* In a short window (400 % zoom) the columns keep room to be read and the view scrolls as a whole,
+   rather than squeezing them to nothing under the title. */
 .af-code {
   flex: 1;
   min-height: 0;
@@ -9,7 +11,8 @@
   flex-direction: column;
   gap: 14px;
   padding: 16px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .af-code-page-title {
   font-size: 20px;
@@ -22,8 +25,8 @@
   color: var(--af-text-soft);
 }
 .af-code-columns {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 240px;
+  min-height: 240px;
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
   gap: 16px;
@@ -237,18 +240,27 @@
   cursor: default;
 }
 
-/* The choice a deploy asks for, inside the confirm dialog. */
+/* The choice a deploy asks for, inside the confirm dialog; the hint lines up with the words, not the box. */
 .af-code-keep {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 8px;
-  align-items: center;
   margin-top: 12px;
   font-size: 13px;
   color: var(--af-text);
 }
+/* The box and its words are one target, 24 px tall at least (WCAG 2.2's target size). */
+.af-code-keep-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.af-code-keep-choice input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
 .af-code-keep-hint {
-  grid-column: 2;
+  margin: 2px 0 0 24px;
   font-size: 12px;
   color: var(--af-text-dim);
 }
@@ -264,7 +276,10 @@
   .af-code:not(.has-open) .af-code-pane {
     display: none;
   }
+  /* A target of 24 px at least, as WCAG 2.2 asks of one with others close by. */
   .af-code-back {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
   }
 }

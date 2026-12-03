@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 
 from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
 from ..openai_shape import (
+    REASONING_KNOBS,
+    TEMPERATURE,
     _apply_openai_reasoning,
     _content_or_reasoning,
     _openai_tool_result_message,
@@ -21,9 +23,15 @@ from ..openai_shape import (
     openai_messages,
 )
 from ..pricing import calc_cost
+from ..refusals import send_dropping
 from ..retry import attempt_timeout, is_retryable
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+
+#: What a NIM request may leave out when its model refuses it; the two reasoning
+#: settings go together, as they are sent.
+_DROPPABLE = (TEMPERATURE, REASONING_KNOBS)
 
 
 class NIMToolsError(RuntimeError):
@@ -85,25 +93,19 @@ class NIMProvider(LLMProvider):
         return True
 
     async def _create_completion(self, params: dict[str, Any]) -> Any:
-        """Create a completion, retrying without reasoning knobs if rejected.
+        """Create a completion; a setting the model refuses is dropped and remembered.
 
-        Some NIM models don't accept the ``enable_thinking`` chat-template flag
-        or ``reasoning_effort``; rather than fail the whole turn, drop those
-        knobs and retry once so non-reasoning models keep working.
+        Some NIM models take neither the ``enable_thinking`` chat-template flag nor
+        ``reasoning_effort``, and a reasoning one may take no temperature; rather
+        than fail every turn, the refused setting is left out (`llm.refusals`).
         """
-        try:
-            return await self.client.chat.completions.create(**params)
-        except Exception as exc:
-            msg = str(exc).lower()
-            retryable = any(
-                token in msg
-                for token in ("reasoning", "enable_thinking", "chat_template", "extra_body")
-            )
-            if retryable and ("extra_body" in params or "reasoning_effort" in params):
-                params.pop("extra_body", None)
-                params.pop("reasoning_effort", None)
-                return await self.client.chat.completions.create(**params)
-            raise
+        return await send_dropping(
+            self.model,
+            "nim",
+            params,
+            lambda sent: self.client.chat.completions.create(**sent),
+            _DROPPABLE,
+        )
 
     async def _complete(
         self, messages: list[dict[str, Any]], system: str = "", **kwargs: Any

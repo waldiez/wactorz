@@ -10,6 +10,7 @@ from typing import Any
 from ..attachments import UNREADABLE
 from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
 from ..pricing import calc_cost, served_as
+from ..refusals import Droppable, drop_refused, leave_out_learned, refuses_field, send_dropping
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -35,6 +36,35 @@ _LEAST_THINKING: tuple[tuple[str, str], ...] = (
     ("gemini-3.1-pro", "LOW"),
     ("gemini-3-pro", "LOW"),
     ("gemini-4", "LOW"),
+)
+
+
+def _config_temperature(params: dict[str, Any]) -> Any:
+    config = params["config"]
+    return (
+        config.get("temperature")
+        if isinstance(config, dict)
+        else getattr(config, "temperature", None)
+    )
+
+
+def _drop_config_temperature(params: dict[str, Any]) -> None:
+    config = params["config"]
+    if isinstance(config, dict):
+        config.pop("temperature", None)
+    else:
+        config.temperature = None
+
+
+#: What a Gemini request may leave out when its model refuses it. The setting lives on
+#: the request's config, which the SDK builds as an object.
+_DROPPABLE = (
+    Droppable(
+        "temperature",
+        lambda params: _config_temperature(params) is not None,
+        _drop_config_temperature,
+        lambda exc: refuses_field(exc, "temperature"),
+    ),
 )
 
 
@@ -162,6 +192,20 @@ class GeminiProvider(LLMProvider):
             )
         }
 
+    async def _generate(self, contents: Any, config: Any) -> Any:
+        """One request; a setting the model refuses is dropped and remembered (`llm.refusals`)."""
+        return await send_dropping(
+            self.model_name,
+            "gemini",
+            {"config": config},
+            lambda sent: self.client.aio.models.generate_content(
+                model=self.model_name,
+                contents=contents,  # pyright: ignore[reportArgumentType]
+                config=sent["config"],
+            ),
+            _DROPPABLE,
+        )
+
     @classmethod
     def supports_blocks(cls) -> bool:
         """Block content is translated to Gemini parts (``inline_data``) in
@@ -183,11 +227,7 @@ class GeminiProvider(LLMProvider):
         # client.aio is the SDK's async surface; the sync `client.models` call
         # would block the shared event loop for the whole round-trip, starving
         # every other actor (and MQTT keepalive) until the model replies.
-        response = await self.client.aio.models.generate_content(
-            model=self.model_name,
-            contents=contents,  # pyright: ignore[reportArgumentType]
-            config=config,
-        )
+        response = await self._generate(contents, config)
 
         text = getattr(response, "text", "") or ""
         usage_meta = getattr(response, "usage_metadata", None)
@@ -220,11 +260,7 @@ class GeminiProvider(LLMProvider):
         # client.aio is the SDK's async surface; the sync `client.models` call
         # would block the shared event loop for the whole round-trip, starving
         # every other actor (and MQTT keepalive) until the model replies.
-        response = await self.client.aio.models.generate_content(
-            model=self.model_name,
-            contents=contents,  # pyright: ignore[reportArgumentType]
-            config=config,
-        )
+        response = await self._generate(contents, config)
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
         # Gemini 3 returns an opaque signature on the part that made a call and
@@ -289,15 +325,39 @@ class GeminiProvider(LLMProvider):
     async def _stream(
         self, messages: list[dict[str, Any]], system: str = "", **kwargs: Any
     ) -> AsyncIterator[str | dict[str, Any]]:
-        """Yield text chunks as they arrive. Final item is a dict with usage."""
-        contents = self._to_gemini_contents(messages)
-        config = self._types.GenerateContentConfig(
-            system_instruction=system or None,
-            max_output_tokens=kwargs.get("max_tokens"),
-            **_temp_params(kwargs),
-            **self._thinking(kwargs),
-        )
+        """Yield text chunks as they arrive. Final item is a dict with usage.
 
+        A setting the model refuses before the first chunk is dropped, remembered and
+        the stream started again (`llm.refusals`); after a chunk, a failure is reported
+        in the final item, since starting again would repeat what was read.
+        """
+        contents = self._to_gemini_contents(messages)
+        params: dict[str, Any] = {
+            "config": self._types.GenerateContentConfig(
+                system_instruction=system or None,
+                max_output_tokens=kwargs.get("max_tokens"),
+                **_temp_params(kwargs),
+                **self._thinking(kwargs),
+            )
+        }
+        leave_out_learned(self.model_name, params, _DROPPABLE)
+        dropped: set[str] = set()
+        while True:
+            delivered = False
+            try:
+                async for item in self._stream_once(contents, params["config"]):
+                    delivered = delivered or isinstance(item, str)
+                    yield item
+            except Exception as exc:
+                if delivered or not drop_refused(
+                    self.model_name, "gemini", params, exc, _DROPPABLE, dropped
+                ):
+                    raise
+            else:
+                return
+
+    async def _stream_once(self, contents: Any, config: Any) -> AsyncIterator[str | dict[str, Any]]:
+        """One streamed request: text as it arrives, then the usage; raised if it fails before text."""
         # Stream via SDK in a thread, bridge to async via queue
         q: queue.Queue[tuple[str, Any]] = queue.Queue()
         input_tokens = output_tokens = 0

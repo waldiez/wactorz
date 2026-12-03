@@ -12,6 +12,9 @@ if TYPE_CHECKING:
 
 from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
 from ..openai_shape import (
+    REASONING_EFFORT,
+    TEMPERATURE,
+    TEMPLATE_THINKING,
     _openai_tool_result_message,
     _openai_tools,
     _parse_tool_arguments,
@@ -19,6 +22,7 @@ from ..openai_shape import (
     openai_messages,
 )
 from ..pricing import calc_cost
+from ..refusals import send_dropping
 from ..retry import attempt_timeout
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -26,6 +30,9 @@ logger: logging.Logger = logging.getLogger(__name__)
 # The model a provider built with none named uses. It calls tools on Chat
 # Completions with reasoning off by default, which is how Wactorz asks for them.
 DEFAULT_MODEL = "gpt-5.4-mini"
+
+#: What an OpenAI request may leave out when its model refuses it.
+_DROPPABLE = (TEMPERATURE, REASONING_EFFORT, TEMPLATE_THINKING)
 
 
 class OpenAIProvider(LLMProvider):
@@ -78,14 +85,14 @@ class OpenAIProvider(LLMProvider):
             params["reasoning_effort"] = reasoning_effort
 
     async def _create(self, params: dict[str, Any]) -> Any:
-        """One request; asked again without ``reasoning_effort`` when the model refuses it."""
-        try:
-            return await self.client.chat.completions.create(**params)
-        except Exception as exc:
-            if "reasoning_effort" not in params or "reasoning_effort" not in str(exc):
-                raise
-            params.pop("reasoning_effort")
-            return await self.client.chat.completions.create(**params)
+        """One request; a setting the model refuses is dropped and remembered (`llm.refusals`)."""
+        return await send_dropping(
+            self.model,
+            "openai",
+            params,
+            lambda sent: self.client.chat.completions.create(**sent),
+            _DROPPABLE,
+        )
 
     async def _complete(
         self, messages: list[dict[str, Any]], system: str = "", **kwargs: Any

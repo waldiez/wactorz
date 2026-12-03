@@ -30,6 +30,7 @@ from typing import Any
 from ..attachments import UNREADABLE
 from ..base import LLMProvider, ToolCall, ToolCompletion, _resolve_temperature
 from ..pricing import calc_cost
+from ..refusals import Droppable, refuses_field, send_dropping
 from ..retry import attempt_timeout
 from .anthropic import no_reasoning
 
@@ -314,22 +315,26 @@ def converse_tools(tools: list[dict[str, Any]]) -> dict[str, Any]:
     return {"tools": specs}
 
 
-#: Models that refused ``temperature`` in this process, so later requests leave it out.
-_learned_no_temperature: set[str] = set()
-
-#: How Bedrock words a refusal of the field itself, as opposed to a value out of range,
-#: which is a configuration error to surface rather than drop.
-_FIELD_REFUSED = ("doesn't support", "does not support", "not supported", "unsupported")
-
-
 def refuses_temperature(error: Exception) -> bool:
-    """Whether ``error`` is Bedrock refusing ``temperature`` outright for this model."""
-    said = str(error).lower()
-    return (
-        getattr(error, "code", "") == "ValidationException"
-        and "temperature" in said
-        and any(phrase in said for phrase in _FIELD_REFUSED)
+    """Whether ``error`` is Bedrock refusing ``temperature`` outright for this model.
+
+    A value out of range is a configuration error to surface rather than drop.
+    """
+    return getattr(error, "code", "") == "ValidationException" and refuses_field(
+        error, "temperature"
     )
+
+
+def _has_temperature(request: dict[str, Any]) -> bool:
+    return "temperature" in (request.get("inferenceConfig") or {})
+
+
+def _drop_temperature(request: dict[str, Any]) -> None:
+    request["inferenceConfig"].pop("temperature")
+
+
+#: What a Bedrock request may leave out when its model refuses it (`llm.refusals`).
+_DROPPABLE = (Droppable("temperature", _has_temperature, _drop_temperature, refuses_temperature),)
 
 
 #: How another vendor's model on Bedrock is asked for the least reasoning it does, by a
@@ -373,7 +378,7 @@ def request_for(
     """The Converse request for one call: the model, the turns, and the settings asked for."""
     inference: dict[str, Any] = {"maxTokens": int(kwargs.get("max_tokens") or DEFAULT_MAX_TOKENS)}
     temperature = _resolve_temperature(dict(kwargs))
-    if temperature is not None and model not in _learned_no_temperature:
+    if temperature is not None:
         inference["temperature"] = temperature
     if stop := kwargs.get("stop"):
         inference["stopSequences"] = [stop] if isinstance(stop, str) else list(stop)
@@ -589,23 +594,12 @@ class BedrockProvider(LLMProvider):
     async def _send(self, call: Any, request: dict[str, Any]) -> Any:
         """``call(**request)``, its error said with what to do.
 
-        A model that refuses ``temperature`` is asked once more without it, and
-        is remembered, so the rest of the process leaves it out from the start.
+        A model that refuses ``temperature`` is asked once more without it and
+        remembered, so the rest of the process leaves it out (`llm.refusals`).
         """
-        try:
-            return await self._sent(call, request)
-        except BedrockError as error:
-            inference = request.get("inferenceConfig") or {}
-            if "temperature" not in inference or not refuses_temperature(error):
-                raise
-            inference.pop("temperature")
-            _learned_no_temperature.add(self.model)
-            logger.warning(
-                "[bedrock] %s does not accept `temperature`; retrying without it "
-                "and leaving it out for the rest of this process",
-                self.model,
-            )
-            return await self._sent(call, request)
+        return await send_dropping(
+            self.model, "bedrock", request, lambda sent: self._sent(call, sent), _DROPPABLE
+        )
 
     async def _sent(self, call: Any, request: dict[str, Any]) -> Any:
         try:

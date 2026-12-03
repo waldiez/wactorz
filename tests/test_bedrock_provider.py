@@ -8,7 +8,7 @@ the Converse API's service model.
 import base64
 import copy
 import os
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -22,7 +22,7 @@ from botocore.exceptions import EndpointConnectionError
 
 from wactorz import app, llm_factory
 from wactorz import config as config_module
-from wactorz.agents.llm import retry
+from wactorz.agents.llm import refusals, retry
 from wactorz.agents.llm.providers import bedrock
 from wactorz.agents.llm.providers.anthropic import AnthropicProvider
 from wactorz.agents.llm.providers.bedrock import BedrockError, BedrockProvider
@@ -718,13 +718,6 @@ NO_TEMPERATURE = (
 )
 
 
-@pytest.fixture(autouse=True)
-def forget_learned_models() -> Iterator[None]:
-    bedrock._learned_no_temperature.clear()  # pyright: ignore[reportPrivateUsage]
-    yield
-    bedrock._learned_no_temperature.clear()  # pyright: ignore[reportPrivateUsage]
-
-
 class RefusesTemperature(FakeClient):
     """Refuses any request that carries a temperature, with ``refusal``; answers the rest."""
 
@@ -785,11 +778,11 @@ async def test_a_temperature_out_of_range_is_said_rather_than_dropped() -> None:
         await provider._complete([{"role": "user", "content": "hi"}], temperature=1.5)  # pyright: ignore[reportPrivateUsage]
 
     assert temperatures(client) == [1.5]
-    assert "global.moonshotai.kimi-k3" not in bedrock._learned_no_temperature  # pyright: ignore[reportPrivateUsage]
+    assert not refusals.has_refused("global.moonshotai.kimi-k3", "temperature")
 
 
 async def test_another_model_still_gets_its_temperature() -> None:
-    bedrock._learned_no_temperature.add("global.moonshotai.kimi-k3")  # pyright: ignore[reportPrivateUsage]
+    refusals._learned.add(("temperature", "global.moonshotai.kimi-k3"))  # pyright: ignore[reportPrivateUsage]
     client = FakeClient(answered({"text": "ok"}))
 
     await provider_over(client, "global.amazon.ergo-1.0").complete(

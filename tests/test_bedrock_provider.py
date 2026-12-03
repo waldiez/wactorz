@@ -24,6 +24,7 @@ from wactorz import app, llm_factory
 from wactorz import config as config_module
 from wactorz.agents.llm import retry
 from wactorz.agents.llm.providers import bedrock
+from wactorz.agents.llm.providers.anthropic import AnthropicProvider
 from wactorz.agents.llm.providers.bedrock import BedrockError, BedrockProvider
 from wactorz.arguments import build_parser
 from wactorz.config import CONFIG
@@ -265,6 +266,8 @@ def test_a_request_carries_the_model_as_given_the_system_and_the_settings() -> N
             "stopSequences": ["END"],
         },
         "system": [{"text": "be brief"}],
+        # A Claude profile's ARN names its model, which thinks by default: told to stop.
+        "additionalModelRequestFields": {"thinking": {"type": "disabled"}},
     }
 
 
@@ -794,3 +797,95 @@ async def test_another_model_still_gets_its_temperature() -> None:
     )
 
     assert temperatures(client) == [0.2]
+
+
+# ── No reasoning, asked of Claude on Bedrock ─────────────────────────────────
+
+CLAUDES = [
+    "eu.anthropic.claude-haiku-5-5",
+    "global.anthropic.claude-opus-5-5",
+    "us.anthropic.claude-sonnet-5",
+    "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "fields", "output"),
+    [
+        # Thinks by default: told to stop.
+        ("eu.anthropic.claude-haiku-5-5", {"thinking": {"type": "disabled"}}, None),
+        # Cannot stop: the lowest effort it takes instead.
+        ("global.anthropic.claude-opus-5-5", None, {"effort": "low"}),
+        # Reasons only when asked: nothing to say.
+        ("eu.anthropic.claude-haiku-4-5-20251001-v1:0", None, None),
+        # Kimi reasons at max by default; its card's off switch, passed through by Converse.
+        ("global.moonshotai.kimi-k3", {"reasoning_effort": "none"}, None),
+        ("us.moonshotai.kimi-k3.1", {"reasoning_effort": "none"}, None),
+        # Ergo cannot stop: Converse's effort at its least, the field it reasons least with.
+        ("global.amazon.ergo-1.0", None, {"effort": "low"}),
+        # Listed nowhere: sent nothing rather than a field it may refuse.
+        ("us.meta.llama4-maverick-17b-instruct-v1:0", None, None),
+    ],
+)
+def test_no_reasoning_is_asked_of_claude_as_the_model_takes_it(
+    model: str, fields: dict[str, Any] | None, output: dict[str, Any] | None
+) -> None:
+    request = bedrock.request_for(
+        model, [{"role": "user", "content": "x"}], "", {"reasoning_effort": "none"}
+    )
+
+    assert request.get("additionalModelRequestFields") == fields
+    assert request.get("outputConfig") == output
+
+
+def test_an_unset_effort_is_no_reasoning_for_claude_as_on_anthropic() -> None:
+    request = bedrock.request_for(
+        "eu.anthropic.claude-haiku-5-5", [{"role": "user", "content": "x"}], "", {}
+    )
+
+    assert request["additionalModelRequestFields"] == {"thinking": {"type": "disabled"}}
+
+
+def test_an_unset_effort_leaves_another_vendors_model_its_default() -> None:
+    request = bedrock.request_for(
+        "global.moonshotai.kimi-k3", [{"role": "user", "content": "x"}], "", {}
+    )
+
+    assert "additionalModelRequestFields" not in request
+
+
+def test_a_level_asked_for_is_not_turned_into_no_reasoning() -> None:
+    request = bedrock.request_for(
+        "eu.anthropic.claude-haiku-5-5",
+        [{"role": "user", "content": "x"}],
+        "",
+        {"reasoning_effort": "high"},
+    )
+
+    assert "additionalModelRequestFields" not in request and "outputConfig" not in request
+
+
+@pytest.mark.parametrize("model", CLAUDES)
+def test_claude_is_asked_alike_on_bedrock_and_on_anthropic(model: str) -> None:
+    # One rule for both routes: the same model must get the same request for none.
+    on_anthropic = AnthropicProvider.__new__(AnthropicProvider)
+    on_anthropic.model = model
+    thinking = on_anthropic._thinking_param("none")  # pyright: ignore[reportPrivateUsage]
+    effort = on_anthropic._effort_param(thinking, "none")  # pyright: ignore[reportPrivateUsage]
+
+    request = bedrock.request_for(
+        model, [{"role": "user", "content": "x"}], "", {"reasoning_effort": "none"}
+    )
+
+    assert (request.get("additionalModelRequestFields") or {}).get("thinking") == thinking
+    assert (request.get("outputConfig") or {}).get("effort") == effort
+
+
+async def test_the_request_bedrock_is_sent_carries_it() -> None:
+    client = FakeClient(answered({"text": "ok"}))
+
+    await provider_over(client, "eu.anthropic.claude-haiku-5-5").complete(
+        [{"role": "user", "content": "hi"}], reasoning_effort="none"
+    )
+
+    assert client.requests[0]["additionalModelRequestFields"] == {"thinking": {"type": "disabled"}}

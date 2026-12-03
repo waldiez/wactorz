@@ -31,6 +31,7 @@ from ..attachments import UNREADABLE
 from ..base import LLMProvider, ToolCall, ToolCompletion, _resolve_temperature
 from ..pricing import calc_cost
 from ..retry import attempt_timeout
+from .anthropic import no_reasoning
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -331,6 +332,41 @@ def refuses_temperature(error: Exception) -> bool:
     )
 
 
+#: How another vendor's model on Bedrock is asked for the least reasoning it does, by a
+#: substring of its id: the request fields to add. Kimi K3 reasons at `max` unless told
+#: otherwise; its card says Converse passes `reasoning_effort` through in
+#: `additionalModelRequestFields`, where `none` switches reasoning off. Ergo cannot stop
+#: reasoning; Converse's own `outputConfig.effort` at `low`, its least, makes it reason
+#: least of the fields it takes. A model listed nowhere is sent nothing rather than a
+#: field it may refuse.
+_VENDOR_NO_REASONING: tuple[tuple[str, dict[str, Any]], ...] = (
+    ("moonshotai.kimi-k3", {"additionalModelRequestFields": {"reasoning_effort": "none"}}),
+    ("amazon.ergo-", {"outputConfig": {"effort": "low"}}),
+)
+
+
+def _vendor_no_reasoning(model: str) -> dict[str, Any] | None:
+    """The request fields that ask ``model`` for its least reasoning, or None to send none."""
+    name = model.lower()
+    return next(
+        (
+            {key: dict(value) for key, value in fields.items()}
+            for family, fields in _VENDOR_NO_REASONING
+            if family in name
+        ),
+        None,
+    )
+
+
+def _is_claude(model: str) -> bool:
+    """Whether ``model`` names a Claude model: a base id, an inference profile, or an ARN naming one.
+
+    Claude's way to stop reasoning is the Anthropic provider's; another vendor's is its
+    model card's (`_VENDOR_NO_REASONING`).
+    """
+    return "anthropic.claude-" in model.lower()
+
+
 def request_for(
     model: str, messages: list[dict[str, Any]], system: str, kwargs: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -348,6 +384,16 @@ def request_for(
     }
     if system:
         request["system"] = [{"text": system}]
+    if _is_claude(model) and kwargs.get("reasoning_effort") in (None, "none"):
+        # As the Anthropic provider asks the same model: Claude that thinks by default is
+        # told to stop, or, where it cannot, given the lowest effort.
+        thinking, effort = no_reasoning(model)
+        if thinking is not None:
+            request["additionalModelRequestFields"] = {"thinking": thinking}
+        if effort is not None:
+            request["outputConfig"] = {"effort": effort}
+    elif kwargs.get("reasoning_effort") == "none" and (least := _vendor_no_reasoning(model)):
+        request.update(least)
     return request
 
 

@@ -141,15 +141,17 @@ class NIMProvider(LLMProvider):
         ) + openai_messages(
             [_openai_tool_result_message(m) if m.get("role") == "tool" else m for m in messages]
         )
+        params: dict[str, Any] = {
+            "model": self.model,
+            "messages": cast("list[ChatCompletionMessageParam]", full_messages),
+            "tools": cast("list[ChatCompletionToolUnionParam]", _openai_tools(tools)),
+            "tool_choice": kwargs.get("tool_choice", "auto"),
+            "max_tokens": kwargs.get("max_tokens", 8192),
+            **_temp_params(kwargs),
+        }
+        _apply_openai_reasoning(params, self.model, kwargs.get("reasoning_effort"))
         try:
-            response = await self.client.chat.completions.create(
-                model=self.model,
-                messages=cast("list[ChatCompletionMessageParam]", full_messages),
-                tools=cast("list[ChatCompletionToolUnionParam]", _openai_tools(tools)),
-                tool_choice=kwargs.get("tool_choice", "auto"),
-                max_tokens=kwargs.get("max_tokens", 8192),
-                **_temp_params(kwargs),
-            )
+            response = await self._create_completion(params)
         except Exception as exc:
             if is_retryable(exc):
                 # A rate limit, a busy service or an unreachable one says

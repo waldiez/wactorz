@@ -62,35 +62,45 @@ class OpenAIProvider(LLMProvider):
         """
         return True
 
+    def _apply_reasoning(self, params: dict[str, Any], reasoning_effort: str | None) -> None:
+        """Set how much the model reasons, in place: the same on every path.
+
+        ``reasoning_effort`` goes as given ("none" included, which OpenAI's API takes
+        as off). A server at ``base_url`` that is not OpenAI's runs open models whose
+        chat template leaves thinking on unless told otherwise, so with no effort, or
+        "none", it is also told off through the template. Mistral models refuse both.
+        """
+        if "mistral" in self.model.lower():
+            return
+        if reasoning_effort in (None, "none") and self.base_url is not None:
+            params["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+        if reasoning_effort:
+            params["reasoning_effort"] = reasoning_effort
+
+    async def _create(self, params: dict[str, Any]) -> Any:
+        """One request; asked again without ``reasoning_effort`` when the model refuses it."""
+        try:
+            return await self.client.chat.completions.create(**params)
+        except Exception as exc:
+            if "reasoning_effort" not in params or "reasoning_effort" not in str(exc):
+                raise
+            params.pop("reasoning_effort")
+            return await self.client.chat.completions.create(**params)
+
     async def _complete(
         self, messages: list[dict[str, Any]], system: str = "", **kwargs: Any
     ) -> tuple[str, dict[str, Any]]:
         full_messages = (
             [{"role": "system", "content": system}] if system else []
         ) + openai_messages(messages)
-        params = {
+        params: dict[str, Any] = {
             "model": self.model,
             "messages": full_messages,
             "max_completion_tokens": kwargs.get("max_tokens", 16384),
             **_temp_params(kwargs),
         }
-        reasoning_effort = kwargs.get("reasoning_effort")
-        if (
-            (reasoning_effort == "none" or reasoning_effort is None)
-            and self.base_url is not None
-            and "mistral" not in self.model.lower()
-        ):
-            params["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
-        if reasoning_effort and "mistral" not in self.model.lower():
-            params["reasoning_effort"] = reasoning_effort
-        try:
-            response = await self.client.chat.completions.create(**params)
-        except Exception as exc:
-            if reasoning_effort and "reasoning_effort" in str(exc):
-                params.pop("reasoning_effort", None)
-                response = await self.client.chat.completions.create(**params)
-            else:
-                raise
+        self._apply_reasoning(params, kwargs.get("reasoning_effort"))
+        response = await self._create(params)
         text = response.choices[0].message.content or ""
         usage = {
             "input_tokens": response.usage.prompt_tokens,
@@ -113,14 +123,16 @@ class OpenAIProvider(LLMProvider):
         ) + openai_messages(
             [_openai_tool_result_message(m) if m.get("role") == "tool" else m for m in messages]
         )
-        response = await self.client.chat.completions.create(
-            model=self.model,
-            messages=cast("list[ChatCompletionMessageParam]", full_messages),
-            tools=cast("list[ChatCompletionToolUnionParam]", _openai_tools(tools)),
-            tool_choice=kwargs.get("tool_choice", "auto"),
-            max_completion_tokens=kwargs.get("max_tokens", 16384),
+        params: dict[str, Any] = {
+            "model": self.model,
+            "messages": cast("list[ChatCompletionMessageParam]", full_messages),
+            "tools": cast("list[ChatCompletionToolUnionParam]", _openai_tools(tools)),
+            "tool_choice": kwargs.get("tool_choice", "auto"),
+            "max_completion_tokens": kwargs.get("max_tokens", 16384),
             **_temp_params(kwargs),
-        )
+        }
+        self._apply_reasoning(params, kwargs.get("reasoning_effort"))
+        response = await self._create(params)
         message = response.choices[0].message
         raw_calls = getattr(message, "tool_calls", None) or []
         tool_calls = [
@@ -172,17 +184,8 @@ class OpenAIProvider(LLMProvider):
             "stream_options": {"include_usage": True},
             **_temp_params(kwargs),
         }
-        reasoning_effort = kwargs.get("reasoning_effort")
-        if reasoning_effort and "mistral" not in self.model.lower():
-            params["reasoning_effort"] = reasoning_effort
-        try:
-            stream = await self.client.chat.completions.create(**params)
-        except Exception as exc:
-            if reasoning_effort and "reasoning_effort" in str(exc):
-                params.pop("reasoning_effort", None)
-                stream = await self.client.chat.completions.create(**params)
-            else:
-                raise
+        self._apply_reasoning(params, kwargs.get("reasoning_effort"))
+        stream = await self._create(params)
         async with stream as s:
             async for chunk in s:
                 delta = chunk.choices[0].delta.content if chunk.choices else None

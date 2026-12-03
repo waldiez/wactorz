@@ -27,6 +27,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **"No reasoning" reaches Ollama, and OpenAI and NVIDIA NIM when tools are offered.** A request that asks for no reasoning (`reasoning_effort="none"`, as routing, Gmail and Calendar do) now sends `think: false` to Ollama, on every path; a model that cannot think accepts it. The tool-calling path of OpenAI and NIM now sends the same reasoning settings as their other paths, the chat-template switch for an OpenAI-compatible server included, with the same retry when a model refuses an effort. A thinking model asked for a short answer no longer spends it on reasoning there.
+
 - **The output limit a request asks for reaches Ollama, and Gemini's streamed answers.** Ollama takes it as `options.num_predict` and its default is no limit, so it was never sent and a classifier asking for one word got as many as the model liked; a Gemini stream was the one Gemini path without `max_output_tokens`. With no limit asked for, Ollama's own default still applies.
 
 - **On Python 3.11, a deploy or a repair no longer leaves the old program running beside the new one.** A generated agent's `process()` ran under `asyncio.wait_for`, which on 3.11 loses a cancellation that arrives as the call finishes; a `process()` with nothing to wait on is almost always finishing, so the old loop could outlive the swap and go on calling the old program, and what it held could be copied one step out of date. It now runs under a bounded wait that hands every cancellation on, as the LLM calls already did.

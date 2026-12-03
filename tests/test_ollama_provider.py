@@ -243,6 +243,43 @@ class OllamaTokenLimitTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[0]["json"]["options"], {"temperature": 0.2, "num_predict": 300})
 
 
+class OllamaThinkTest(unittest.IsolatedAsyncioTestCase):
+    """ "No reasoning" reaches Ollama as ``think: false``, on every path; nothing else is sent.
+
+    Off is accepted by a model that cannot think; on is refused by one, so a level
+    asked for is not sent, and an unset effort leaves the model's own default.
+    """
+
+    async def _sent(self, **kwargs: Any) -> list[dict[str, Any]]:
+        calls: list[dict[str, Any]] = []
+        provider = OllamaProvider(model="qwen3", base_url="http://ollama.local")
+        asked = [{"role": "user", "content": "ping"}]
+        answered = _FakeSession(_FakeResponse(json_data={"message": {"content": "hi"}}), calls)
+        with patch.object(aiohttp, "ClientSession", lambda *a, **k: answered):
+            await provider.complete(messages=asked, **kwargs)
+            await provider.complete_with_tools(messages=asked, tools=[], **kwargs)
+        streamed = _FakeSession(_FakeResponse(content_chunks=[b'{"done":true}']), calls)
+        with patch.object(aiohttp, "ClientSession", lambda *a, **k: streamed):
+            async for _ in provider.stream(messages=asked, **kwargs):
+                pass
+        return [call["json"] for call in calls]
+
+    async def test_no_reasoning_is_think_false_on_every_path(self) -> None:
+        sent = await self._sent(reasoning_effort="none")
+
+        self.assertEqual([body.get("think") for body in sent], [False, False, False])
+
+    async def test_an_unset_effort_leaves_the_models_default(self) -> None:
+        sent = await self._sent()
+
+        self.assertFalse(any("think" in body for body in sent))
+
+    async def test_a_level_is_not_sent_since_a_model_that_cannot_think_refuses_it(self) -> None:
+        sent = await self._sent(reasoning_effort="high")
+
+        self.assertFalse(any("think" in body for body in sent))
+
+
 class OllamaErrorTest(unittest.IsolatedAsyncioTestCase):
     """HTTP failures must surface, not be read as an empty reply.
 

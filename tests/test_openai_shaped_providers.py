@@ -245,3 +245,98 @@ class TestNimStream:
     def test_the_provider_accepts_block_content(self) -> None:
         assert NIMProvider.supports_blocks() is True
         assert OpenAIProvider.supports_blocks() is True
+
+
+# ── "No reasoning", asked for on every path ──────────────────────────────────
+
+CUSTOM_SERVER = "http://vllm.local:8000/v1"
+OFF = {"chat_template_kwargs": {"enable_thinking": False}}
+ASKED = [{"role": "user", "content": "x"}]
+
+
+async def _every_path(
+    provider: Any, completions: _Completions, **kwargs: Any
+) -> list[dict[str, Any]]:
+    """Each path's request, made once with ``kwargs``: complete, then tools, then stream."""
+    await provider._complete(ASKED, **kwargs)
+    await provider._complete_with_tools(ASKED, [{"name": "look"}], **kwargs)
+    await _collect(provider._stream(ASKED, **kwargs))
+    return completions.calls
+
+
+def _answers() -> _Completions:
+    return _Completions(
+        _response("ok", usage=_usage(1, 1)),
+        _response("ok", usage=_usage(1, 1)),
+        _Stream([_chunk("ok"), _usage_chunk(1, 1)]),
+    )
+
+
+class TestReasoningOffOnEveryPath:
+    async def test_openai_is_told_none_on_every_path(self) -> None:
+        completions = _answers()
+
+        calls = await _every_path(
+            _openai("gpt-5.4-mini", None, completions), completions, reasoning_effort="none"
+        )
+
+        assert [call.get("reasoning_effort") for call in calls] == ["none"] * 3
+        # OpenAI's own API takes "none"; the chat-template switch is for other servers.
+        assert not any("extra_body" in call for call in calls)
+
+    async def test_a_custom_server_is_told_off_through_its_template_on_every_path(self) -> None:
+        completions = _answers()
+
+        calls = await _every_path(
+            _openai("qwen3-8b", CUSTOM_SERVER, completions), completions, reasoning_effort="none"
+        )
+
+        assert [call.get("extra_body") for call in calls] == [OFF] * 3
+
+    async def test_nim_is_told_off_on_every_path(self) -> None:
+        completions = _answers()
+
+        calls = await _every_path(
+            _nim("deepseek-ai/deepseek-r1", completions), completions, reasoning_effort="none"
+        )
+
+        assert [call.get("extra_body") for call in calls] == [OFF] * 3
+
+    async def test_an_effort_asked_for_reaches_every_path(self) -> None:
+        completions = _answers()
+
+        calls = await _every_path(
+            _openai("gpt-5.4-mini", None, completions), completions, reasoning_effort="high"
+        )
+
+        assert [call.get("reasoning_effort") for call in calls] == ["high"] * 3
+
+    async def test_with_no_effort_asked_for_openai_is_sent_none_of_it(self) -> None:
+        completions = _answers()
+
+        calls = await _every_path(_openai("gpt-5.4-mini", None, completions), completions)
+
+        assert not any("reasoning_effort" in call or "extra_body" in call for call in calls)
+
+    async def test_mistral_is_sent_neither_knob_on_any_path(self) -> None:
+        completions = _answers()
+
+        calls = await _every_path(
+            _openai("mistral-large", CUSTOM_SERVER, completions),
+            completions,
+            reasoning_effort="none",
+        )
+
+        assert not any("reasoning_effort" in call or "extra_body" in call for call in calls)
+
+    async def test_a_refused_effort_is_asked_again_without_it_on_the_tool_path(self) -> None:
+        completions = _Completions(
+            RuntimeError("Unrecognized request argument supplied: reasoning_effort"),
+            _response("ok", usage=_usage(1, 1)),
+        )
+        provider = _openai("gpt-4o", None, completions)
+
+        await provider._complete_with_tools(ASKED, [{"name": "look"}], reasoning_effort="high")
+
+        assert completions.calls[0]["reasoning_effort"] == "high"
+        assert "reasoning_effort" not in completions.calls[1]

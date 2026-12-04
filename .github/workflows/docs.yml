@@ -11,14 +11,13 @@ on:
       - 'frontend/**'
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the built docs to gh-pages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,13 +49,16 @@ jobs:
           publish_branch: gh-pages
           force_orphan: true
 
-      - name: Trigger waldiez docs rebuild
+      # waldiez/docs assembles docs.waldiez.io from gh-pages. The docs are published by now: a notice that fails is
+      # a warning, not a failed run, and waldiez/docs also rebuilds daily, so a missed notice reaches the site by the
+      # next day.
+      - name: Tell waldiez/docs
         env:
-          DISPATCH_TOKEN: ${{ secrets.WALDIEZ_DISPATCH_TOKEN }}
+          # The token can do one thing, tell waldiez/docs to rebuild; it needs no environment to fence it.
+          GH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }} # zizmor: ignore[secrets-outside-env]
         run: |
-          curl -X POST \
-            -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
-            -H "Accept: application/vnd.github.v3+json" \
-            https://api.github.com/repos/waldiez/waldiez/dispatches \
-            -d '{"event_type":"wactorz-docs-updated"}'
-
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No DOCS_DISPATCH_TOKEN: waldiez/docs not told (its daily run will pick this up)"
+          elif ! gh api repos/waldiez/docs/dispatches -f event_type=docs-updated; then
+            echo "::warning::Telling waldiez/docs failed (its daily run will pick this up)"
+          fi

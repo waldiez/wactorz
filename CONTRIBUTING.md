@@ -31,7 +31,8 @@ make build-frontend
 # Docs (optional — only needed if you change docs/ source files)
 # make docs-build    → regenerates static/docs/ (guide + reference pages)
 # API reference docs (JS/Python) are not committed; they are built
-# by CI and published to https://waldiez.github.io/wactorz/api/
+# by CI and published to https://docs.waldiez.io/wactorz/api/python/
+# and https://docs.waldiez.io/wactorz/api/js/
 ```
 
 **Dependencies.** `pyproject.toml` keeps ranges, because Wactorz is installed as

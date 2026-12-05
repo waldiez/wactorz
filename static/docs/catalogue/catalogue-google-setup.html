@@ -139,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group" open>
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -207,7 +208,7 @@ Add this exact <strong>Authorized redirect URI</strong> (both agents use it):</p
 
 <p>Copy the <strong>Client ID</strong> and <strong>Client secret</strong> — one client can serve both agents.</p>
 <h2 id="4-configure-env">4. Configure <code>.env</code></h2>
-<p>Fill in the Google section at the bottom of <code>.env</code> (see <code>.env.template</code>):</p>
+<p>Fill in the Google settings in <code>.env</code> (they are under "Catalogue agents" in <code>.env.template</code>):</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Calendar</span>
 <span class="nv">CALENDAR_MCP_CLIENT_ID</span><span class="o">=</span>...apps.googleusercontent.com
 <span class="nv">CALENDAR_MCP_CLIENT_SECRET</span><span class="o">=</span>GOCSPX-...
@@ -218,7 +219,7 @@ Add this exact <strong>Authorized redirect URI</strong> (both agents use it):</p
 </code></pre></div>
 
 <p>URL, redirect URI, scopes and token-file paths all have sensible defaults — override them
-via the commented keys in <code>.env.template</code> only if needed. Leaving a section blank disables
+only if needed (<a href="../guide/configuration.html#catalogue-agents">Configuration</a> lists them). Leaving a section blank disables
 that agent. <strong>Never commit <code>.env</code> or real secrets.</strong></p>
 <h2 id="5-log-in-once">5. Log in once</h2>
 <p>Run the one-time login. It opens a browser for consent and stores the token under

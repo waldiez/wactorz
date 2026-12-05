@@ -810,6 +810,17 @@ class Dashboard:
             stops.append((focus["what"], focus["shown"]))
         return stops
 
+    def choose_theme(self, theme: str) -> Dashboard:
+        """Draw the dashboard in ``theme``, picked by its name in Settings → Appearance as a
+        person picks it, and wait until the page carries it.
+        """
+        self.show("settings")
+        self.page.get_by_role("link", name=re.compile(r"^Appearance")).click()
+        themes = self.page.get_by_role("radiogroup", name="Theme", exact=True)
+        themes.get_by_role("radio", name=theme, exact=True).click()
+        self.page.locator(f'html[data-theme="{theme.lower()}"]').wait_for(state="attached")
+        return self
+
     def accessibility_findings(self) -> list[str]:
         """What fails WCAG 2.2 AA on screen now: axe's findings nobody accepted, controls too
         small, fields with a faint edge, and content cut off at the window's edge.

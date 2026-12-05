@@ -109,6 +109,8 @@ export interface AppEventMap {
     "af-mute-changed": { muted: boolean };
     /** A choice in Settings → Sound changed: what shows the sound's state draws it again. */
     "af-sound-changed": void;
+    /** The theme chosen in Settings → Appearance changed: the page is drawn in it again. */
+    "af-theme-changed": void;
 }
 
 /** Dispatch an application event; the detail argument is required iff the map entry isn't `void`. */

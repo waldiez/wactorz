@@ -253,8 +253,8 @@
   font-weight: 600;
   line-height: 18px;
   text-align: center;
-  color: var(--af-text-on-light);
-  background: var(--af-info-strong);
+  color: var(--af-count-text);
+  background: var(--af-count-fill);
   border-radius: 9px;
 }
 .af-screen-reader {

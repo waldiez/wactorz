@@ -68,6 +68,7 @@ import { ActorSync } from "./agents/actorSync";
 import { createDeletionGuard, tombstoneWiped, type DeletionGuard } from "./agents/deletionGuard";
 import { NodePresence } from "./agents/nodePresence";
 import { startRouter } from "./router";
+import { followTheme } from "./ui/shell/theme";
 import type { QuestionLedger } from "./io/openQuestions";
 import { STALE_MS } from "./agents/liveness";
 
@@ -609,6 +610,7 @@ export function createApp(replaced: Partial<AppParts> = {}): App {
     const stopRouter = startRouter();
     const app = buildServices(parts, ws, router);
     wireAll(app);
+    const stopTheme = followTheme();
     const stopDucking = ambient.followSpeech();
     const stopMuting = ambient.followMute();
 
@@ -635,6 +637,7 @@ export function createApp(replaced: Partial<AppParts> = {}): App {
         app.listeners.off();
         running.stopVoice?.();
         running.stopPanels?.();
+        stopTheme();
         stopDucking();
         stopMuting();
         stopWatching();

@@ -32,7 +32,7 @@
 
     <!-- ── Theme / PWA ──────────────────────────────────────────────────────── -->
     <meta name="theme-color"                        content="#050818" />
-    <meta name="color-scheme"                       content="dark" />
+    <meta name="color-scheme"                       content="dark light" />
     <meta name="mobile-web-app-capable"             content="yes" />
     <meta name="apple-mobile-web-app-capable"       content="yes" />
     <meta name="apple-mobile-web-app-title"         content="Wactorz" />
@@ -47,6 +47,24 @@
     <link rel="icon" href="./icon.png" type="image/png" sizes="512x512" />
     <!-- crossorigin: send the ingress auth cookie, else HA ingress 401s the manifest -->
     <link rel="manifest"         href="./site.webmanifest" crossorigin="use-credentials" />
+
+    <!-- ── Theme, before the first paint ─────────────────────────────────── -->
+    <!-- The choice config/themePrefs.ts keeps, put on the page before anything is
+         drawn, so a light theme does not flash dark first; ui/shell/theme.ts takes
+         over once the app starts. Nonced at serve time like the script below. -->
+    <script>
+      try {
+        var theme = localStorage.getItem("wactorz.theme");
+        if (theme === "system") {
+          theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        if (theme && /^[a-z-]+$/.test(theme)) {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch (e) {
+        /* no storage: the default theme */
+      }
+    </script>
   </head>
   <body>
     <script type="module" src="/src/main.ts"></script>

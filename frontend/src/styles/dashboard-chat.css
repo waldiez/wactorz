@@ -78,7 +78,6 @@
   cursor: pointer;
   flex-shrink: 0;
   max-width: 140px;
-  color-scheme: dark;
 }
 .af-target-select option {
   background: var(--af-surface-raised);

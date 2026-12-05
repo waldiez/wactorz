@@ -56,11 +56,45 @@ function withoutComments(text: string): string {
     return text.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/(^|[^:"'`])\/\/[^\n]*/g, blank);
 }
 
-/** The `:root { … }` token block of base.css. */
-function tokenBlock(): string {
+/** The block of base.css that opens with `opening`, through its closing brace; empty if none. */
+function blockAt(opening: string): string {
     const base = STYLES["../styles/base.css"] ?? "";
-    const start = base.indexOf(":root {");
-    return base.slice(start, base.indexOf("}", start) + 1);
+    const start = base.indexOf(opening);
+    return start < 0 ? "" : base.slice(start, base.indexOf("}", start) + 1);
+}
+
+/** The `:root { … }` token block of base.css: the dark theme, and every token's first value. */
+function tokenBlock(): string {
+    return blockAt(":root {");
+}
+
+/** The names of the themes with a block of their own, `:root[data-theme="…"]`. */
+function themeNames(): string[] {
+    const base = STYLES["../styles/base.css"] ?? "";
+    return [...base.matchAll(/:root\[data-theme="([\w-]+)"\] \{/g)].map(m => m[1] ?? "");
+}
+
+/** The block of the theme `name`. */
+function themeBlock(name: string): string {
+    return blockAt(`:root[data-theme="${name}"] {`);
+}
+
+/** Every token block: the dark one, then each theme's. */
+function tokenBlocks(): string[] {
+    return [tokenBlock(), ...themeNames().map(themeBlock)];
+}
+
+/** `text` with every token block blanked, line breaks kept. */
+function withoutTokenBlocks(text: string): string {
+    return tokenBlocks().reduce(
+        (rest, block) => rest.replace(withoutComments(block), withoutComments(block).replace(/[^\n]/g, " ")),
+        text,
+    );
+}
+
+/** The `--af-` names a block sets. */
+function namesIn(block: string): string[] {
+    return [...block.matchAll(/(--af-[\w-]+)\s*:/g)].map(m => m[1] ?? "");
 }
 
 /** Every literal colour in `text`, with its line. */
@@ -91,8 +125,7 @@ describe("colours are tokens", () => {
         for (const [file, raw] of Object.entries(STYLES)) {
             let text = withoutComments(raw);
             if (file.endsWith("/base.css")) {
-                const block = tokenBlock();
-                text = text.replace(withoutComments(block), withoutComments(block).replace(/[^\n]/g, " "));
+                text = withoutTokenBlocks(text);
             }
             for (const { line, literal } of literals(text, true)) {
                 stray.push(`${file}:${line} ${literal}`);
@@ -120,15 +153,15 @@ describe("colours are tokens", () => {
     });
 
     it("no colour token's name is set anywhere else, for layout or anything", () => {
-        const colours = new Set([...tokenBlock().matchAll(/(--af-[\w-]+)\s*:/g)].map(m => m[1]));
+        const colours = new Set(namesIn(tokenBlock()));
         const reused: string[] = [];
         for (const [file, raw] of Object.entries(STYLES)) {
             let text = withoutComments(raw);
             if (file.endsWith("/base.css")) {
-                text = text.replace(withoutComments(tokenBlock()), "");
+                text = withoutTokenBlocks(text);
             }
             for (const [, name] of text.matchAll(/(--af-[\w-]+)\s*:/g)) {
-                if (colours.has(name)) {
+                if (colours.has(name ?? "")) {
                     reused.push(`${file}: ${name}`);
                 }
             }
@@ -156,18 +189,38 @@ describe("colours are tokens", () => {
         const missing = [...used].filter(name => !defined.has(name) && !local.has(name));
         expect(missing).toEqual([]);
     });
+
+    it("there is a light theme beside the dark one", () => {
+        expect(themeNames()).toContain("light");
+    });
+
+    it("a theme sets only tokens the dark block defines, each once, and its colour-scheme", () => {
+        const defined = new Set(namesIn(tokenBlock()));
+        for (const name of themeNames()) {
+            const names = namesIn(themeBlock(name));
+            expect(
+                names.filter(n => !defined.has(n)),
+                name,
+            ).toEqual([]);
+            expect(names.length, `${name} names a token twice`).toBe(new Set(names).size);
+            expect(themeBlock(name), name).toMatch(/color-scheme:\s*(light|dark);/);
+        }
+    });
 });
 
 type Rgba = [number, number, number, number];
 
-/** The token block's values, references resolved. */
-function tokenValues(): Map<string, string> {
-    const raw = new Map(
-        [...tokenBlock().matchAll(/(--af-[\w-]+)\s*:\s*([^;]+);/g)].map(m => [
-            m[1] ?? "",
-            (m[2] ?? "").trim(),
-        ]),
-    );
+/** The values a block sets, by name, as written. */
+function valuesIn(block: string): [string, string][] {
+    return [...block.matchAll(/(--af-[\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1] ?? "", (m[2] ?? "").trim()]);
+}
+
+/** A theme's values, the dark block's under its own, references resolved within the theme. */
+function tokenValues(theme: string): Map<string, string> {
+    const raw = new Map([
+        ...valuesIn(tokenBlock()),
+        ...(theme === "dark" ? [] : valuesIn(themeBlock(theme))),
+    ]);
     const resolve = (value: string, depth = 0): string =>
         depth > 8
             ? value
@@ -229,7 +282,7 @@ function allRules(): { file: string; selector: string; declarations: Map<string,
 
 /** The tokens made for words: a `color:` names one of these and nothing else. */
 const TEXT_ROLE =
-    /^--af-(text(-[\w-]+)?|info(-strong|-pale)?|success(-strong)?|warning(-strong)?|caution|danger(-strong)?|highlight(-strong)?|focus|neutral|toast-[\w-]+-(badge|initials))$/;
+    /^--af-(text(-[\w-]+)?|info(-strong|-pale)?|success(-strong)?|warning(-strong)?|caution|danger(-strong)?|highlight(-strong)?|focus|neutral|count-text|toast-[\w-]+-(badge|initials))$/;
 
 /** The states a rule can be for, which must look different from the rule without them. */
 const STATE = /:hover|:active|:focus(-visible|-within)?|:checked/g;
@@ -267,8 +320,8 @@ describe("colours used for what they are for", () => {
     });
 });
 
-describe("colour contrast", () => {
-    const tokens = tokenValues();
+describe.each(["dark", ...themeNames()])("colour contrast, %s theme", theme => {
+    const tokens = tokenValues(theme);
     const colour = (name: string): Rgba => parse(tokens.get(name) ?? "");
     const bg = colour("--af-bg");
     const glass = over(colour("--af-surface"), bg);
@@ -324,6 +377,10 @@ describe("colour contrast", () => {
         "--af-warning-emphasis-hover",
     ])("white text keeps 4.5:1 on %s", name => {
         expect(contrast(colour("--af-text-on-accent"), colour(name))).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("a tab's count keeps 4.5:1 on its fill", () => {
+        expect(contrast(colour("--af-count-text"), colour("--af-count-fill"))).toBeGreaterThanOrEqual(4.5);
     });
 
     it.each(["chat", "spawn", "error", "warning", "welcome", "system"])(

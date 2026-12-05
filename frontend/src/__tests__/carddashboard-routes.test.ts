@@ -167,7 +167,7 @@ describe("CardDashboard and the address", () => {
         });
 
         expect(byRole(document, "region", "Avatars")).toBeTruthy();
-        expect(allByRole(byRole(document, "navigation", "Settings sections"), "link")).toHaveLength(5);
+        expect(allByRole(byRole(document, "navigation", "Settings sections"), "link")).toHaveLength(6);
     });
 
     it("takes a tab hidden in Settings out of the header at once, and it still opens by its address", () => {

@@ -6,6 +6,7 @@ import { DEVICES_TAB } from "../../config/hiddenTabs";
 import type { SettingsSection } from "../../types/settings";
 import type { IconName } from "../shell/icons";
 import { BUILTIN_VIEWS, SETTINGS_VIEW, type View } from "../shell/types";
+import { appearanceSection } from "./appearance";
 import { avatarsSection } from "./avatars";
 import { noticesSection } from "./notices";
 import { SettingsView } from "./SettingsView";
@@ -43,6 +44,7 @@ export function dashboardSettings(host: DashboardSettingsHost): SettingsView {
             haConfigured: () => host.haConfigured(),
             changed: () => host.tabsChanged(),
         }),
+        appearanceSection(),
         avatarsSection(),
         noticesSection(),
         soundSection(),

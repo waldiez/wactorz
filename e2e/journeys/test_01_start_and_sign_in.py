@@ -69,6 +69,19 @@ def test_every_view_passes_axe(dashboard: browser.Dashboard) -> None:
     )
 
 
+def test_every_view_passes_axe_in_the_light_theme(dashboard: browser.Dashboard) -> None:
+    # Colour contrast is where a theme can fail, and only a real browser judges it.
+    dashboard.choose_theme("Light")
+    try:
+        found = {view: dashboard.show(view).accessibility_findings() for view in browser.VIEWS}
+    finally:
+        dashboard.choose_theme("Dark")
+
+    assert not any(found.values()), "\n".join(
+        f"{view}: {line}" for view, lines in found.items() for line in lines
+    )
+
+
 def test_every_view_passes_at_every_narrow_size(dashboard: browser.Dashboard) -> None:
     # A phone, a tablet, and the width WCAG's reflow asks for: the header gives
     # its views' words up and then moves views into More, and nothing may run

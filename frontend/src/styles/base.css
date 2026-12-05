@@ -20,6 +20,8 @@
    only on an -emphasis fill, which holds 4.5:1 in every state. A -solid fill
    is for strips, bars, dots and gradients, and carries no text. */
 :root {
+  color-scheme: dark; /* the browser's own parts: scrollbars, form controls */
+
   /* Text, strongest to faintest. */
   --af-text-on-accent: #fff; /* on an -emphasis fill or an avatar: white in every theme */
   --af-text-strong: #fff; /* hover, selected, pressed */
@@ -113,6 +115,9 @@
   --af-focus-line: rgba(56, 189, 248, 0.5);
   --af-neutral: #94a3b8; /* unknown, not yet heard from */
   --af-neutral-solid: #4b5563; /* stopped */
+  /* A count on a tab (questions waiting): its fill, and the text on it. */
+  --af-count-fill: var(--af-info-strong);
+  --af-count-text: var(--af-text-on-light);
 
   /* Categories: told apart from each other, with no state. */
   --af-series-1: #3987e5;
@@ -169,6 +174,88 @@
   --af-toast-system-initials: var(--af-text-on-accent);
   --af-toast-system-badge: #818cf8;
   --af-toast-system-badge-bg: rgba(99, 102, 241, 0.15);
+}
+
+/* The light theme: the same names, dark on light. A theme block names only the
+   tokens whose value differs; the rest keep the dark block's. The same checks
+   (colourTokens.test.ts) run over every theme. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --af-text-strong: #050a1a;
+  --af-text: #1b2338;
+  --af-text-muted: rgba(15, 23, 42, 0.8);
+  --af-text-soft: rgba(15, 23, 42, 0.72);
+  --af-text-dim: rgba(15, 23, 42, 0.66);
+  --af-text-disabled: rgba(15, 23, 42, 0.35);
+  --af-text-hint: #3858a8;
+
+  --af-line-strong: rgba(15, 23, 42, 0.22);
+  --af-line: rgba(15, 23, 42, 0.14);
+  --af-line-faint: rgba(15, 23, 42, 0.08);
+  --af-field-line: rgba(15, 23, 42, 0.5);
+  --af-fill-strong: rgba(15, 23, 42, 0.1);
+  --af-fill: rgba(15, 23, 42, 0.06);
+  --af-fill-faint: rgba(15, 23, 42, 0.035);
+  --af-wash: rgba(15, 23, 42, 0.02);
+  --af-control: rgba(15, 23, 42, 0.6);
+  --af-waiting-dot: rgba(15, 23, 42, 0.5);
+
+  --af-bg: #eef1f8;
+  --af-surface-bar: rgba(255, 255, 255, 0.92);
+  --af-surface: rgba(255, 255, 255, 0.75);
+  --af-surface-solid: rgba(255, 255, 255, 0.95);
+  --af-surface-raised: #ffffff;
+  --af-surface-overlay: rgba(255, 255, 255, 0.98);
+  --af-toast-surface: rgba(255, 255, 255, 0.97);
+  --af-card-from: rgba(255, 255, 255, 0.85);
+  --af-card-to: rgba(232, 238, 252, 0.95);
+  --af-node: #ffffff;
+  --af-node-source: #f4f0ff;
+  --af-node-ring: #eef1f8;
+  --af-scrim: rgba(15, 23, 42, 0.45);
+  --af-shade: rgba(15, 23, 42, 0.06);
+  --af-shadow: rgba(15, 23, 42, 0.18);
+
+  --af-info: #1d4ed8;
+  --af-info-strong: #1e3a8a;
+  --af-info-pale: #172554;
+  --af-info-subtle: rgba(37, 99, 235, 0.1);
+  --af-info-muted: rgba(37, 99, 235, 0.16);
+  --af-info-line: rgba(37, 99, 235, 0.3);
+  --af-info-line-strong: rgba(37, 99, 235, 0.55);
+  --af-success: #036b4e;
+  --af-success-strong: #064e3b;
+  --af-success-subtle: rgba(16, 185, 129, 0.1);
+  --af-success-muted: rgba(16, 185, 129, 0.2);
+  --af-success-line: rgba(5, 150, 105, 0.4);
+  --af-success-line-strong: rgba(5, 150, 105, 0.75);
+  --af-warning: #92400e;
+  --af-warning-strong: #78350f;
+  --af-warning-subtle: rgba(245, 158, 11, 0.14);
+  --af-warning-line: rgba(217, 119, 6, 0.45);
+  --af-caution: #ad3a0a;
+  --af-danger: #b91c1c;
+  --af-danger-strong: #7f1d1d;
+  --af-danger-subtle: rgba(239, 68, 68, 0.1);
+  --af-danger-muted: rgba(239, 68, 68, 0.2);
+  --af-danger-line: rgba(220, 38, 38, 0.4);
+  --af-danger-line-strong: rgba(220, 38, 38, 0.65);
+  --af-critical: #e11d48;
+  --af-critical-subtle: rgba(225, 29, 72, 0.08);
+  --af-highlight: #6d28d9;
+  --af-highlight-strong: #4c1d95;
+  --af-highlight-subtle: rgba(139, 92, 246, 0.12);
+  --af-highlight-line: rgba(124, 58, 237, 0.4);
+  --af-focus: #0369a1;
+  --af-focus-subtle: rgba(3, 105, 161, 0.08);
+  --af-focus-line: rgba(3, 105, 161, 0.5);
+  --af-neutral: #475569;
+  --af-neutral-solid: #94a3b8;
+  --af-count-fill: var(--af-info-emphasis);
+  --af-count-text: var(--af-text-on-accent);
+
+  --af-toast-system-badge: #4338ca;
 }
 
 /* Text fields mark focus with a ring as well as their border colour: a border

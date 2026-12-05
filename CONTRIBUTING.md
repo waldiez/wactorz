@@ -13,7 +13,10 @@ First off — thank you. Wactorz is built in the open and every contribution mat
 ## Development Setup
 
 ```bash
-git clone https://github.com/waldiez/wactorz
+# --filter=blob:none: every commit and branch, with older versions of files
+# fetched only when something reads them (a log of a file, a checkout of an old
+# commit). A fraction of a full clone's download.
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 
 # Python (editable install with all extras and dev tooling). With uv on PATH

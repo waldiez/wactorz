@@ -1371,7 +1371,7 @@ The [installation guide](development.md) is the full version of this section, wi
 Wactorz needs Python 3.11 or later.
 
 ```bash
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 python3 -m venv .venv
 

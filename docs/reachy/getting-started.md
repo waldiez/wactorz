@@ -25,7 +25,7 @@ commands into a terminal and editing a text file.
 ## 1. Install Wactorz with Reachy's packages
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 uv sync --locked --extra anthropic --extra reachy
 ```

@@ -32,7 +32,7 @@ says when the larger one is the one to pull.
 ### Steps
 
 ```bash
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 cp .env.template .env
 nano .env           # set LLM_API_KEY at minimum
@@ -306,18 +306,32 @@ contact unless `DEPLOY_STRICT_HOST_KEYS=1`. Full details in
 Wactorz can send REST commands to Home Assistant and receive automations.
 
 ```yaml
-# infra/homeassistant/configuration.yaml
+# configuration.yaml in Home Assistant
 rest_command:
   wactorz_chat:
-    url: "http://wactorz-python:8000/api/chat"
+    # The REST port. From a Home Assistant on the compose network (the `full`
+    # profile) the app is `wactorz-python`; from anywhere else, the host's
+    # address, with REST_EXTERNAL_PORT published beyond 127.0.0.1.
+    url: "http://wactorz-python:8000/chat"
     method: POST
     content_type: "application/json"
+    headers:
+      X-API-Key: !secret wactorz_api_key
     # The endpoint reads `message`, plus an optional `agent_name` that defaults
     # to the orchestrator. Add `"agent_name": "<name>"` to address one agent.
-    payload: '{"message":"{{ message }}"}'
+    payload: '{"message": {{ message | tojson }}}'
+    # The reply comes back once the agent has answered, which can take longer
+    # than Home Assistant's default of 10 seconds.
+    timeout: 120
 ```
 
-Set `HA_URL` and `HA_TOKEN` in `.env`.
+```yaml
+# secrets.yaml in Home Assistant: the API_KEY the app runs with
+# (`docker compose exec wactorz-python cat /run/wactorz/api_key` without one in .env).
+wactorz_api_key: "paste-the-key-here"
+```
+
+Set `HA_URL` and `HA_TOKEN` in `.env` for the other direction, Wactorz calling Home Assistant.
 
 ---
 

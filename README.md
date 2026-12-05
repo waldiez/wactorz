@@ -75,10 +75,14 @@ The most predictable first run uses Docker Compose. You need Git, Docker with th
 Compose plugin, and an API key for your chosen model provider.
 
 ```bash
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 cp .env.template .env
 ```
+
+`--depth 1` fetches the current version without the project's history, which is most
+of a full clone's size; `git pull` still updates it, and `git fetch --unshallow` brings
+the history in later if you want it.
 
 Open `.env` and set at least these values:
 

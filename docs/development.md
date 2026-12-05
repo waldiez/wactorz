@@ -30,7 +30,7 @@ pip install "wactorz[all] @ git+https://github.com/waldiez/wactorz.git"
 #### From source (editable)
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 pip install -e ".[all]"
 ```
@@ -447,7 +447,7 @@ wactorz/                         ← repo root
 ### Editable install
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 make install-dev
 

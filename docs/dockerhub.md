@@ -135,6 +135,11 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:8888:8888"
+    # Everything Wactorz keeps: its database, agents, uploads, the packages
+    # agents install, and the certificate authority its nodes trust. In a volume,
+    # so it outlives the container: an update replaces the container.
+    volumes:
+      - wactorz-state:/app/state
     networks:
       - wactorz-net
     depends_on:
@@ -146,6 +151,7 @@ networks:
 
 volumes:
   mosquitto-data:
+  wactorz-state:
 ```
 
 The ports are published on this machine only (`127.0.0.1`). To reach the dashboard
@@ -191,7 +197,39 @@ Images are pulled automatically on first run.
 | Monitor UI | `http://localhost:8888` — sign in with the `API_KEY` from `.env` |
 | REST API | `http://localhost:8000` — send it as the `X-API-Key` header |
 
-To stop: `docker compose down`
+To stop: `docker compose down`. To update to the newest image:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+`docker compose down -v` also deletes the volumes, and with them everything Wactorz
+keeps: leave out `-v` unless that is what you want.
+
+### Upgrading a setup without the state volume
+
+Earlier versions of this page gave the `wactorz` service no `volumes:`, so its state
+lived inside the container, and the next `docker compose pull` and `up -d` replaces
+the container and loses it. To keep it, while the old container still exists, stop
+it (so the database is not copied halfway through a write), copy the state out, add the
+volume, and copy the state into the new container before it starts:
+
+```bash
+docker compose stop wactorz
+docker compose cp wactorz:/app/state ./state-backup
+```
+
+Add the two `wactorz-state` lines from the `compose.yaml` above (under the `wactorz`
+service, and under `volumes:` at the end), then:
+
+```bash
+docker compose up --no-start
+docker compose cp ./state-backup/. wactorz:/app/state
+docker compose up -d
+```
+
+Keep `state-backup` until the dashboard shows your agents again.
 
 ---
 
@@ -263,14 +301,27 @@ If `wactorz-net` already exists, the `network create` line will error — that i
 
 ### Step 4 — Start Wactorz
 
+Its state goes in a volume of its own, so that it outlives the container: an update
+replaces the container.
+
 ```powershell
+docker volume create wactorz-state
 docker run -d --name wactorz `
   --network wactorz-net `
   -p "127.0.0.1:8000:8000" `
   -p "127.0.0.1:8888:8888" `
   --env-file "${PWD}\.env" `
   -e MQTT_HOST=wactorz-mosquitto `
+  -v "wactorz-state:/app/state" `
   waldiez/wactorz:latest
 ```
+
+To update, remove the container and run the same `docker run` again after
+`docker pull waldiez/wactorz:latest`; the volume keeps everything. A container started
+before this page had the `-v` line keeps its state inside it: stop it and copy the state
+out first (`docker stop wactorz`, then `docker cp wactorz:/app/state .\state-backup`),
+then remove it, run the command above
+with `create` in place of `run -d`, copy the state in
+(`docker cp .\state-backup\. wactorz:/app/state`) and `docker start wactorz`.
 
 Open `http://localhost:8888` and sign in with the `API_KEY` from `.env`.

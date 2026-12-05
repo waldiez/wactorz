@@ -21,11 +21,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **The docs clone only what a reader needs.** Instructions for running Wactorz from the repository clone it with `--depth 1` (a few megabytes instead of the whole history), and those for working on it with `--filter=blob:none` (every commit and branch, older file contents fetched when read).
+
 - **The dashboard's colours are named for their jobs, and every text keeps 4.5:1.** Each colour is one token in `frontend/src/styles/base.css` (`--af-text-muted`, `--af-warning-subtle`, `--af-surface-overlay`...), so a theme can change them in one place; near-identical shades are merged, which leaves most views a shade different at most. White text now sits only on fills that keep it readable: the send buttons darken on hover instead of lightening, the stop button is a deeper amber, a notification's initials are dark on the warm avatars and white on a slightly deeper gradient on the cool ones, and the chat's back button is no longer below the contrast floor. A test refuses a colour written outside the tokens, and checks every text colour against every surface.
 
 - **A scheduled agent's manual trigger fires at once, and does not move the schedule.** `{"action": "trigger"}` publishes the fire (marked `manual`) before it replies "Manual trigger fired"; an interval still counts from the schedule's own last fire, as the trigger's description always said.
 
 ### Fixed
+
+- **The Docker Hub quickstart keeps Wactorz's state.** Its `compose.yaml` and `docker run` gave the app no volume, so its database, agents, uploads and certificate authority lived inside the container, and the update the docs describe (`docker compose pull`, then `up -d`) replaced the container and lost them. Both now put `/app/state` in a `wactorz-state` volume. **If you started from that page**, follow "Upgrading a setup without the state volume" in the Docker Hub guide before your next update: it stops the container, copies the state out, adds the volume and copies the state into it.
+
+- **The deployment guide's Home Assistant `rest_command` reaches Wactorz.** It sent no API key, which the compose stack always sets, and posted to `/api/chat` on port 8000: that path is the dashboard's, on its own port (8888), while port 8000, the REST interface, serves `/chat`. It now posts to `http://wactorz-python:8000/chat` with the key from Home Assistant's `secrets.yaml` and a timeout long enough for a reply, and escapes the message, so a quote in it no longer breaks the request.
 
 - **OpenAI-compatible servers (`OPENAI_URL`) are sent what they take.** A call that named no output limit was sent OpenAI's default of 16384 tokens, which a server whose model has a smaller context refuses on every call (vLLM: "cannot be greater than max_model_len"); a compatible server now gets a limit only when the call names one. A server that predates `max_completion_tokens` gets the limit again as `max_tokens`, and one without `stream_options` streams without it, each found once and remembered. The reference has a section on these servers: what is sent, and the flags vLLM needs for tools and reasoning.
 

@@ -74,6 +74,7 @@ NAV = [
             ("Prometheus", "prometheus.md"),
             ("Extensions", "extensions.md"),
             ("Deployment", "deployment.md"),
+            ("Configuration", "configuration.md"),
         ],
     ),
     (

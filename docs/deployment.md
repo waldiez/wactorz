@@ -152,62 +152,9 @@ See `ha-addon/wactorz/README.md` (or `ha-addon/wactorz-ultra/README.md` for the 
 
 ## Environment variables
 
-See `.env.template` for the full annotated list.  The most important ones:
-
-| Variable | Default | Notes |
-|---|---|---|
-| `LLM_PROVIDER` | `anthropic` | `anthropic` / `openai` / `ollama` / `gemini` / `nim` / `bedrock` |
-| `LLM_MODEL` | `claude-sonnet-4-6` | Any model ID |
-| `LLM_API_KEY` | _(required for cloud providers)_ | API key — not needed for Ollama only |
-| `OPENAI_URL` | _(unset)_ | Redirect `openai` provider to a compatible endpoint (vLLM, llama.cpp, Groq, Together, etc.); the reference's *OpenAI-compatible servers* says what is sent and what vLLM needs |
-| `LLM_COST_LIMIT_USD` | `0` (disabled) | Hard spend cap per period — set `0` to disable |
-| `LLM_COST_LIMIT_PERIOD` | `monthly` | Reset period: `daily`, `weekly`, or `monthly` |
-| `MQTT_HOST` | `localhost` | Use `mosquitto` inside Docker |
-| `MQTT_PORT` | `1883` | |
-| `MQTT_USERNAME` | `wactorz` | Broker username. Blank only for a broker of your own that takes anonymous connections |
-| `MQTT_PASSWORD` | _(none)_ | Broker password. **Required by docker compose** — the bundled broker refuses anonymous connections and compose refuses to start without it, rather than coming up open. Its password file is generated from these at container start, so there is no `mosquitto_passwd` step |
-| `PORT` | `8000` | Python REST API listen port |
-| `WS_PORT` / `MONITOR_PORT` | `8888` | Web UI / monitor server port |
-| `WACTORZ_STATE_DIR` | `./state` | Where all durable state lives — SQLite database, per-agent pickles, MQTT outbox. Set an absolute path when the working directory isn't durable (a container without a mounted volume loses it on restart); the Home Assistant add-on pins `/data/state`. `wactorz-reset` reads the same variable, so a wipe targets whatever the app is using |
-| `WACTORZ_DOCUMENT_DIRS` | your Documents folder | The folders an agent that converts files (the doc-to-pptx agent) may read from and write to, separated like `PATH`. Anything under `WACTORZ_STATE_DIR` stays out of reach whatever is named here. See [Doc → PPTX agent](catalogue-doc-to-pptx.md) |
-| `WACTORZ_PIP_ALLOW` | — | Packages an agent may have installed without the operator being asked, separated by commas or spaces, in addition to the built-in list. Anything else is asked about on the dashboard first; `/packages` shows the whole list. See [the packages an agent installs](remote-nodes.md#the-packages-an-agent-installs) |
-| `WACTORZ_PIP_INDEX_URL` | — | The package index every install uses, such as a private mirror. Unset, pip uses PyPI |
-| `WACTORZ_MODEL_CODE_NODE` | `sandbox` if there is one | The node code the model writes runs on when its spawn names none. Unset, it is the node named `sandbox` whenever one exists (see [a node on main's own machine](remote-nodes.md#a-node-on-mains-own-machine)), and main otherwise. `main` keeps such code on main |
-| `WACTORZ_MODEL_CODE_ON_MAIN` | `ask` | While the model's code goes to a node, what happens to a spawn the model wrote that names main: `ask` on the dashboard, `allow`, or `never` |
-| `WACTORZ_AGENTS` | — | Agents this deployment brings, as `package.module:attr` targets (an `Actor` subclass or a function declared with `@wactorz.agent`), comma separated. Supervised at startup beside the built-ins; see [Bringing your own agents](agents.md#bringing-your-own-agents) |
-| `WACTORZ_PIPELINES` | — | Pipelines this deployment brings, as `package.module:attr` targets of what `wactorz.pipeline()` returned, comma separated; their steps, schedule and rules are supervised at startup |
-| `WACTORZ_HA_AGENTS` | `auto` | Whether the Home Assistant agents start: `auto` starts them when `HA_URL` and `HA_TOKEN` are set, `on` and `off` decide outright |
-| `WACTORZ_EXTENSIONS` | — | Installed packages whose extensions, agents and pipelines are loaded: distribution names, comma separated, or `*` for all. Unset loads none, and each package left out is named once in the log and on the dashboard. What Wactorz ships always loads, and so do targets in `WACTORZ_AGENTS` and `WACTORZ_PIPELINES`. A node has its own list, `DEPLOY_<NODE>_EXTENSIONS`; see [Extensions](extensions.md) |
-| `WACTORZ_MINIMAL` | `0` | Start only the monitor, the dashboard and the agents this deployment brings: no orchestrator, catalogue or installer, so no model is needed. Same as `wactorz --minimal` |
-| `WACTORZ_ORCHESTRATOR` | — | What answers chat, as one `package.module:attr` target: an object implementing `wactorz.Orchestrator`, or a class or factory called with the actor registry to build one. In place of main (the default when main runs) and of the model-free orchestrator of the minimal profile; a target that cannot be loaded or is not an orchestrator refuses to start. See *Your own orchestrator* in the library guide |
-| `WACTORZ_TZ` | _(unset)_ | Override the timezone used in agents' date/time context (e.g. `Europe/Athens`). Precedence: a user's `pref_timezone` fact > `WACTORZ_TZ` > standard `TZ` > host local zone. Blank or unknown values fall through to the next candidate |
-| `WACTORZ_LOG_FORMAT` | `text` | `json` writes each log record as one JSON object on one line (JSON Lines), to the console and to `wactorz.log`, for a collector that parses logs: fields `ts` (UTC), `level`, `logger`, `message`, and `exception` holding the whole traceback. Redaction applies as in text. The dashboard's log view is unaffected. A node reads the setting from its own environment |
-| `WACTORZ_RETENTION_CHAT_DAYS` | `365` | Days chat history is kept; `0` keeps it for ever. An attached file goes with the last message that refers to it, or a day after upload if it was never sent |
-| `WACTORZ_RETENTION_TIMESERIES_DAYS` | `365` | Days sensor readings, detections, Home Assistant state changes and actuations are kept; `0` keeps them for ever. The time-series collector agent's own `retention_days` applies too, and the shorter window holds |
-| `WACTORZ_RETENTION_OUTBOX_DAYS` | `7` | Days an MQTT message the broker never accepted stays in the outbox; `0` keeps it until delivered. Once expired it is not retried after a restart, and the log names its topic. A command — a non-retained message under `nodes/`, `agents/at/` or `agents/by-name/`, such as a spawn, a stop or a task for an agent — expires after 10 minutes whatever this says, since replaying one later would undo or repeat what has happened since; a node's retained `desired_state` follows this setting |
-| `WACTORZ_RETENTION_METRICS_DAYS` | `7` | Days the per-minute metrics history of every agent and node is kept (`/api/history/...`); `0` keeps it for ever. A metrics reset clears it |
-| `WACTORZ_BRIDGE_CALLS_PER_MINUTE` | `60` | Model calls main answers for one node's agents a minute, after a burst of as many; past it a call is refused at once with an error saying why, and the dashboard says so the first time. Read on main; `0` sets no limit |
-| `WACTORZ_BRIDGE_HISTORY_PAGES_PER_MINUTE` | `600` | Pages of main's history (`query_ts` and the like on a node) main answers for one node a minute, after a burst of as many; past it a read fails, saying why. Read on main; `0` sets no limit |
-| `WACTORZ_MIGRATION_MAX_STATE_BYTES` | `8388608` | Largest agent state a `/migrate` ships, as JSON; a larger one is refused before the agent stops, and `--force` does not override it. Set on main, which sends it to the node it asks; `0` sets no limit |
-| `WACTORZ_MIGRATION_MAX_BLOB_BYTES` | `67108864` | Largest total of an agent's blobs (models, arrays, bytes) a `/migrate` carries beside its state, and the largest blob a machine accepts from another; over it, the agent stays where it was. Read on main and on each node; `0` sets no limit |
-| `WACTORZ_ARTIFACT_MAX_BYTES` | `268435456` | Largest artifact (a model kept with `wactorz-artifacts`) main sends a node and a node accepts. A spawn naming a larger one is refused before it is sent. Read on main and on each node; `0` sets no limit |
-| `WACTORZ_NODE_ARTIFACT_CACHE_BYTES` | `1073741824` | How much of the artifacts it has fetched a node keeps. Past it, those no agent on the node names are deleted, the least recently used first; one an agent names is kept whatever the total. Read on each node; `0` keeps everything |
-| `WACTORZ_POLICY_CHECK_S` | `600` | How often main holds each shadow trial against its model's promotion policy, in seconds (`docs/design/promotion-policy.md`); the first check comes a minute after main starts. A trial is days long, so a few minutes is plenty; set it short to watch a test promote |
-| `WACTORZ_DRIFT_CHECK_S` | `600` | How often the `drift` agent reads a model's two windows and runs its tests, in seconds (`docs/design/drift.md`), unless it was spawned with its own `check_s`; the first check comes a minute after it starts. A window is a day long, so a few minutes is plenty |
-| `WACTORZ_DATA_RETENTION_DAYS` | `0` | How many days of recorded readings main keeps under `<state>/data/` (`docs/design/data-storage.md`). Past it, an hour of a source is removed a few times a day, unless a stored model says it was trained on it. `0` keeps everything. `wactorz-data sweep --dry-run` says what a retention would remove |
-| `PROMETHEUS_EXTERNAL_PORT` | `9090` | Prometheus host port |
-| `ALERTMANAGER_EXTERNAL_PORT` | `9093` | Alertmanager host port |
-| `ALERT_WEBHOOK_URL` | _(none)_ | Compose only: where Alertmanager POSTs alerts. Unset, alerts are listed on its page and sent nowhere. See `prometheus.md` |
-| `ALERT_WEBHOOK_TOKEN` | _(none)_ | Compose only: sent to that webhook as a bearer token |
-| `HA_EXTERNAL_BIND` / `HA_EXTERNAL_PORT` | `127.0.0.1` / `8123` | Where compose publishes Home Assistant (profile `full`). `0.0.0.0` opens it to the network |
-| `WACTORZ_MEM_LIMIT` | `8g` | Compose only: the app container's memory ceiling |
-| `WACTORZ_PIDS_LIMIT` | `4096` | Compose only: the app container's ceiling on processes and threads |
-| `WACTORZ_CPUS` | `0` | Compose only: cores the app container may use; `0` is no limit |
-| `PROMETHEUS_SCRAPE_INTERVAL` | `15s` | Global Prometheus scrape interval |
-| `PROMETHEUS_MONITOR_MOSQUITTO` | `1` | Enable Mosquitto TCP availability probe |
-| `DEPLOY_TARGETS` | _(unset)_ | Comma-separated remote node names `/deploy` may bootstrap; each needs a `DEPLOY_<NODE>_*` block — see [Remote nodes](remote-nodes.md) |
-| `DEPLOY_KNOWN_HOSTS` | `<WACTORZ_STATE_DIR>/known_hosts` | Where learned SSH host keys are stored |
-| `DEPLOY_STRICT_HOST_KEYS` | `0` | `1` = never learn a host key on first contact; unknown hosts are refused |
+Every setting, its default and what it does: [Configuration](configuration.md). A new
+install copies `.env.template` to `.env` and fills in its "Start here" section; the rest
+is optional.
 
 ---
 

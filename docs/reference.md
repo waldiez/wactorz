@@ -1407,41 +1407,7 @@ By default Wactorz connects to `localhost:1883`. Override with `--mqtt-broker` a
 
 ### Environment Variables
 
-| Variable | Description |
-|----------|-------------|
-| `ANTHROPIC_API_KEY` | Claude API key (primary LLM) |
-| `OPENAI_API_KEY` | OpenAI key (alternative LLM) |
-| `NIM_API_KEY` | NVIDIA NIM key (free tier — get at build.nvidia.com) |
-| `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Google Gemini API key (free tier — get at aistudio.google.com) |
-| `BEDROCK_REGION` | AWS region for Amazon Bedrock; unset, `AWS_REGION`, then `AWS_DEFAULT_REGION` or the profile's region. Credentials are AWS's standard chain, never a variable of Wactorz's |
-| `HA_URL` / `HOME_ASSISTANT_URL` | Home Assistant base URL (e.g. `http://homeassistant.local:8123`) |
-| `HA_TOKEN` / `HOME_ASSISTANT_TOKEN` | HA long-lived access token |
-| `HA_MAP_AGENT_OUTPUT_TOPIC` | MQTT topic for `HomeAssistantMapAgent` (default: `homeassistant/map/entities_with_location`) |
-| `HA_MAP_AGENT_TARGET_ACTOR` | Route map updates to a named actor instead of MQTT |
-| `HA_STATE_BRIDGE_OUTPUT_TOPIC` | Base MQTT topic for `HomeAssistantStateBridgeAgent` (default: `homeassistant/state_changes`) |
-| `HA_STATE_BRIDGE_DOMAINS` | Comma-separated domain allow-list for state bridge (e.g. `light,switch,sensor`; empty = all) |
-| `HA_STATE_BRIDGE_PER_ENTITY` | `1` = per-entity sub-topics; `0` (default) = single shared topic |
-| `DISCORD_BOT_TOKEN` | Discord bot token (for `--interface discord`, or to run it alongside another interface) |
-| `DISCORD_ALLOWED_USER_IDS` | **Required with the token** — comma-separated Discord user IDs allowed to talk to the bot |
-| `TELEGRAM_BOT_TOKEN` | Telegram bot token from BotFather (for `--interface telegram`, or alongside another interface) |
-| `TELEGRAM_ALLOWED_USER_IDS` | **Required with the token** — comma-separated Telegram user IDs; without it the bot stays in setup mode |
-| `TELEGRAM_ALLOWED_USER_ID` | Older single-ID form of the above; still honored |
-| `SOCIAL_RATE_LIMIT_PER_MIN` | Max messages per minute per sender on social channels (default `12`; `0` disables) |
-| `TWILIO_ACCOUNT_SID` | Twilio account SID (for `--interface whatsapp`) |
-| `TWILIO_AUTH_TOKEN` | Twilio auth token |
-| `TWILIO_WHATSAPP_NUMBER` | Twilio WhatsApp sender number |
-| `WHATSAPP_ALLOWED_NUMBERS` | **Required with WhatsApp** — comma-separated numbers allowed to message the webhook |
-| `WACTORZ_URL` | Wactorz REST base URL used by the MCP server (default `http://localhost:8000`) |
-| `WACTORZ_API_KEY` | Optional MCP-to-REST API key; should match `API_KEY` when REST auth is enabled |
-| `DEPLOY_TARGETS` | Comma-separated node names `/deploy` may bootstrap; each needs a `DEPLOY_<NODE>_*` block |
-| `DEPLOY_<NODE>_HOST` | Target address; omit to resolve `<node>.local` over mDNS |
-| `DEPLOY_<NODE>_USER` | SSH user (default `pi`) |
-| `DEPLOY_<NODE>_KEY` | Path to the SSH private key — preferred over a password |
-| `DEPLOY_<NODE>_PASSWORD` | SSH password, for nodes without key auth |
-| `DEPLOY_<NODE>_BROKER` / `_BROKER_PORT` | MQTT broker as seen **from** the node (default port `1883`) |
-| `DEPLOY_<NODE>_SSH_PORT` | SSH port (default `22`) |
-| `DEPLOY_KNOWN_HOSTS` | Where learned SSH host keys are stored (default `<WACTORZ_STATE_DIR>/known_hosts`) |
-| `DEPLOY_STRICT_HOST_KEYS` | `1` = never learn a host key on first contact; unknown hosts are refused |
+Every setting, its default and what it does: [Configuration](configuration.md).
 
 ---
 

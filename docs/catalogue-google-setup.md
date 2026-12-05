@@ -65,7 +65,7 @@ Copy the **Client ID** and **Client secret** — one client can serve both agent
 
 ## 4. Configure `.env`
 
-Fill in the Google section at the bottom of `.env` (see `.env.template`):
+Fill in the Google settings in `.env` (they are under "Catalogue agents" in `.env.template`):
 
 ```bash
 # Calendar
@@ -78,7 +78,7 @@ GMAIL_MCP_CLIENT_SECRET=GOCSPX-...
 ```
 
 URL, redirect URI, scopes and token-file paths all have sensible defaults — override them
-via the commented keys in `.env.template` only if needed. Leaving a section blank disables
+only if needed ([Configuration](configuration.md#catalogue-agents) lists them). Leaving a section blank disables
 that agent. **Never commit `.env` or real secrets.**
 
 ## 5. Log in once

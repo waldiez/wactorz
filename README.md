@@ -206,7 +206,8 @@ Wactorz logs the resolved provider and model at startup. Advanced setups can
 [route different jobs to different models](https://docs.waldiez.io/wactorz/guide/architecture.html#per-call-site-overrides)
 and use the [evaluation harness](https://github.com/waldiez/wactorz/blob/main/docs/evaluation.md)
 before choosing them. Optional `LLM_TEMPERATURE`, `LLM_MAX_RETRIES`, and
-`LLM_TIMEOUT_S` settings are documented in `.env.template`.
+`LLM_TIMEOUT_S` settings are described with every other setting in
+[Configuration](https://docs.waldiez.io/wactorz/guide/configuration.html).
 
 ---
 

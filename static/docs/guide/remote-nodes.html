@@ -578,7 +578,11 @@ compose's <code>mqtt-certs</code>; the add-ons offer them as <code>node_topics</
 <tbody>
 <tr>
 <td><code>WACTORZ_NODE_TOPICS</code></td>
-<td>More data topics for every node, comma-separated: <code>zigbee2mqtt/#, read:weather/#</code>. A filter prefixed <code>read:</code> may be read and not written. One that reaches Wactorz's own topics (<code>agents/</code>, <code>nodes/</code>, <code>main/</code>, <code>system/</code>, <code>models/</code>, <code>pipelines/</code>, <code>shadow/</code>), bare or under another install's namespace (<code>other/agents/#</code>), or <code>#</code> or <code>$</code>, is refused, with a message, because it would open for every node what the list exists to close. Do not add another install's namespace as a data topic: <code>other/#</code> cannot be told from any other prefix.</td>
+<td>More data topics for every node, comma-separated: <code>zigbee2mqtt/#, read:weather/#</code>. A filter prefixed <code>read:</code> may be read and not written. One that reaches Wactorz's own topics (<code>agents/</code>, <code>nodes/</code>, <code>main/</code>, <code>system/</code>, <code>models/</code>, <code>pipelines/</code>, <code>shadow/</code>, <code>extensions/</code>), bare or under another install's namespace (<code>other/agents/#</code>), or <code>#</code> or <code>$</code>, is refused, with a message, because it would open for every node what the list exists to close. Do not add another install's namespace as a data topic: <code>other/#</code> cannot be told from any other prefix.</td>
+</tr>
+<tr>
+<td><code>WACTORZ_NODE_EXTENSION_TOPICS</code></td>
+<td>Extensions whose own topics every node may use, comma-separated names: <code>waldiez</code> opens <code>extensions/waldiez/#</code> (under the namespace, if one is set). A node's agents can then publish there as well as read, so a granted node can speak as that extension. One name opens one extension's topics and no other's, and none is open unless named. It grants a broker permission only; it loads no extension.</td>
 </tr>
 <tr>
 <td><code>WACTORZ_BROKER_ACCOUNTS</code></td>

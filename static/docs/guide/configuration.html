@@ -744,6 +744,11 @@ names a node <code>rpi-kitchen#</code>, which <code>/deploy</code> refuses.</p>
 <td>Data topics nodes' agents may use on that broker beyond <code>custom/</code>, <code>sensors/</code>, <code>home/</code>, <code>schedule/</code> and reading <code>homeassistant/state_changes/</code>: topic filters, comma separated, <code>read:</code> before one for read-only (<code>zigbee2mqtt/#, read:weather/#</code>). A publish outside them is dropped by the broker without an error</td>
 </tr>
 <tr>
+<td><code>WACTORZ_NODE_EXTENSION_TOPICS</code></td>
+<td><em>(none)</em></td>
+<td>Extensions whose own topics nodes' agents may read and publish on that broker: names, comma separated; <code>waldiez</code> opens <code>extensions/waldiez/#</code>. One name opens that extension's topics and no other's. A broker permission only: it loads nothing</td>
+</tr>
+<tr>
 <td><code>WACTORZ_BROKER_ACCOUNTS</code></td>
 <td><em>(none)</em></td>
 <td>Other accounts that keep the whole broker once node accounts are on, such as Home Assistant's and zigbee2mqtt's. <code>MQTT_USERNAME</code> is always one</td>

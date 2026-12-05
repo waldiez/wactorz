@@ -52,7 +52,8 @@ services:
       - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-data:/mosquitto/data
       - mosquitto-logs:/mosquitto/log
-      - ./infra/mosquitto/generated:/wactorz-broker:ro
+      # The broker's folder: MQTT_BROKER_MOUNT in .env, or the checkout's.
+      - ${MQTT_BROKER_MOUNT:-./infra/mosquitto/generated}:/wactorz-broker:ro
     environment:
       # Defaulted rather than required: this is the development stack, and the
       # same conf file is shared with compose.yaml, so it is authenticated here
@@ -194,9 +195,12 @@ services:
   # ── Broker TLS certificate ─────────────────────────────────────────────────────
   # One-shot. Issues the broker's certificate from a CA kept in ./state/mqtt_tls
   # -- minted on the first run, and what /deploy hands a node -- and copies the
-  # certificate and key into infra/mosquitto/generated, where the broker reads them. A
-  # wactorz run on this host with MQTT_TLS=1 writes the same folder, and so does
-  # `make mqtt-certs`. The Wactorz image does it because the broker image has no
+  # certificate, its key and the CA into the broker's folder (MQTT_BROKER_MOUNT,
+  # ./infra/mosquitto/generated unless set), where the broker reads them. A wactorz
+  # run on this host with MQTT_TLS=1 writes the same folder, and so does
+  # `make mqtt-certs`. A folder another install's files are in is left as it is
+  # (wactorz/core/broker_folder.py); to take over one that is really this
+  # install's: docker compose run --rm -e MQTT_CERTS_TAKE_OVER=1 mqtt-certs The Wactorz image does it because the broker image has no
   # tool that can. It never fails the stack: without a certificate the broker
   # serves plain MQTT, as before.
   mqtt-certs:
@@ -227,17 +231,31 @@ services:
       # The sandbox node below gets a broker account; `main` gives it none.
       WACTORZ_MODEL_CODE_NODE: "${WACTORZ_MODEL_CODE_NODE:-sandbox}"
     # Issued as the runtime user -- docker-entrypoint.sh fixes the state directory's
-    # ownership and drops privileges, as in the app -- into this container's /tmp.
-    # Root then copies the certificate into the folder and hands it to the folder's
-    # owner, so the checkout keeps its ownership. DAC_OVERRIDE is for that copy: the
-    # folder belongs to whoever cloned the repository, not to root.
+    # ownership and drops privileges, as in the app -- into a copy of the folder in
+    # this container's /tmp, so it sees whose the folder is and what it holds (the
+    # password file is readable by its owner only). Root makes the copy, then copies
+    # the result back and hands it to the folder's owner, so the checkout keeps its
+    # ownership; it copies nothing back when the folder is another install's. All of
+    # it under a lock on the real folder, which a server on this host takes too, so
+    # no other writer claims or writes the folder while the copy is out. A failed
+    # lock or copy fails the subshell alone, and the stack still starts.
+    # DAC_OVERRIDE is for those copies: the folder belongs to whoever cloned the
+    # repository, not to root.
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        docker-entrypoint.sh python -m wactorz.broker_certificates --export /tmp/broker-files \
-          && cp -r /tmp/broker-files/. /wactorz-broker/ \
-          && chown "$$(stat -c %u:%g /wactorz-broker)" /wactorz-broker/* \
-          || echo "[mqtt-certs] No certificate issued; the broker serves plain MQTT only." >&2
+        (
+          flock -w 30 9 \
+            && mkdir -p /tmp/broker-files \
+            && cp -r /wactorz-broker/. /tmp/broker-files/ \
+            && chown -R wactorz:wactorz /tmp/broker-files \
+            && docker-entrypoint.sh python -m wactorz.broker_certificates \
+              --export /tmp/broker-files --ca-name ca.crt $${MQTT_CERTS_TAKE_OVER:+--take-over} \
+              --shown-as "the broker's folder (MQTT_BROKER_MOUNT, ./infra/mosquitto/generated unless set)" \
+            && cp -r /tmp/broker-files/. /wactorz-broker/ \
+            && chown -R "$$(stat -c %u:%g /wactorz-broker)" /wactorz-broker
+        ) 9>/wactorz-broker/.wactorz-lock \
+          || echo "[mqtt-certs] Nothing written to the broker's folder; the broker serves what is already there, or plain MQTT only if that is nothing." >&2
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID]
     security_opt: ["no-new-privileges:true"]
@@ -246,7 +264,7 @@ services:
       - /tmp
     volumes:
       - ./state:/app/state
-      - ./infra/mosquitto/generated:/wactorz-broker
+      - ${MQTT_BROKER_MOUNT:-./infra/mosquitto/generated}:/wactorz-broker
     networks:
       - wactorz-net
 

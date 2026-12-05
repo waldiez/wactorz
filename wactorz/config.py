@@ -26,11 +26,40 @@ from dotenv import find_dotenv, load_dotenv
 # later -- the dataclass would see it and the bare constants would not, which is
 # the sort of split nobody can guess at from a .env that looks obeyed.
 # Real environment variables still win: load_dotenv does not override them.
-_env_file = Path(__file__).parent / ".env"
-if _env_file.exists():
-    load_dotenv(_env_file)
-else:
-    load_dotenv(find_dotenv())
+
+
+class MissingEnvFileWarning(RuntimeWarning):
+    """``WACTORZ_ENV_FILE`` names a file that is not there."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"WACTORZ_ENV_FILE names {path}, which does not exist: no .env was loaded")
+
+
+def env_file_to_load() -> Path | None:
+    """The ``.env`` this process loads, or None for none.
+
+    ``WACTORZ_ENV_FILE`` decides when it is set: a path is that file and no other,
+    and empty is no file, for a process started by another program that hands it
+    every setting itself. Unset, it is the ``.env`` beside the package, or the first
+    one found searching upward from it -- which, for an install in a project's
+    virtual environment, is that project's.
+    """
+    chosen = os.environ.get("WACTORZ_ENV_FILE")
+    if chosen is not None:
+        return Path(chosen).expanduser() if chosen.strip() else None
+    beside = Path(__file__).parent / ".env"
+    if beside.exists():
+        return beside
+    found = find_dotenv()
+    return Path(found) if found else None
+
+
+_env_file = env_file_to_load()
+if _env_file is not None:
+    if _env_file.exists():
+        load_dotenv(_env_file)
+    else:
+        warnings.warn(MissingEnvFileWarning(_env_file), stacklevel=1)
 
 
 #: Values of `MQTT_TLS` that turn TLS on. Mirrors wactorz/core/mqtt_tls.py, which

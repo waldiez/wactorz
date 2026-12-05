@@ -25,10 +25,10 @@ and [which model each job uses](architecture.md#per-call-site-overrides) (`LLM_O
 - [Start here](#start-here)
 - [Set by the template](#set-by-the-template)
 - [Model provider](#model-provider)
+- [Broker](#broker)
 - [Server](#server)
 - [Agents and extensions](#agents-and-extensions)
 - [Limits and retention](#limits-and-retention)
-- [Broker](#broker)
 - [Remote nodes](#remote-nodes)
 - [Docker compose](#docker-compose)
 - [Prometheus and alerts](#prometheus-and-alerts)
@@ -59,7 +59,7 @@ The template sets these because each differs from what Wactorz does with it unse
 |---|---|---|---|
 | `INTERFACE` | `rest` | `cli` | The chat interface: `rest`, `cli`, `discord`, `telegram` or `whatsapp` |
 | `MQTT_USERNAME` | `wactorz` | _(none)_ | The broker account. The compose broker creates it from this and `MQTT_PASSWORD` |
-| `MQTT_BROKER_DIR` | `infra/mosquitto/generated` | _(none)_ | Where a server on this host writes the files the compose broker reads: its TLS certificate and the node accounts with their access list. See [Encrypted connections](remote-nodes.md#encrypted-connections-tls) |
+| `MQTT_BROKER_DIR` | `infra/mosquitto/generated` | _(none)_ | Where a server on this host writes the files the compose broker reads: its TLS certificate, the CA, and the node accounts with their access list. It writes nothing into a folder another install's files are in. Relative to where the server starts; the compose stack mounts the folder `MQTT_BROKER_MOUNT` names. See [one folder, one install](remote-nodes.md#one-folder-one-install) |
 | `LLM_TEMPERATURE` | `0` | the provider's default | How varied replies are. Models that refuse a temperature (Claude from Opus 4.7, reasoning models) are sent none, once found |
 | `TZ` | `UTC` | this machine's zone | The zone of log times and schedules. The compose stacks default to `UTC` too |
 | `REACHY_STT_LANGUAGE` | `multi` | detected | Reachy Mini's speech recognition: `multi` takes several languages in one conversation |
@@ -98,6 +98,7 @@ The template sets these because each differs from what Wactorz does with it unse
 |---|---|---|
 | `PORT` | `8000` | The REST API's port |
 | `MONITOR_PORT` | `8888` | The dashboard's port. `WS_PORT` is read too |
+| `WACTORZ_ENV_FILE` | _(unset)_ | The `.env` a process loads: a path is that file and no other, and empty is none, for a program that starts Wactorz and hands it every setting itself. Unset, the `.env` beside the package, or the first found searching upward from it. Set in the environment, not in a `.env` |
 | `WACTORZ_STATE_DIR` | `./state` | Where all durable state lives: the database, each agent's state, uploads, the MQTT outbox, the broker's CA and the key node signing derives from. Relative to the working directory: set an absolute path when that is not durable. The Home Assistant add-on pins `/data/state`. `wactorz-reset` and `wactorz-state` read the same variable |
 | `WACTORZ_TZ` | _(none)_ | The zone agents' date and time context uses, as an IANA name (`Europe/Athens`). Precedence: a user's `pref_timezone` fact, then this, then `TZ`, then the host's zone; a blank or unknown value falls through |
 | `WACTORZ_LOG_FORMAT` | `text` | `json` writes each log record as one JSON object per line (JSON Lines), to the console and to `wactorz.log`, for a collector: fields `ts` (UTC), `level`, `logger`, `message`, and `exception` with the whole traceback. Redaction applies as in text, and the dashboard's log view is unaffected. Read on each node too |
@@ -190,6 +191,7 @@ Read by `compose.yaml` and `compose.dev.yaml`, not by Wactorz itself.
 | `MQTT_EXTERNAL_BIND` | `127.0.0.1` | Plain MQTT carries the broker password in the clear, so it is published to this host only. `0.0.0.0` only for a node still on plain MQTT, until its next `/deploy` moves it to TLS |
 | `MQTT_TLS_EXTERNAL_PORT` | `8883` | Where MQTT over TLS is published, once the stack has issued the broker a certificate |
 | `REST_EXTERNAL_PORT` | `8000` | Where the REST API is published; the dashboard is published on `MONITOR_PORT` |
+| `MQTT_BROKER_MOUNT` | `./infra/mosquitto/generated` | The folder the broker reads its certificate and node accounts from, and `mqtt-certs` writes them to. Relative to the compose file. Create it before `up`: Docker creates a missing one owned by root. A server on this host writes the same folder when `MQTT_BROKER_DIR` names it, so set both to the same absolute path |
 | `HA_EXTERNAL_BIND` / `HA_EXTERNAL_PORT` | `127.0.0.1` / `8123` | Where Home Assistant (profile `full`) is published; `0.0.0.0` opens it to the network |
 | `WACTORZ_FLAVOUR` | `default` | Which app image is built: `default`, or `ultra` with PyTorch, Ultralytics, OpenCV and what the Reachy Mini SDK needs (much larger; see [which image](dockerhub.md#which-image)). Rebuild after changing it |
 | `WACTORZ_MEM_LIMIT` | `8g` | The app container's memory ceiling; raise it for agents that load large models |

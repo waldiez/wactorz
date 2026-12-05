@@ -17,8 +17,9 @@ PAGE = ROOT / "docs" / "configuration.md"
 #: What a first run needs, in the order "Start here" gives them.
 ESSENTIALS = ["MQTT_PASSWORD", "LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "API_KEY"]
 
-#: Settings the page describes that something else sets: the Home Assistant add-on.
-SET_ELSEWHERE = {"WACTORZ_INGRESS", "WACTORZ_INGRESS_PEERS"}
+#: Settings the page describes that do not belong in the file: two the Home Assistant
+#: add-on sets, and the one that chooses which file is loaded.
+NOT_IN_THE_TEMPLATE = {"WACTORZ_INGRESS", "WACTORZ_INGRESS_PEERS", "WACTORZ_ENV_FILE"}
 
 #: The template's example nodes; the page describes their settings once, per node.
 _EXAMPLE_NODE = re.compile(r"^DEPLOY_RPI_(?:KITCHEN|GARAGE)_")
@@ -145,7 +146,7 @@ class TestThePage:
     def test_every_setting_it_describes_is_in_the_template(self) -> None:
         """The template lists every setting, so nobody has to know a name to find it."""
         named = {_on_page(name) for name in _named()}
-        absent = [name for name in _page_rows() if name not in named | SET_ELSEWHERE]
+        absent = [name for name in _page_rows() if name not in named | NOT_IN_THE_TEMPLATE]
 
         assert absent == []
 

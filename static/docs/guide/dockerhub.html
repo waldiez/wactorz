@@ -287,6 +287,11 @@ log_dest stdout
 <span class="w">    </span><span class="nt">ports</span><span class="p">:</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"127.0.0.1:8000:8000"</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"127.0.0.1:8888:8888"</span>
+<span class="w">    </span><span class="c1"># Everything Wactorz keeps: its database, agents, uploads, the packages</span>
+<span class="w">    </span><span class="c1"># agents install, and the certificate authority its nodes trust. In a volume,</span>
+<span class="w">    </span><span class="c1"># so it outlives the container: an update replaces the container.</span>
+<span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">wactorz-state:/app/state</span>
 <span class="w">    </span><span class="nt">networks</span><span class="p">:</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">wactorz-net</span>
 <span class="w">    </span><span class="nt">depends_on</span><span class="p">:</span>
@@ -298,6 +303,7 @@ log_dest stdout
 
 <span class="nt">volumes</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">mosquitto-data</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">wactorz-state</span><span class="p">:</span>
 </code></pre></div>
 
 <p>The ports are published on this machine only (<code>127.0.0.1</code>). To reach the dashboard
@@ -349,7 +355,31 @@ is what then keeps it yours.</p>
 </tr>
 </tbody>
 </table>
-<p>To stop: <code>docker compose down</code></p>
+<p>To stop: <code>docker compose down</code>. To update to the newest image:</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>pull
+docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+</code></pre></div>
+
+<p><code>docker compose down -v</code> also deletes the volumes, and with them everything Wactorz
+keeps: leave out <code>-v</code> unless that is what you want.</p>
+<h3 id="upgrading-a-setup-without-the-state-volume">Upgrading a setup without the state volume</h3>
+<p>Earlier versions of this page gave the <code>wactorz</code> service no <code>volumes:</code>, so its state
+lived inside the container, and the next <code>docker compose pull</code> and <code>up -d</code> replaces
+the container and loses it. To keep it, while the old container still exists, stop
+it (so the database is not copied halfway through a write), copy the state out, add the
+volume, and copy the state into the new container before it starts:</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>wactorz
+docker<span class="w"> </span>compose<span class="w"> </span>cp<span class="w"> </span>wactorz:/app/state<span class="w"> </span>./state-backup
+</code></pre></div>
+
+<p>Add the two <code>wactorz-state</code> lines from the <code>compose.yaml</code> above (under the <code>wactorz</code>
+service, and under <code>volumes:</code> at the end), then:</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>--no-start
+docker<span class="w"> </span>compose<span class="w"> </span>cp<span class="w"> </span>./state-backup/.<span class="w"> </span>wactorz:/app/state
+docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+</code></pre></div>
+
+<p>Keep <code>state-backup</code> until the dashboard shows your agents again.</p>
 <hr />
 <h2 id="option-b-docker-desktop-and-terminal">Option B: Docker Desktop and Terminal</h2>
 <p>The same setup with <code>docker run</code>, in PowerShell.</p>
@@ -405,15 +435,26 @@ in <code>MQTT_PASSWORD</code>, and make sure these Docker-specific values are se
 
 <p>If <code>wactorz-net</code> already exists, the <code>network create</code> line will error — that is OK.</p>
 <h3 id="step-4-start-wactorz">Step 4 — Start Wactorz</h3>
-<div class="highlight"><pre><span></span><code><span class="n">docker</span> <span class="n">run</span> <span class="n">-d</span> <span class="p">-</span><span class="n">-name</span> <span class="n">wactorz</span> <span class="p">`</span>
+<p>Its state goes in a volume of its own, so that it outlives the container: an update
+replaces the container.</p>
+<div class="highlight"><pre><span></span><code><span class="n">docker</span> <span class="n">volume</span> <span class="n">create</span> <span class="n">wactorz-state</span>
+<span class="n">docker</span> <span class="n">run</span> <span class="n">-d</span> <span class="p">-</span><span class="n">-name</span> <span class="n">wactorz</span> <span class="p">`</span>
   <span class="p">-</span><span class="n">-network</span> <span class="n">wactorz-net</span> <span class="p">`</span>
   <span class="n">-p</span> <span class="s2">"127.0.0.1:8000:8000"</span> <span class="p">`</span>
   <span class="n">-p</span> <span class="s2">"127.0.0.1:8888:8888"</span> <span class="p">`</span>
   <span class="p">-</span><span class="n">-env</span><span class="o">-file</span> <span class="s2">"${PWD}\.env"</span> <span class="p">`</span>
   <span class="n">-e</span> <span class="n">MQTT_HOST</span><span class="p">=</span><span class="n">wactorz-mosquitto</span> <span class="p">`</span>
+  <span class="n">-v</span> <span class="s2">"wactorz-state:/app/state"</span> <span class="p">`</span>
   <span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span><span class="p">:</span><span class="n">latest</span>
 </code></pre></div>
 
+<p>To update, remove the container and run the same <code>docker run</code> again after
+<code>docker pull waldiez/wactorz:latest</code>; the volume keeps everything. A container started
+before this page had the <code>-v</code> line keeps its state inside it: stop it and copy the state
+out first (<code>docker stop wactorz</code>, then <code>docker cp wactorz:/app/state .\state-backup</code>),
+then remove it, run the command above
+with <code>create</code> in place of <code>run -d</code>, copy the state in
+(<code>docker cp .\state-backup\. wactorz:/app/state</code>) and <code>docker start wactorz</code>.</p>
 <p>Open <code>http://localhost:8888</code> and sign in with the <code>API_KEY</code> from <code>.env</code>.</p>
   </main>
 </div>

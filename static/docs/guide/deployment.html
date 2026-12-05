@@ -195,7 +195,7 @@ says when the larger one is the one to pull.</p>
 <li><code>LLM_API_KEY</code> (Anthropic / OpenAI) or a local Ollama instance</li>
 </ul>
 <h3 id="steps">Steps</h3>
-<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/waldiez/wactorz
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/waldiez/wactorz
 <span class="nb">cd</span><span class="w"> </span>wactorz
 cp<span class="w"> </span>.env.template<span class="w"> </span>.env
 nano<span class="w"> </span>.env<span class="w">           </span><span class="c1"># set LLM_API_KEY at minimum</span>
@@ -689,18 +689,31 @@ contact unless <code>DEPLOY_STRICT_HOST_KEYS=1</code>. Full details in
 <hr />
 <h2 id="updating-home-assistant-integration">Updating Home Assistant integration</h2>
 <p>Wactorz can send REST commands to Home Assistant and receive automations.</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># infra/homeassistant/configuration.yaml</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># configuration.yaml in Home Assistant</span>
 <span class="nt">rest_command</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">wactorz_chat</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s">"http://wactorz-python:8000/api/chat"</span>
+<span class="w">    </span><span class="c1"># The REST port. From a Home Assistant on the compose network (the `full`</span>
+<span class="w">    </span><span class="c1"># profile) the app is `wactorz-python`; from anywhere else, the host's</span>
+<span class="w">    </span><span class="c1"># address, with REST_EXTERNAL_PORT published beyond 127.0.0.1.</span>
+<span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s">"http://wactorz-python:8000/chat"</span>
 <span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">POST</span>
 <span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s">"application/json"</span>
+<span class="w">    </span><span class="nt">headers</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">X-API-Key</span><span class="p">:</span><span class="w"> </span><span class="kt">!secret</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">wactorz_api_key</span>
 <span class="w">    </span><span class="c1"># The endpoint reads `message`, plus an optional `agent_name` that defaults</span>
 <span class="w">    </span><span class="c1"># to the orchestrator. Add `"agent_name": "&lt;name&gt;"` to address one agent.</span>
-<span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s">'{"message":"{{</span><span class="nv"> </span><span class="s">message</span><span class="nv"> </span><span class="s">}}"}'</span>
+<span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s">'{"message":</span><span class="nv"> </span><span class="s">{{</span><span class="nv"> </span><span class="s">message</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">tojson</span><span class="nv"> </span><span class="s">}}}'</span>
+<span class="w">    </span><span class="c1"># The reply comes back once the agent has answered, which can take longer</span>
+<span class="w">    </span><span class="c1"># than Home Assistant's default of 10 seconds.</span>
+<span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">120</span>
 </code></pre></div>
 
-<p>Set <code>HA_URL</code> and <code>HA_TOKEN</code> in <code>.env</code>.</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># secrets.yaml in Home Assistant: the API_KEY the app runs with</span>
+<span class="c1"># (`docker compose exec wactorz-python cat /run/wactorz/api_key` without one in .env).</span>
+<span class="nt">wactorz_api_key</span><span class="p">:</span><span class="w"> </span><span class="s">"paste-the-key-here"</span>
+</code></pre></div>
+
+<p>Set <code>HA_URL</code> and <code>HA_TOKEN</code> in <code>.env</code> for the other direction, Wactorz calling Home Assistant.</p>
 <hr />
 <h2 id="connecting-to-an-existing-home-assistant-instance">Connecting to an existing Home Assistant instance</h2>
 <p>If you already have Home Assistant running (in Docker or elsewhere), point Wactorz at it via <code>.env</code>:</p>

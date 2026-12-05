@@ -222,7 +222,7 @@ through emulation. The published Wactorz images are multi-arch, so Docker picks 
 native one.</p>
 <hr />
 <h2 id="option-a-docker-compose-from-the-repository">Option A - Docker Compose from the repository</h2>
-<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-depth</span> <span class="n">1</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="nb">Copy-Item</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">template</span> <span class="p">.</span><span class="n">env</span>
 <span class="n">notepad</span> <span class="p">.</span><span class="n">env</span>
@@ -270,7 +270,7 @@ Windows in the checkout's own virtual environment.</p>
 </code></pre></div>
 
 <p>Then get the code and start:</p>
-<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-depth</span> <span class="n">1</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="n">scripts</span><span class="p">\</span><span class="n">start</span><span class="p">.</span><span class="n">bat</span>
 </code></pre></div>
@@ -335,7 +335,7 @@ to it, set up accounts as described in <a href="../guide/security.html">Security
 <h2 id="option-d-frontend-development">Option D - Frontend development</h2>
 <p>The development stack runs the broker and the backend in containers, with the
 development credentials (<code>wactorz</code> / <code>wactorz-dev</code>) already filled in:</p>
-<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-filter</span><span class="p">=</span><span class="n">blob</span><span class="p">:</span><span class="n">none</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="nb">Copy-Item</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">template</span> <span class="p">.</span><span class="n">env</span>
 <span class="n">notepad</span> <span class="p">.</span><span class="n">env</span>       <span class="c"># set LLM_API_KEY</span>
@@ -450,7 +450,7 @@ run emulated Linux containers.</p>
 <div class="highlight"><pre><span></span><code><span class="n">winget</span> <span class="n">install</span> <span class="n">Git</span><span class="p">.</span><span class="n">Git</span> <span class="n">Microsoft</span><span class="p">.</span><span class="n">WindowsTerminal</span> <span class="n">Docker</span><span class="p">.</span><span class="n">DockerDesktop</span> <span class="n">Python</span><span class="p">.</span><span class="n">Python</span><span class="p">.</span><span class="n">3</span><span class="p">.</span><span class="n">13</span> <span class="n">Oven-sh</span><span class="p">.</span><span class="n">Bun</span>
 <span class="n">wsl</span> <span class="p">-</span><span class="n">-install</span>
 
-<span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-depth</span> <span class="n">1</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="nb">Copy-Item</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">template</span> <span class="p">.</span><span class="n">env</span>
 <span class="n">notepad</span> <span class="p">.</span><span class="n">env</span>       <span class="c"># set MQTT_PASSWORD and LLM_API_KEY</span>

@@ -175,7 +175,7 @@
 </code></pre></div>
 
 <h4 id="from-source-editable">From source (editable)</h4>
-<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/waldiez/wactorz.git
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>--filter<span class="o">=</span>blob:none<span class="w"> </span>https://github.com/waldiez/wactorz
 <span class="nb">cd</span><span class="w"> </span>wactorz
 pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s2">".[all]"</span>
 </code></pre></div>
@@ -635,7 +635,7 @@ MQTT_HOST=mosquitto         # container name, not localhost
 <hr />
 <h2 id="development">Development</h2>
 <h3 id="editable-install">Editable install</h3>
-<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/waldiez/wactorz.git
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>--filter<span class="o">=</span>blob:none<span class="w"> </span>https://github.com/waldiez/wactorz
 <span class="nb">cd</span><span class="w"> </span>wactorz
 make<span class="w"> </span>install-dev
 

@@ -183,10 +183,10 @@ and <a href="../guide/architecture.html#per-call-site-overrides">which model eac
 <li><a href="#start-here">Start here</a></li>
 <li><a href="#set-by-the-template">Set by the template</a></li>
 <li><a href="#model-provider">Model provider</a></li>
+<li><a href="#broker">Broker</a></li>
 <li><a href="#server">Server</a></li>
 <li><a href="#agents-and-extensions">Agents and extensions</a></li>
 <li><a href="#limits-and-retention">Limits and retention</a></li>
-<li><a href="#broker">Broker</a></li>
 <li><a href="#remote-nodes">Remote nodes</a></li>
 <li><a href="#docker-compose">Docker compose</a></li>
 <li><a href="#prometheus-and-alerts">Prometheus and alerts</a></li>
@@ -271,7 +271,7 @@ and <a href="../guide/architecture.html#per-call-site-overrides">which model eac
 <td><code>MQTT_BROKER_DIR</code></td>
 <td><code>infra/mosquitto/generated</code></td>
 <td><em>(none)</em></td>
-<td>Where a server on this host writes the files the compose broker reads: its TLS certificate and the node accounts with their access list. See <a href="../guide/remote-nodes.html#encrypted-connections-tls">Encrypted connections</a></td>
+<td>Where a server on this host writes the files the compose broker reads: its TLS certificate, the CA, and the node accounts with their access list. It writes nothing into a folder another install's files are in. Relative to where the server starts; the compose stack mounts the folder <code>MQTT_BROKER_MOUNT</code> names. See <a href="../guide/remote-nodes.html#one-folder-one-install">one folder, one install</a></td>
 </tr>
 <tr>
 <td><code>LLM_TEMPERATURE</code></td>
@@ -426,6 +426,11 @@ and <a href="../guide/architecture.html#per-call-site-overrides">which model eac
 <td><code>MONITOR_PORT</code></td>
 <td><code>8888</code></td>
 <td>The dashboard's port. <code>WS_PORT</code> is read too</td>
+</tr>
+<tr>
+<td><code>WACTORZ_ENV_FILE</code></td>
+<td><em>(unset)</em></td>
+<td>The <code>.env</code> a process loads: a path is that file and no other, and empty is none, for a program that starts Wactorz and hands it every setting itself. Unset, the <code>.env</code> beside the package, or the first found searching upward from it. Set in the environment, not in a <code>.env</code></td>
 </tr>
 <tr>
 <td><code>WACTORZ_STATE_DIR</code></td>
@@ -775,6 +780,11 @@ names a node <code>rpi-kitchen#</code>, which <code>/deploy</code> refuses.</p>
 <td><code>REST_EXTERNAL_PORT</code></td>
 <td><code>8000</code></td>
 <td>Where the REST API is published; the dashboard is published on <code>MONITOR_PORT</code></td>
+</tr>
+<tr>
+<td><code>MQTT_BROKER_MOUNT</code></td>
+<td><code>./infra/mosquitto/generated</code></td>
+<td>The folder the broker reads its certificate and node accounts from, and <code>mqtt-certs</code> writes them to. Relative to the compose file. Create it before <code>up</code>: Docker creates a missing one owned by root. A server on this host writes the same folder when <code>MQTT_BROKER_DIR</code> names it, so set both to the same absolute path</td>
 </tr>
 <tr>
 <td><code>HA_EXTERNAL_BIND</code> / <code>HA_EXTERNAL_PORT</code></td>

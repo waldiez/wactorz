@@ -701,8 +701,9 @@ trust. Wactorz sets that up with no certificate to buy or renew:</p>
 <li><strong>The broker gets a certificate.</strong> Wactorz keeps a private certificate authority
   (CA) in <code>&lt;WACTORZ_STATE_DIR&gt;/mqtt_tls/</code>, created the first time it is needed, and
   issues the broker's certificate from it. The compose broker serves TLS on port
-  <code>8883</code> beside plain MQTT on <code>1883</code> once the certificate is in
-  <code>infra/mosquitto/generated/</code>: the <code>python</code> and <code>full</code> profiles put it there, and so does
+  <code>8883</code> beside plain MQTT on <code>1883</code> once the certificate is in its folder
+  (<code>MQTT_BROKER_MOUNT</code>, <code>infra/mosquitto/generated/</code> unless set): the <code>python</code> and
+  <code>full</code> profiles put it there, and so does
   a <code>wactorz</code> run on the host with <code>MQTT_TLS=1</code>, or <code>make mqtt-certs</code> — restart the
   broker after the first time. The Home Assistant add-on's embedded broker serves
   TLS too. The certificate is issued again before it expires, or when it no longer
@@ -736,8 +737,42 @@ and <code>MQTT_TLS_CHECK_HOSTNAME=0</code>, with <code>--port 8883</code>. A run
 cannot load its CA refuses to start rather than connecting unverified.</p>
 <p><strong>A broker you run yourself</strong> can serve the generated certificate:
 <code>python -m wactorz.broker_certificates --export &lt;dir&gt;</code> writes <code>broker.crt</code>, with the
-CA after it, and <code>broker.key</code> there, for its <code>certfile</code> and <code>keyfile</code>; <code>--name</code> adds
-an address it is reached by.</p>
+CA after it, and <code>broker.key</code> there, for its <code>certfile</code> and <code>keyfile</code>; <code>--ca-name ca.crt</code>
+writes the CA on its own too, and <code>--name</code> adds an address it is reached by.</p>
+<h4 id="one-folder-one-install">One folder, one install</h4>
+<p>The broker's folder holds files that belong together: a certificate issued by one
+install's CA, and node passwords derived from that install's secret. A second install
+writing there would replace them with its own, and the broker would then serve a
+certificate nothing trusts and refuse every node. So the first install to write the
+folder leaves a marker in it, <code>.wactorz-install</code>, and every writer (a server's start,
+<code>mqtt-certs</code>, <code>make mqtt-certs</code>, <code>--export</code>) writes nothing into a folder another
+install's marker names. It says so in the log, once, and the broker keeps what it has.
+Each writer decides and writes under a lock on <code>.wactorz-lock</code> in the folder, so two
+starting at once cannot both claim it; one waits for the other, then sees its marker.</p>
+<p>A folder written before the marker existed is adopted when what it holds proves it is
+this install's: each line of <code>node_passwd</code> is the one this install derives for that
+account, and the certificate and <code>ca.crt</code> are from this install's CA. Anything else --
+another install's files, files that cannot be read, or nothing that proves anything --
+is refused. A refused folder that really is this install's (its state directory was
+reset or moved, say) is taken over on purpose:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># a server on this host</span>
+python<span class="w"> </span>-m<span class="w"> </span>wactorz.broker_certificates<span class="w"> </span>--take-over<span class="w"> </span>--export<span class="w"> </span>infra/mosquitto/generated<span class="w"> </span>--ca-name<span class="w"> </span>ca.crt
+<span class="c1"># the compose stack</span>
+docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-e<span class="w"> </span><span class="nv">MQTT_CERTS_TAKE_OVER</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>mqtt-certs
+</code></pre></div>
+
+<p>Then restart the broker. Nodes deployed with another install's CA or passwords have
+to be deployed again.</p>
+<h4 id="another-program-on-the-same-broker">Another program on the same broker</h4>
+<p>A program that joins this broker without being this install -- a Wactorz started for a
+test run, say -- reads the broker's folder and writes nothing into it: give it
+<code>MQTT_BROKER_DIR=</code> (empty), <code>MQTT_TLS=1</code> with <code>MQTT_TLS_CA=&lt;folder&gt;/ca.crt</code> (only the
+CA's certificate is there; its key stays in this install's state), a
+<code>WACTORZ_NAMESPACE</code> of its own, and <code>WACTORZ_ENV_FILE</code> naming its own settings, or
+empty, so it does not load the <code>.env</code> of the project it is installed in.
+To keep the folder outside any checkout, point the compose stack at it with
+<code>MQTT_BROKER_MOUNT</code> and a server on this host with <code>MQTT_BROKER_DIR</code>, both the same
+absolute path.</p>
 <p>Back up <code>mqtt_tls/</code> with the rest of the state directory. Should <code>ca.key</code> be lost,
 delete <code>ca.crt</code> and <code>ca.key</code> and deploy every node again: a new CA is trusted by no
 node holding the old one.</p>

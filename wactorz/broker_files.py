@@ -173,8 +173,16 @@ def full_access_accounts() -> list[str]:
 
 
 def node_data_topics() -> list[tuple[str, str]]:
-    """The data topics a node may use: the conventional ones, and those the setting adds."""
-    return [*broker_accounts.NODE_TOPICS, *broker_accounts.parse_node_topics(CONFIG.node_topics)]
+    """The topics a node may use beyond its own: the conventional data topics, those
+    ``WACTORZ_NODE_TOPICS`` adds, and the extensions ``WACTORZ_NODE_EXTENSION_TOPICS`` grants.
+
+    Raises ``ValueError`` for a setting that cannot be used.
+    """
+    return [
+        *broker_accounts.NODE_TOPICS,
+        *broker_accounts.parse_node_topics(CONFIG.node_topics),
+        *broker_accounts.parse_extension_topics(CONFIG.node_extension_topics),
+    ]
 
 
 def _prepare_server_tls(folder: Path | None) -> str:

@@ -407,7 +407,8 @@ compose's `mqtt-certs`; the add-ons offer them as `node_topics` and
 
 | Setting | What it does |
 | ------- | ------------ |
-| `WACTORZ_NODE_TOPICS` | More data topics for every node, comma-separated: `zigbee2mqtt/#, read:weather/#`. A filter prefixed `read:` may be read and not written. One that reaches Wactorz's own topics (`agents/`, `nodes/`, `main/`, `system/`, `models/`, `pipelines/`, `shadow/`), bare or under another install's namespace (`other/agents/#`), or `#` or `$`, is refused, with a message, because it would open for every node what the list exists to close. Do not add another install's namespace as a data topic: `other/#` cannot be told from any other prefix. |
+| `WACTORZ_NODE_TOPICS` | More data topics for every node, comma-separated: `zigbee2mqtt/#, read:weather/#`. A filter prefixed `read:` may be read and not written. One that reaches Wactorz's own topics (`agents/`, `nodes/`, `main/`, `system/`, `models/`, `pipelines/`, `shadow/`, `extensions/`), bare or under another install's namespace (`other/agents/#`), or `#` or `$`, is refused, with a message, because it would open for every node what the list exists to close. Do not add another install's namespace as a data topic: `other/#` cannot be told from any other prefix. |
+| `WACTORZ_NODE_EXTENSION_TOPICS` | Extensions whose own topics every node may use, comma-separated names: `waldiez` opens `extensions/waldiez/#` (under the namespace, if one is set). A node's agents can then publish there as well as read, so a granted node can speak as that extension. One name opens one extension's topics and no other's, and none is open unless named. It grants a broker permission only; it loads no extension. |
 | `WACTORZ_BROKER_ACCOUNTS` | Other accounts on this broker that keep all of it, comma-separated: `homeassistant, zigbee2mqtt`. The server's own account (`MQTT_USERNAME`) is always one of them. |
 
 **An agent on a node that uses a topic outside the list gets no error.** The

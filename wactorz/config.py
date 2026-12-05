@@ -691,6 +691,10 @@ class AppConfig:
     #: access list already names. Comma-separated filters; `read:` before one
     #: makes it read-only. See wactorz/core/broker_accounts.py.
     node_topics: str
+    #: Extensions whose own topics (``extensions/<name>/#``) every node's agents may
+    #: read and publish, comma-separated names. A broker permission, nothing more:
+    #: it loads no extension. See wactorz/core/broker_accounts.py.
+    node_extension_topics: str
     #: Other accounts on the same broker that keep all of it once nodes exist:
     #: Home Assistant's, zigbee2mqtt's. Comma-separated; the server's own account
     #: is always one of them.
@@ -787,6 +791,7 @@ CONFIG = AppConfig(
     mqtt_broker_dir=os.getenv("MQTT_BROKER_DIR", "").strip(),
     node_accounts=_env_truthy("WACTORZ_NODE_ACCOUNTS"),
     node_topics=os.getenv("WACTORZ_NODE_TOPICS", "").strip(),
+    node_extension_topics=os.getenv("WACTORZ_NODE_EXTENSION_TOPICS", "").strip(),
     broker_accounts=os.getenv("WACTORZ_BROKER_ACCOUNTS", "").strip(),
     ha_url=os.getenv("HA_URL", ""),
     ha_token=os.getenv("HA_TOKEN", ""),

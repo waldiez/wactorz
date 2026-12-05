@@ -132,7 +132,9 @@ the broker. Anything that can publish to it can drive Wactorz.
   publish under by convention. Every other node's topics, `agents/+/commands`,
   `system/` and anything else on the broker — `zigbee2mqtt/`, Home Assistant's
   discovery — are closed to it. `WACTORZ_NODE_TOPICS` opens more data topics to
-  every node. Once a node is deployed, an account the list does not name has no
+  every node, and `WACTORZ_NODE_EXTENSION_TOPICS` one extension's own
+  `extensions/<name>/` topics, for reading and publishing. Once a node is
+  deployed, an account the list does not name has no
   access, so list any other system that shares the broker in
   `WACTORZ_BROKER_ACCOUNTS`. It takes effect for a node at its next `/deploy`,
   so rotate the shared password once the last one has moved. A node's agents

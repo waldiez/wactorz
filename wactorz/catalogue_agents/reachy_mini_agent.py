@@ -42,7 +42,7 @@ Outside wactorz:
     ffmpeg (OPTIONAL system binary) — only used to boost the TTS loudness.
            Without it `say` still works, a little quieter, and Reachy explains
            once in chat how to install it on the host running Wactorz. The Home
-           Assistant add-on image does not carry it.
+           Assistant Ultra add-on includes it.
 
 SPAWN
 ─────
@@ -189,15 +189,30 @@ import time
 import uuid
 import wave
 from collections import deque
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 import aiohttp
+
+from wactorz.agents.dynamic.api import AgentAPI
 
 
 async def _do(fn, *args: Any, **kwargs: Any) -> Any:
     """Run a blocking SDK call in the default executor so the actor loop stays free."""
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, lambda: fn(*args, **kwargs))
+
+
+async def _motor_io(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Keep ownership of the motors until an in-flight SDK call actually returns."""
+    worker = asyncio.create_task(_do(fn, *args, **kwargs))
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        # Cancelling an asyncio future does not stop the executor thread.
+        await asyncio.gather(worker, return_exceptions=True)
+        raise
 
 
 # Pollen's conversation app applies these XVF3800 values before opening its
@@ -429,8 +444,8 @@ _MEDIA_CANNOT_START_MARKERS = ("webrtcsrc", "webrtc rust plugin")
 
 _MEDIA_UNAVAILABLE_NOTICE = (
     "Reachy is connected without its camera and microphone: this computer is missing "
-    "GStreamer's WebRTC plugin (gst-plugins-rs), which Linux distributions do not "
-    "package. Movement and speech work; listening, conversation and the camera do not."
+    "GStreamer's WebRTC plugin (gst-plugins-rs). Check gst-inspect-1.0 webrtcsrc "
+    "and the Reachy installation guide. Movement and speech work."
 )
 
 
@@ -444,6 +459,7 @@ _MEDIA_COMMANDS = frozenset(
         "listen",
         "ask_voice",
         "conversation_start",
+        "wake_word_start",
         "doa",
     }
 )
@@ -474,7 +490,7 @@ async def _bring_up_robot(agent, *, require_motion=False, quiet=False):
             getattr(_audio, "daemon_url", None)
         )
         agent.state["audio_on_robot"] = _on_robot
-        if not _on_robot:
+        if not _on_robot and agent.state.get("media_backend") != "no_media":
             await agent.log(
                 "Speech will play on this computer, not Reachy. Set "
                 "REACHY_MEDIA_BACKEND=webrtc and reconnect to use the robot speaker.",
@@ -487,7 +503,7 @@ async def _bring_up_robot(agent, *, require_motion=False, quiet=False):
     # the daemon REST endpoint because the USB audio board lives on the robot;
     # Lite/local clients can configure the board through the SDK directly.
     # Without media there is no microphone to tune for.
-    if not agent.state.get("media_unavailable"):
+    if not agent.state.get("media_unavailable") and agent.state.get("media_backend") != "no_media":
         await _configure_conversation_audio(agent)
 
     # The daemon persists its own volume, so sync FROM it (a GET, no test sound)
@@ -758,6 +774,9 @@ async def _health(agent, payload=None) -> dict[str, Any]:
         "imu_temperature_c": temperature,
         "motor_faults": faults,
         "watching_faults": watching,
+        "wake_word_armed": bool(
+            agent.state.get("_wake_task") and not agent.state["_wake_task"].done()
+        ),
         "fault_watch_configured": watch_configured,
         "battery": None,
         "loudness_boost": boost,
@@ -781,7 +800,8 @@ _HELP_TOPICS = {
         "examples": (
             "Use `say hello` for speech output. Use `listen and ask Wactorz` for one "
             "voice question, or `start conversation` for a continuing session. Voice input "
-            "needs a configured transcription service."
+            "needs a configured transcription service. With the optional local detector installed, "
+            "use `enable hey reachy` or `disable hey reachy`."
         ),
         "spoken": (
             "For voice, say: say hello, listen and ask Wactorz, or start conversation. "
@@ -881,10 +901,30 @@ def _help(agent, payload=None) -> dict[str, Any]:
     }
 
 
-async def setup(agent):
-    # ---- Heavy imports inside setup (never at module level) ----
+def _sdk_helpers() -> tuple[Any, Callable[..., Any]]:
     import numpy as np
-    from reachy_mini.utils import create_head_pose  # pyright: ignore[reportMissingImports]
+
+    try:
+        if sys.platform.startswith("linux") and sys.version_info >= (3, 14):
+            from gi.repository import Gst  # noqa: F401 - probe the pinned SDK media binding
+        from reachy_mini.utils import create_head_pose  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:
+        if (
+            sys.platform.startswith("linux")
+            and sys.version_info >= (3, 14)
+            and "get_loader" in str(exc)
+        ):
+            raise RuntimeError(
+                "The Reachy SDK's Linux PyGObject needs pkgutil.get_loader. "
+                "Create a Python 3.13 environment with uv sync --python 3.13 --extra reachy."
+            ) from exc
+        raise
+
+    return np, create_head_pose
+
+
+async def setup(agent: AgentAPI) -> None:
+    np, create_head_pose = await _do(_sdk_helpers)
 
     # ---- Resolve robot host (Wireless on LAN OR Lite via USB) ----
     # Priority: persisted robot_host  >  REACHY_ROBOT_HOST env  >  autodetect.
@@ -1010,36 +1050,6 @@ async def setup(agent):
     # ---- Optional: recorded emotion library (HF dataset) ----
     agent.state["moves"] = None
     agent.state["emotion_names"] = []
-    try:
-        from reachy_mini.motion.recorded_move import (  # pyright: ignore[reportMissingImports]
-            RecordedMoves,
-        )
-
-        moves = RecordedMoves("pollen-robotics/reachy-mini-emotions-library")
-        agent.state["moves"] = moves
-        # Best-effort list, because the accessor is named differently across
-        # SDK versions; the `moves` mapping is the fallback when none answer. An
-        # empty list is not cosmetic - `list_emotions` returns it and the
-        # planner concludes Reachy has no emotions to play.
-        names = []
-        for attr in ("list_moves", "available", "list", "keys"):
-            f = getattr(moves, attr, None)
-            if callable(f):
-                try:
-                    names = list(f())  # pyright: ignore[reportArgumentType]
-                    break
-                except Exception:
-                    continue
-        if not names:
-            try:
-                names = list(getattr(moves, "moves", {}) or {})
-            except Exception:
-                names = []
-        agent.state["emotion_names"] = names
-        await agent.log(f"Emotion library ready ({len(names)} clips)", level="debug")
-    except Exception as e:
-        await agent.log(f"Emotion library unavailable (continuing without): {e}", level="warning")
-
     # ---- Motion serialization ----
     # Only one interpolated motion in flight at a time — trajectories cannot overlap.
     # Fast set_target stream uses a separate non-locking path.
@@ -1171,6 +1181,9 @@ async def setup(agent):
         "listen",
         "doa",
         "ask_voice",
+        "wake_word_start",
+        "wake_word_stop",
+        "motion_sequence",
         "conversation_start",
         "conversation_stop",
         "debug",
@@ -1232,6 +1245,9 @@ async def setup(agent):
 
     if mini is None:
         _start_motion_reconnect(agent)
+        return
+
+    await _arm_configured_wake(agent)
 
     connection_mode = agent.state.get("connection_mode")
     connection = "Wi-Fi" if connection_mode == "network" else "the local control app"
@@ -1861,9 +1877,6 @@ def _asks_for_more_than_one_thing(low, normalized):
     around and tell me what you see" is one `look_behind`, not two requests.
     Deferring those to the planner would cost an LLM call and change nothing.
 
-    Known gap: two robot verbs in one sentence ("nod and dance") still take the
-    shortcut and only the first is honoured. Something asked for does happen,
-    which makes it a smaller failure than losing a whole clause.
     """
     if normalized in _JOINED_SINGLE_INTENTS:
         return False
@@ -1872,7 +1885,63 @@ def _asks_for_more_than_one_thing(low, normalized):
     return any(word in low for word in _OTHER_DOMAIN_WORDS)
 
 
-def _embodied_command_for_text(text: str):
+_MOTION_JOIN = re.compile(
+    r"\s*(?:[,;]\s*(?:(?:and\s+)?then\s+|and\s+)?|\s+(?:and then|and|then|also|plus)\s+)\s*"
+)
+_GESTURE_CLAUSES = {
+    "nod": ("nod", "nod your head"),
+    "dance": ("dance", "do a dance", "do a little dance", "boogie", "robot shuffle"),
+    "shake": ("shake your head", "head shake"),
+    "wiggle": ("wiggle", "wiggle your antennas", "move your antennas"),
+    "curious": ("look curious", "be curious", "curious gesture"),
+    "turn_around": ("turn around", "spin around", "face the other way"),
+}
+
+
+def _motion_clause(text: str) -> dict[str, Any] | None:
+    """Match one complete instruction; keep the existing turn limits and vocabulary."""
+    clause = text.strip().removeprefix("please ").removesuffix(" please").removesuffix(" for me")
+    for name, phrases in _GESTURE_CLAUSES.items():
+        if clause in phrases:
+            return {"cmd": "gesture", "name": name}
+    if clause in ("face me", "face forward", "turn back", "look at me"):
+        return {"cmd": "face_forward"}
+    if re.fullmatch(
+        r"(?:turn|rotate)(?: yourself)? (?:left|right)(?: (?:by )?\d+(?:\.\d+)?(?: ?(?:degrees?|°))?)?",
+        clause,
+    ):
+        return _embodied_command_for_text(clause, single=True)
+    return None
+
+
+def _gesture_request(text: str) -> dict[str, Any] | None:
+    """Recognize each clause before a substring shortcut can consume the whole request."""
+    plain = re.sub(r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?", "", text)
+    if _is_explicit_speech_request(plain) or plain == "turn around and tell me what you see":
+        return None
+    clauses = _MOTION_JOIN.split(plain)
+    steps = [_motion_clause(c) for c in clauses]
+    if len(steps) == 1 and steps[0]:
+        return steps[0]
+    if 1 < len(steps) <= 8 and all(steps):
+        return {"cmd": "motion_sequence", "clauses": clauses}
+    mentions_motion = re.search(
+        r"\b(?:dance|nod|wiggle|boogie|shake|turn around|turn left|turn right|face forward)\b",
+        plain,
+    )
+    if mentions_motion and re.match(
+        r"^(?:what (?:is|was)|explain|define|how does|why does)\b", plain
+    ):
+        return {"cmd": "clarify"}
+    qualified = re.search(
+        r"\b(?:not|never|don't|don’t|or|instead|while|simultaneously|if)\b", plain
+    )
+    if mentions_motion and (len(clauses) > 1 or qualified):
+        return {"cmd": "clarify"}
+    return None
+
+
+def _embodied_command_for_text(text: str, *, single: bool = False) -> dict[str, Any] | None:
     """Return a deterministic local command for obvious embodiment requests."""
     low = str(text or "").lower()
     normalized = low.strip().rstrip("!.?")
@@ -1881,6 +1950,13 @@ def _embodied_command_for_text(text: str):
         return help_command
     # One command cannot answer two requests, and this function returns one.
     if _asks_for_more_than_one_thing(low, normalized):
+        return None
+    gesture = None if single else _gesture_request(normalized)
+    if gesture:
+        return gesture
+    if _is_explicit_speech_request(normalized) and re.search(
+        r"\b(dance|nod|shake|wiggle)\b", normalized
+    ):
         return None
     if normalized in ("enable debug", "debug on", "show debug", "show action sequences"):
         return {"cmd": "debug", "enabled": True}
@@ -2178,7 +2254,11 @@ async def handle_task(agent, payload):
                 elif low in ("sleep", "go to sleep"):
                     payload = {"cmd": "sleep"}
                 elif low == "stop":
-                    payload = {"cmd": "shutup"}
+                    payload = {
+                        "cmd": "stop"
+                        if agent.state.get("_command_motion") or agent.state.get("busy")
+                        else "shutup"
+                    }
                 elif low in ("list emotions", "emotions"):
                     payload = {"cmd": "list_emotions"}
                 # Perception: grab a camera frame / a short mic clip (no LLM needed).
@@ -2281,6 +2361,10 @@ async def handle_task(agent, payload):
                     "start listening",
                 ):
                     payload = {"cmd": "conversation_start"}
+                elif low in ("enable wake word", "enable hey reachy"):
+                    payload = {"cmd": "wake_word_start"}
+                elif low in ("disable wake word", "disable hey reachy"):
+                    payload = {"cmd": "wake_word_stop"}
                 elif low in _CONVERSATION_STOP_COMMANDS:
                     payload = {"cmd": "conversation_stop"}
                 elif low in _PUSH_TO_TALK_PHRASES:
@@ -2425,6 +2509,16 @@ async def handle_task(agent, payload):
                     # the NL planner for everything else (60s budget — an LLM call +
                     # a few short motions fits comfortably).
                     cmds = _parse_speak_compound(stripped) or await _nl_to_commands(agent, stripped)
+                    if cmds and any(
+                        not isinstance(c, dict) or not (c.get("cmd") or c.get("action"))
+                        for c in cmds
+                    ):
+                        return {
+                            "ok": False,
+                            "result": "The planner returned an incomplete action.",
+                            "steps_run": 0,
+                            "_task_id": _tid,
+                        }
                     cmds = _repair_ha_commands(cmds, stripped)
                     if not cmds or _is_invented_say_plan(cmds, stripped):
                         # Not a robot/HA command — act as an interface: pipe it
@@ -2559,9 +2653,11 @@ async def handle_task(agent, payload):
     # obvious reason: it is the command you reach for BECAUSE we're offline.
     if cmd not in (
         "help",
+        "clarify",
         "ha",
         "list_emotions",
         "conversation_stop",
+        "wake_word_stop",
         "reconnect",
         "debug",
         None,
@@ -2900,6 +2996,7 @@ async def _speak_reply(agent, text, *, await_playback=False, session=None):
     # Once per reply, not once per sentence: a 'shutup' during any chunk has to
     # survive into the next one, or it only silences the sentence in progress.
     agent.state["stop_speaking"] = False
+    generation = agent.state.get("_speech_generation", 0)
     spoken, interrupted, stopped = [], False, False
     # One sentence is always being synthesized while another is being spoken, so
     # the network round trip stops landing in the gap between them. Only one
@@ -2915,6 +3012,7 @@ async def _speak_reply(agent, text, *, await_playback=False, session=None):
             "await_playback": await_playback,
             "_barge_in_session": session,
             "_continuation": index > 0,
+            "_speech_generation": generation,
             "_prepared": prepared,
         }
         if not last:
@@ -2922,8 +3020,13 @@ async def _speak_reply(agent, text, *, await_playback=False, session=None):
             # to cover daemon latency. The full pad stays on the final chunk,
             # where it separates the answer from whatever follows it.
             payload["tail_pad"] = _CHUNK_TAIL_PAD
-        result = await _say(agent, payload)
-        spoken.append(chunk)
+        try:
+            result = await _say(agent, payload)
+        except BaseException:
+            await _discard_prepared(ahead)
+            raise
+        if result.get("said") or not result.get("stopped"):
+            spoken.append(chunk)
         if result.get("interrupted"):
             interrupted = True
             break
@@ -3107,7 +3210,7 @@ async def _bridge_to_main(
     else:
         speech_error = link_reason or "reachy is not connected"
     return {
-        "ok": True,
+        "ok": all(action.get("ok") for action in action_results),
         "cmd": "bridge",
         "bridged": True,
         "spoke": spoke,
@@ -3125,14 +3228,20 @@ async def _bridge_to_main(
 
 
 async def cleanup(agent):
+    if agent.state.get("_wake_task") is not None:
+        await _wake_word(agent, {}, enable=False)
     # Stop ambient motion first: it streams targets continuously, and a frame
     # that lands after the SDK object is released raises against a dead
     # connection, once per frame.
-    for key in ("_life_task", "_attract_task", "_motion_reconnect_task"):
+    pending = []
+    for key in ("_life_task", "_attract_task", "_motion_reconnect_task", "_motor_fault_task"):
         task = agent.state.get(key)
         if task is not None and not task.done():
             task.cancel()
+            pending.append(task)
         agent.state[key] = None
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
     # Stop a voice session before releasing the SDK/media objects it may use.
     try:
         await _conversation_stop(agent, {"reason": "cleanup"})
@@ -3166,6 +3275,11 @@ def _connection_target(agent):
 
 
 async def _reconnect(agent, payload=None):
+    async with _pause_wake(agent):
+        return await _reconnect_impl(agent, payload)
+
+
+async def _reconnect_impl(agent: AgentAPI, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """Re-open the robot link on a live agent — the recovery for 'robot was off
     at spawn'.
 
@@ -3250,6 +3364,7 @@ async def _reconnect(agent, payload=None):
         agent.state["_reconnecting"] = False
 
     agent.state.pop("motion_link_error", None)
+    await _arm_configured_wake(agent)
     where = _connection_target(agent)
     return {
         "connected": True,
@@ -3282,6 +3397,8 @@ def _is_media_link_error(error):
 
 async def _recover_media_link(agent, error):
     """Re-open a dropped network media link once, with a short retry cooldown."""
+    if agent.state.get("_command_motion") or agent.state.get("_stopping"):
+        return False
     if not _is_media_link_error(error):
         return False
     if agent.state.get("media_backend") != "webrtc" and not agent.state.get("audio_on_robot"):
@@ -3347,6 +3464,12 @@ _MOTION_COMMANDS = frozenset(
 #: dispatches; MQTT and reactive bindings reach the dispatcher without that
 #: check, so it refuses these itself while there is no handle.
 _ROBOT_HANDLE_COMMANDS = _MOTION_COMMANDS | {"stop", "look_at", "look_pixel", "set_pose", "diag"}
+_EXCLUSIVE_COMMANDS = (_ROBOT_HANDLE_COMMANDS - {"stop"}) | {
+    "motion_sequence",
+    "reconnect",
+    "look_around",
+    "look_behind",
+}
 _MOTION_LINK_ERROR_MARKERS = ("task did not complete in time", "lost connection with the server")
 _MOTION_RECONNECT_INITIAL_S = 1.0
 _MOTION_RECONNECT_MAX_S = 30.0
@@ -3377,7 +3500,7 @@ async def _wake_quietly(agent):
     """
     mini = agent.state["mini"]
     create_head_pose = agent.state["create_head_pose"]
-    await _do(
+    await _motor_io(
         mini.goto_target,
         head=create_head_pose(),
         antennas=list(_REST_ANTENNAS_RAD),
@@ -3414,9 +3537,18 @@ async def _motion_reconnect_loop(agent):
     """Keep rebuilding the motor link until bring-up proves it can wake."""
     delay = _MOTION_RECONNECT_INITIAL_S
     while True:
+        if (
+            agent.state.get("_command_motion")
+            or agent.state.get("_reconnecting")
+            or agent.state.get("_stopping")
+        ):
+            await asyncio.sleep(0.1)
+            continue
         try:
             await _wait_until_quiet(agent)
             await agent.log("Reachy motor link is down; attempting automatic reconnect", level="warning")
+            if agent.state.get("_command_motion") or agent.state.get("_reconnecting") or agent.state.get("_stopping"):
+                continue
             if not await _reconnect_motion_client(agent):
                 await _reconnect(agent, {"force": True, "quiet": True})
         except asyncio.CancelledError:
@@ -3464,6 +3596,7 @@ async def _reconnect_motion_client(agent):
         await agent.publish("custom/reachy/events", {"type": "wake", "ts": time.time()})
     except Exception:
         if new_client is not None:
+            mini.client = old_client
             await _do(new_client.disconnect)
         raise
     finally:
@@ -3501,7 +3634,21 @@ async def _dispatch(agent, cmd, payload, return_result=False):
     agent.state["last_cmd"] = cmd
     started = time.time()
 
+    owns_motion = False
     try:
+        if cmd in _EXCLUSIVE_COMMANDS:
+            if (
+                agent.state.get("_command_motion")
+                or agent.state.get("_reconnecting")
+                or agent.state.get("_stopping")
+            ):
+                raise RuntimeError(
+                    "another motion or reconnect is already in progress; try again when it finishes"
+                )
+            if cmd != "reconnect" and agent.state.get("motion_link_error"):
+                raise RuntimeError("motor link unavailable during recovery")
+            agent.state["_command_motion"] = True
+            owns_motion = True
         if cmd in _MEDIA_COMMANDS and agent.state.get("media_unavailable"):
             # Said before anything starts: a conversation opened here would
             # announce itself and then end at its first attempt to listen.
@@ -3526,6 +3673,10 @@ async def _dispatch(agent, cmd, payload, return_result=False):
             result = await _antennas(agent, payload)
         elif cmd == "gesture":
             result = await _gesture(agent, payload)
+        elif cmd == "motion_sequence":
+            result = await _motion_sequence(agent, payload)
+        elif cmd == "clarify":
+            raise ValueError("Please name the gestures in the order you want me to perform them.")
         elif cmd == "life":
             result = await _life(agent, payload)
         elif cmd == "look_at":
@@ -3544,6 +3695,8 @@ async def _dispatch(agent, cmd, payload, return_result=False):
             result = await _listen(agent, payload)
         elif cmd == "ask_voice":
             result = await _ask_voice(agent, payload)
+        elif cmd in ("wake_word_start", "wake_word_stop"):
+            result = await _wake_word(agent, payload, enable=cmd == "wake_word_start")
         elif cmd == "conversation_start":
             result = await _conversation_start(agent, payload)
         elif cmd == "conversation_stop":
@@ -3563,15 +3716,21 @@ async def _dispatch(agent, cmd, payload, return_result=False):
         elif cmd == "unbind":
             result = await _unbind(agent, payload)
         elif cmd == "list_emotions":
+            await _load_emotions(agent)
             result = {"emotions": agent.state.get("emotion_names", [])}
         elif cmd == "stop":
-            result = await _stop(agent)
+            agent.state["_stopping"] = agent.state.get("_stopping", 0) + 1
+            try:
+                result = await _stop(agent)
+            finally:
+                agent.state["_stopping"] -= 1
         elif cmd == "shutup":
             result = await _shutup(agent, payload)
         elif cmd == "health":
             result = await _health(agent, payload)
         elif cmd == "say":
-            result = await _say(agent, payload)
+            # Prepared file paths are private to the sentence pipeline.
+            result = await _say(agent, {k: v for k, v in payload.items() if not k.startswith("_")})
         elif cmd == "volume":
             result = await _volume(agent, payload)
         elif cmd == "debug":
@@ -3587,9 +3746,8 @@ async def _dispatch(agent, cmd, payload, return_result=False):
         if isinstance(result, dict):
             ack.update(result)
         # Chat shows `result`, so every command answers with a sentence.
-        ack.setdefault("result", "Done.")
-        if cmd in _MOTION_COMMANDS:
-            agent.state.pop("motion_link_error", None)
+        ack.setdefault("result", "Done." if ack["ok"] else ack.get("error", "Command failed."))
+
         # Per-command result — correlation id if provided
         rid = payload.get("id")
         if rid:
@@ -3597,7 +3755,7 @@ async def _dispatch(agent, cmd, payload, return_result=False):
         # Publish the same command result fields on the shared event topic.  The
         # envelope is applied last so a handler cannot replace type/ok/ts.
         event = dict(ack)
-        event.update({"type": cmd, "ok": True, "ts": time.time()})
+        event.update({"type": cmd, "ok": ack["ok"], "ts": time.time()})
         await agent.publish("custom/reachy/events", event)
         if return_result:
             return ack
@@ -3630,6 +3788,9 @@ async def _dispatch(agent, cmd, payload, return_result=False):
         await agent.log(f"cmd '{cmd}' failed: {e}", level="error")
         if return_result:
             return err
+    finally:
+        if owns_motion:
+            agent.state["_command_motion"] = False
 
 
 # ============================================================
@@ -3638,6 +3799,11 @@ async def _dispatch(agent, cmd, payload, return_result=False):
 
 
 async def _wake(agent):
+    async with _pause_wake(agent):
+        return await _wake_impl(agent)
+
+
+async def _wake_impl(agent: AgentAPI) -> dict[str, Any]:
     # Torque must be ON or wake_up plays its sound but the head/antennas don't
     # move. Re-enable every wake in case motors were disabled meanwhile.
     await _ensure_motors_enabled(agent)
@@ -3668,7 +3834,7 @@ async def _ensure_motors_enabled(agent):
     if not callable(fn):
         return False
     try:
-        await _do(fn)
+        await _motor_io(fn)
         agent.state["motors_enabled"] = True
         return True
     except Exception as e:
@@ -3692,7 +3858,7 @@ async def _motors(agent, payload: dict[str, Any]) -> dict[str, Any]:
     fn = getattr(mini, "enable_motors" if on else "disable_motors", None)
     if not callable(fn):
         raise RuntimeError("SDK has no motor enable/disable")
-    await _do(fn)
+    await _motor_io(fn)
     agent.state["motors_enabled"] = on
     return {
         "motors_enabled": on,
@@ -3722,7 +3888,7 @@ async def _diag(agent, payload):
 
     # ---- Daemon status: the version is the key signal ----
     try:
-        st = await _do(mini.client.get_status)
+        st = await _motor_io(mini.client.get_status)
         info["daemon_version"] = getattr(st, "version", None)
         info["daemon_wlan_ip"] = getattr(st, "wlan_ip", None)
         info["daemon_no_media"] = getattr(st, "no_media", None)
@@ -3741,15 +3907,15 @@ async def _diag(agent, payload):
     try:
         await _ensure_motors_enabled(agent)
         create_head_pose = agent.state["create_head_pose"]
-        before = _positions(await _do(mini.get_current_joint_positions))
-        await _do(mini.goto_target, head=create_head_pose(yaw=15, degrees=True), duration=0.6)
+        before = _positions(await _motor_io(mini.get_current_joint_positions))
+        await _motor_io(mini.goto_target, head=create_head_pose(yaw=15, degrees=True), duration=0.6)
         await asyncio.sleep(0.9)
-        after = _positions(await _do(mini.get_current_joint_positions))
+        after = _positions(await _motor_io(mini.get_current_joint_positions))
         delta = max((abs(a - b) for a, b in zip(after, before, strict=False)), default=0.0)
         info["joint_delta_max_rad"] = round(delta, 4)
         info["moved"] = delta > 0.01
         # Re-centre.
-        await _do(mini.goto_target, head=create_head_pose(yaw=0, degrees=True), duration=0.6)
+        await _motor_io(mini.goto_target, head=create_head_pose(yaw=0, degrees=True), duration=0.6)
     except Exception as e:
         info["motion_test_error"] = str(e)
 
@@ -3779,6 +3945,11 @@ async def _diag(agent, payload):
 
 
 async def _sleep(agent):
+    async with _pause_wake(agent):
+        return await _sleep_impl(agent)
+
+
+async def _sleep_impl(agent: AgentAPI) -> dict[str, Any]:
     """Animated 'sleep' — head droops, antennas fall. We DO NOT call mini.goto_sleep()
     because that disables motors and often loses the daemon connection, requiring a
     full agent restart. This is purely cosmetic.
@@ -3790,7 +3961,7 @@ async def _sleep(agent):
         agent.state["busy"] = True
         try:
             # Head droops down slowly
-            await _do(
+            await _motor_io(
                 mini.goto_target,
                 head=create_head_pose(pitch=25, degrees=True),
                 antennas=np.deg2rad([-30, -30]),
@@ -3842,7 +4013,7 @@ async def _pose(agent, payload):
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _do(mini.goto_target, **kw)
+            await _motor_io(mini.goto_target, **kw)
             if by_degrees is not None:
                 agent.state["_facing_body_yaw_deg"] = by_degrees
         finally:
@@ -3889,7 +4060,7 @@ async def _antennas(agent, payload):
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _do(mini.goto_target, **kw)
+            await _motor_io(mini.goto_target, **kw)
         finally:
             agent.state["busy"] = False
     # angles is [right, left] by this point, in whatever unit the payload used.
@@ -3912,7 +4083,7 @@ async def _look_at(agent, payload):
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _do(fn, x, y, z, duration=duration)
+            await _motor_io(fn, x, y, z, duration=duration)
         finally:
             agent.state["busy"] = False
     # An IK aim leaves the head somewhere with no pose-space name, so life stops
@@ -3934,7 +4105,7 @@ async def _look_pixel(agent, payload) -> dict[str, dict[str, int]]:
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _do(fn, u, v, duration=duration)
+            await _motor_io(fn, u, v, duration=duration)
         finally:
             agent.state["busy"] = False
     return {"pixel": {"u": u, "v": v}}
@@ -3948,7 +4119,7 @@ async def _current_body_yaw_deg(agent) -> float:
     if not callable(getter):
         return fallback
     try:
-        positions = await _do(getter)
+        positions = await _motor_io(getter)
         head = positions[0] if isinstance(positions, (tuple, list)) and positions else None
         if head is not None and len(head):
             value = float(agent.state["np"].rad2deg(float(head[0])))
@@ -3980,7 +4151,7 @@ async def _face_body(agent, target_degrees, payload=None):
             goto_joints = getattr(mini, "goto_joint_positions", None)
             getter = getattr(mini, "get_current_joint_positions", None)
             if callable(goto_joints) and callable(getter):
-                positions = await _do(getter)
+                positions = await _motor_io(getter)
                 head = positions[0] if isinstance(positions, (tuple, list)) else None
                 joints = (
                     np.asarray(head, dtype=float).reshape(-1)
@@ -3991,7 +4162,7 @@ async def _face_body(agent, target_degrees, payload=None):
                 joints = np.asarray([])
             if len(joints) >= 7:
                 joints[0] = float(np.deg2rad(target))
-                await _do(
+                await _motor_io(
                     goto_joints,
                     head_joint_positions=joints.tolist(),
                     duration=duration,
@@ -4000,7 +4171,7 @@ async def _face_body(agent, target_degrees, payload=None):
                 # Compatibility fallback for older SDKs without joint-space
                 # interpolation. These may still redistribute some yaw.
                 create_head_pose = agent.state["create_head_pose"]
-                await _do(
+                await _motor_io(
                     mini.goto_target,
                     head=create_head_pose(yaw=target, degrees=True),
                     body_yaw=float(np.deg2rad(target)),
@@ -4065,6 +4236,37 @@ async def _debug(agent, payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def _motion_sequence(agent: AgentAPI, payload: dict[str, Any]) -> dict[str, Any]:
+    clauses = payload.get("clauses")
+    if (
+        not isinstance(clauses, list)
+        or not 1 <= len(clauses) <= 8
+        or not all(isinstance(c, str) for c in clauses)
+    ):
+        raise ValueError("expected one to eight motion instructions")
+    steps = [_motion_clause(c) for c in clauses]
+    if not all(steps):
+        raise ValueError("every motion instruction must be a supported gesture or turn")
+    completed, replies = [], []
+    generation = agent.state.get("_motion_generation", 0)
+    handlers = {"gesture": _gesture, "turn": _turn, "face_forward": _face_forward}
+    for step in steps:
+        name = step.get("name") or step["cmd"]
+        try:
+            if generation != agent.state.get("_motion_generation", 0):
+                raise RuntimeError("motion was stopped")
+            action = await handlers[step["cmd"]](agent, step)
+            if generation != agent.state.get("_motion_generation", 0):
+                raise RuntimeError("motion was stopped")
+        except Exception as exc:
+            raise _CommandStageError(
+                "motion", str(exc), {"completed": completed, "failed_action": name}
+            ) from exc
+        completed.append(name)
+        replies.append(action["result"])
+    return {"completed": completed, "result": " ".join(replies)}
+
+
 async def _gesture(agent, payload: dict[str, Any]) -> dict[str, Any]:
     """Play a small safe physical gesture with every pose field explicit."""
     name = str(payload.get("name") or payload.get("gesture") or "").lower().strip()
@@ -4110,19 +4312,23 @@ async def _gesture(agent, payload: dict[str, Any]) -> dict[str, Any]:
     mini = agent.state["mini"]
     np = agent.state["np"]
     create_head_pose = agent.state["create_head_pose"]
+    generation = agent.state.get("_motion_generation", 0)
     await _ensure_motors_enabled(agent)
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
             for yaw, pitch, roll, left, right, body_yaw in steps:
-                await _do(
+                if generation != agent.state.get("_motion_generation", 0):
+                    raise RuntimeError("motion was stopped")
+                await _motor_io(
                     mini.goto_target,
                     head=create_head_pose(yaw=yaw, pitch=pitch, roll=roll, degrees=True),
                     antennas=np.deg2rad([right, left]),
                     body_yaw=float(np.deg2rad(body_yaw)),
                     duration=duration,
                 )
-                await asyncio.sleep(duration + 0.04)
+                if generation != agent.state.get("_motion_generation", 0):
+                    raise RuntimeError("motion was stopped")
                 agent.state["_facing_body_yaw_deg"] = float(body_yaw)
         finally:
             agent.state["busy"] = False
@@ -4147,21 +4353,61 @@ async def _gesture(agent, payload: dict[str, Any]) -> dict[str, Any]:
     return {"gesture": name, "result": labels[name]}
 
 
+def _read_emotions() -> tuple[Any, list[str]]:
+    from reachy_mini.motion.recorded_move import (  # pyright: ignore[reportMissingImports]
+        RecordedMoves,
+    )
+
+    moves = RecordedMoves("pollen-robotics/reachy-mini-emotions-library")
+    # Best-effort list, because the accessor is named differently across
+    # SDK versions; the `moves` mapping is the fallback when none answer. An
+    # empty list is not cosmetic - `list_emotions` returns it and the
+    # planner concludes Reachy has no emotions to play.
+    names = []
+    for attr in ("list_moves", "available", "list", "keys"):
+        f = getattr(moves, attr, None)
+        if callable(f):
+            try:
+                names = list(f())  # pyright: ignore[reportArgumentType]
+                break
+            except Exception:
+                continue
+    if not names:
+        try:
+            names = list(getattr(moves, "moves", {}) or {})
+        except Exception:
+            names = []
+    return moves, names
+
+
+async def _load_emotions(agent: AgentAPI) -> Any:
+    lock = agent.state.setdefault("emotion_lock", asyncio.Lock())
+    async with lock:
+        if agent.state.get("moves") is None:
+            moves, names = await _do(_read_emotions)
+            agent.state["moves"] = moves
+            agent.state["emotion_names"] = names
+    return agent.state["moves"]
+
+
 async def _emotion(agent, payload):
+    async with _pause_wake(agent):
+        return await _emotion_impl(agent, payload)
+
+
+async def _emotion_impl(agent: AgentAPI, payload: dict[str, Any]) -> dict[str, Any]:
     """Play a recorded emotion clip from the HF dataset (e.g. 'happy', 'curious1', 'success1')."""
-    moves = agent.state.get("moves")
-    if not moves:
-        raise RuntimeError("emotion library not loaded")
+    moves = await _load_emotions(agent)
     name = payload.get("name") or payload.get("emotion")
     if not name:
         raise ValueError("emotion requires {'name': '<clip-name>'}")
     mini = agent.state["mini"]
     initial_goto = float(payload.get("initial_goto_duration", 1.0))
-    clip = moves.get(name)
+    clip = await _motor_io(moves.get, name)
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _do(mini.play_move, clip, initial_goto_duration=initial_goto)
+            await _motor_io(mini.play_move, clip, initial_goto_duration=initial_goto)
         finally:
             agent.state["busy"] = False
     # A recorded clip ends wherever its last frame put him; nothing here can say
@@ -4195,7 +4441,8 @@ async def _set_pose(agent, payload):
     if "body_yaw" in payload:
         by = float(payload["body_yaw"])
         kw["body_yaw"] = float(np.deg2rad(by)) if payload.get("body_yaw_degrees", True) else by
-    await _do(mini.set_target, **kw)
+    async with agent.state["motion_lock"]:
+        await _motor_io(mini.set_target, **kw)
     if any(k in payload for k in ("x", "y", "z", "roll", "pitch", "yaw")):
         _note_base_pose(
             agent,
@@ -4218,6 +4465,7 @@ async def _stop_audio(agent):
     even while a say is otherwise holding the (serial) actor mailbox.
     """
     agent.state["stop_speaking"] = True
+    agent.state["_speech_generation"] = agent.state.get("_speech_generation", 0) + 1
     agent.state.pop("_speech_ends_at", None)
     mini = agent.state.get("mini")
     if mini is None:
@@ -4291,6 +4539,7 @@ async def _stop(agent):
     stop must never become a move of its own, so when the current pose cannot be
     read the head is left alone rather than sent anywhere.
     """
+    agent.state["_motion_generation"] = agent.state.get("_motion_generation", 0) + 1
     await _stop_audio(agent)  # a full 'stop' also cuts any speech
     mini = agent.state["mini"]
     cancel_move = getattr(mini, "cancel_move", None)
@@ -4686,7 +4935,12 @@ def _life_should_run(agent):
         return False
     if not agent.state.get("awake"):
         return False
-    if agent.state.get("busy"):
+    if (
+        agent.state.get("busy")
+        or agent.state.get("_command_motion")
+        or agent.state.get("_stopping")
+        or agent.state.get("_reconnecting")
+    ):
         return False
     if agent.state.get("_speech_motion"):
         return False  # the speech layer owns the head while he is talking
@@ -4809,7 +5063,11 @@ async def _life_apply(agent, offsets, antenna_offsets):
     if not kw:
         return  # this preset moves nothing; sending an empty target is a no-op
     try:
-        await _do(setter, **kw)
+        lock = agent.state.setdefault("motion_lock", asyncio.Lock())
+        if lock.locked() or agent.state.get("_command_motion") or agent.state.get("_stopping"):
+            return
+        async with lock:
+            await _motor_io(setter, **kw)
     except Exception as exc:
         _note_motion_link_failure(agent, exc)
         raise
@@ -4994,13 +5252,18 @@ async def _play_attract_beat(agent, name):
     if not steps or mini is None or np is None or create_head_pose is None or lock is None:
         return False
     scale = max(0.0, min(1.0, float(agent.state.get("life_amplitude", 1.0) or 0.0)))
+    generation = agent.state.get("_motion_generation", 0)
     async with lock:
         agent.state["busy"] = True
         try:
             for yaw, pitch, roll, left, right, seconds in steps:
-                if not agent.state.get("life_enabled"):
-                    break
-                await _do(
+                if (
+                    not agent.state.get("life_enabled")
+                    or agent.state.get("_command_motion")
+                    or generation != agent.state.get("_motion_generation", 0)
+                ):
+                    return False
+                await _motor_io(
                     mini.goto_target,
                     head=create_head_pose(
                         yaw=yaw * scale, pitch=pitch * scale, roll=roll * scale, degrees=True
@@ -5009,7 +5272,7 @@ async def _play_attract_beat(agent, name):
                     body_yaw=None,
                     duration=float(seconds),
                 )
-                await asyncio.sleep(float(seconds) + 0.03)
+
         finally:
             agent.state["busy"] = False
     # Ends at neutral, which is a base ambient motion can breathe around, and
@@ -5606,6 +5869,7 @@ async def _prepare_speech(agent, text: str, payload: dict[str, Any]) -> dict[str
     # duration from the WordBoundary offsets for free — used to wait out
     # playback so sequential says don't cut each other off.
     speech_ticks = 0
+    audio_bytes = 0
     # Every word's (start, length) in seconds. The maximum waits out playback;
     # the individual timings drive speech-matched motion (`_speech_offsets`).
     beats = []
@@ -5621,7 +5885,7 @@ async def _prepare_speech(agent, text: str, payload: dict[str, Any]) -> dict[str
                 except StopAsyncIteration:
                     break
                 if chunk.get("type") == "audio":
-                    _f.write(chunk["data"])  # pyright: ignore[reportTypedDictNotRequiredAccess]
+                    audio_bytes += _f.write(chunk["data"])  # pyright: ignore[reportTypedDictNotRequiredAccess]
                 elif chunk.get("type") in ("WordBoundary", "SentenceBoundary"):
                     offset = int(chunk.get("offset", 0))
                     length = int(chunk.get("duration", 0))
@@ -5649,7 +5913,13 @@ async def _prepare_speech(agent, text: str, payload: dict[str, Any]) -> dict[str
     # metadata while older versions may emit no timing metadata at all. Never
     # let an unknown duration become a zero wait: the next play_sound call would
     # then replace this clip while it is still speaking.
-    speech_seconds = _speech_duration_seconds(text, speech_ticks)
+    # Edge streams mono MP3 at a constant 48 kb/s. The encoded clip
+    # includes audio after the last word boundary and can lack metadata.
+    if not audio_bytes:
+        _unlink_quietly(raw_path)
+        raise RuntimeError("The speech service returned an empty audio stream.")
+    encoded_seconds = audio_bytes / 6000
+    speech_seconds = max(encoded_seconds, speech_ticks / 1e7)
 
     # -- Loudness boost (default on) --------------------------------------------
     # The boost compresses + limits the TTS file to the digital ceiling (loudest
@@ -5695,6 +5965,29 @@ async def _discard_prepared(task):
 
 
 async def _say(agent, payload):
+    generation = payload.get("_speech_generation", agent.state.get("_speech_generation", 0))
+    async with _pause_wake(agent), agent.state.setdefault("_playback_lock", asyncio.Lock()):
+        # A caller may have requested fire-and-forget playback. Its clip still owns the
+        # speaker until its encoded duration elapses or stop invalidates the generation.
+        while generation == agent.state.get("_speech_generation", 0):
+            remaining = agent.state.get("_speech_ends_at", 0) - time.monotonic()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(remaining, 0.05))
+        if generation != agent.state.get("_speech_generation", 0):
+            _remove_unplayed(payload.get("_prepared"))
+            return {"said": "", "stopped": True}
+        return await _say_impl(agent, payload, generation)
+
+
+def _remove_unplayed(prepared: dict[str, Any] | None) -> None:
+    if prepared:
+        for path in {prepared.get("raw_path"), prepared.get("play_path")}:
+            if path:
+                _unlink_quietly(path)
+
+
+async def _say_impl(agent: AgentAPI, payload: dict[str, Any], generation: int) -> dict[str, Any]:
     """Speak text through Reachy's speaker using edge-tts for synthesis.
 
     Pipeline: edge-tts synthesizes the text to an MP3 file, then the Reachy
@@ -5761,6 +6054,9 @@ async def _say(agent, payload):
 
     # Already synthesized by the sentence before this one, when there was one.
     prepared = payload.get("_prepared") or await _prepare_speech(agent, text, payload)
+    if generation != agent.state.get("_speech_generation", 0):
+        _remove_unplayed(prepared)
+        return {"said": "", "stopped": True}
     raw_path = prepared["raw_path"]
     play_path = prepared["play_path"]
     speech_seconds = prepared["speech_seconds"]
@@ -5783,7 +6079,11 @@ async def _say(agent, payload):
     except Exception as exc:
         # Through the daemon there is no media link to rebuild; the error stands.
         if via_daemon or not await _recover_media_link(agent, exc):
+            _remove_unplayed(prepared)
             raise
+        if generation != agent.state.get("_speech_generation", 0):
+            _remove_unplayed(prepared)
+            return {"said": "", "stopped": True}
         recovered = agent.state.get("mini")
         media = getattr(recovered, "media", None) or getattr(recovered, "media_manager", None)
         if media is None:
@@ -7087,7 +7387,12 @@ def _pcm_to_wav_b64(audio, samplerate, channels):
     return base64.b64encode(buf.getvalue()).decode("ascii"), int(frames)
 
 
-async def _listen(agent, payload) -> dict[str, Any]:
+async def _listen(agent: AgentAPI, payload: dict[str, Any]) -> dict[str, Any]:
+    async with _pause_wake(agent):
+        return await _listen_impl(agent, payload)
+
+
+async def _listen_impl(agent: AgentAPI, payload: dict[str, Any]) -> dict[str, Any]:
     """Record a short clip from Reachy's microphone array.
 
     Returns base64 WAV (16-bit PCM) plus samplerate / channels / duration, and a
@@ -7232,7 +7537,20 @@ async def _ask_voice(agent, payload: dict[str, Any]) -> dict[str, Any]:
 
     task_id = payload.get("_task_id") or payload.get("task") or payload.get("id")
     try:
-        bridged = await _bridge_to_main(agent, fields["transcript"], task_id, voice_input=True)
+        utterance = fields["transcript"].lower().strip().rstrip("!.?")
+        local = (
+            None
+            if _asks_for_more_than_one_thing(utterance, utterance)
+            else _gesture_request(utterance)
+        )
+        if local:
+            action = await _dispatch(agent, local["cmd"], local, return_result=True)
+            if not action or not action.get("ok"):
+                raise RuntimeError((action or {}).get("error") or "gesture failed")
+            speech = await _speak_reply(agent, action["result"], await_playback=True)
+            bridged = {**action, **speech}
+        else:
+            bridged = await _bridge_to_main(agent, fields["transcript"], task_id, voice_input=True)
     except Exception as e:
         _voice_stage_failure("routing_failed", str(e), fields, started)
     if bridged is None:
@@ -7560,7 +7878,15 @@ async def _conversation_state_motion(agent, state):
     mini = agent.state.get("mini")
     np = agent.state.get("np")
     lock = agent.state.get("motion_lock")
-    if angles is None or mini is None or np is None or lock is None:
+    if (
+        angles is None
+        or mini is None
+        or np is None
+        or lock is None
+        or lock.locked()
+        or agent.state.get("_command_motion")
+        or agent.state.get("_stopping")
+    ):
         return
     fn = getattr(mini, "set_target", None)
     if not callable(fn):
@@ -7581,7 +7907,14 @@ async def _conversation_idle_antenna_target(agent, left, right):
     np = agent.state.get("np")
     lock = agent.state.get("motion_lock")
     fn = getattr(mini, "set_target", None) if mini is not None else None
-    if not callable(fn) or np is None or lock is None:
+    if (
+        not callable(fn)
+        or np is None
+        or lock is None
+        or lock.locked()
+        or agent.state.get("_command_motion")
+        or agent.state.get("_stopping")
+    ):
         return
     async with lock:
         await _do(fn, antennas=np.deg2rad([right, left]))
@@ -7771,7 +8104,13 @@ async def _conversation_embodied_bridge(agent, transcript, command, task_id, bef
                 spoken = _voice_friendly_reply(reply, user_text=transcript)
             elif command["cmd"] == "help":
                 spoken = str(action.get("spoken_result") or reply)
-            elif command["cmd"] in ("capability", "debug", "face_forward", "health"):
+            elif command["cmd"] in (
+                "capability",
+                "debug",
+                "face_forward",
+                "health",
+                "motion_sequence",
+            ):
                 spoken = reply
             else:
                 spoken = {
@@ -7785,7 +8124,11 @@ async def _conversation_embodied_bridge(agent, transcript, command, task_id, bef
         if command["cmd"] == "volume":
             reply = "I couldn't change my speaker volume right now."
         else:
-            reply = "I wanted to move, but my motors aren't responding right now."
+            reply = str(
+                (action or {}).get("result")
+                or (action or {}).get("error")
+                or "The robot command failed."
+            )
         spoken = reply
     await before_speak(reply)
     speech_error = None
@@ -7804,7 +8147,7 @@ async def _conversation_embodied_bridge(agent, transcript, command, task_id, bef
         "ok": bool(action and action.get("ok")),
         "cmd": command["cmd"],
         "physical": command["cmd"]
-        in ("gesture", "turn", "look_behind", "look_around", "face_forward"),
+        in ("gesture", "motion_sequence", "turn", "look_behind", "look_around", "face_forward"),
         "spoke": speech["spoke"],
         "interrupted": speech["interrupted"],
         "spoken_result": speech["spoken_result"],
@@ -7919,7 +8262,114 @@ async def _conversation_cooldown(agent, session, turn, seconds):
     )
 
 
+@asynccontextmanager
+async def _pause_wake(agent: AgentAPI) -> AsyncIterator[None]:
+    """Give playback, manual capture or a connection change exclusive access over the wake mic."""
+    state = agent.state
+    state["_wake_pauses"] = state.get("_wake_pauses", 0) + 1
+    try:
+        cancel = state.get("_wake_cancel")
+        if cancel is not None:
+            cancel.set()
+        worker = state.get("_wake_worker")
+        if worker is not None:
+            await asyncio.gather(asyncio.shield(worker), return_exceptions=True)
+        yield
+    finally:
+        state["_wake_pauses"] -= 1
+
+
+async def _wake_word_loop(agent: AgentAPI, detector: Any) -> None:
+    state = agent.state
+    try:
+        while True:
+            if (
+                state.get("_wake_pauses")
+                or state.get("conversation_session")
+                or state.get("_speaking")
+                or state.get("_reconnecting")
+                or time.monotonic() < float(state.get("_speech_ends_at") or 0)
+            ):
+                await asyncio.sleep(0.1)
+                continue
+            media = _require_mic(agent, record=True)
+            cancel = threading.Event()
+            state["_wake_cancel"] = cancel
+            worker = asyncio.create_task(_do(detector.listen, media, cancel))
+            state["_wake_worker"] = worker
+            try:
+                detected = await asyncio.shield(worker)
+                cancel_was_set = cancel.is_set()
+            finally:
+                cancel.set()
+                await worker
+                state.pop("_wake_worker", None)
+                state.pop("_wake_cancel", None)
+            if (
+                detected
+                and not state.get("_wake_pauses")
+                and not state.get("conversation_session")
+                and not cancel_was_set
+            ):
+                await _conversation_start(agent, {"max_turns": 1, "inactivity_timeout": 8})
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        await agent.log(f"Wake-word listening stopped: {exc}", level="warning")
+        await agent.publish(
+            "custom/reachy/events", {"type": "wake_word", "ok": False, "error": str(exc)}
+        )
+    finally:
+        state.pop("_wake_worker", None)
+        state.pop("_wake_cancel", None)
+
+
+async def _arm_configured_wake(agent: AgentAPI) -> None:
+    if agent.state.get("_wake_disabled") or agent.state.get("media_unavailable"):
+        return
+    wake_setting = os.environ.get("REACHY_WAKE_WORD", "").strip().lower()
+    if wake_setting not in ("", "off", "false", "0", "no", "on", "true", "1", "yes"):
+        await agent.log(
+            "Invalid REACHY_WAKE_WORD; use on or off. Wake-word listening is off.", level="warning"
+        )
+    if wake_setting in ("on", "true", "1", "yes"):
+        try:
+            await _wake_word(agent, {}, enable=True)
+        except Exception as exc:
+            await agent.log(f"Wake-word activation unavailable: {exc}", level="warning")
+
+
+async def _wake_word(agent: AgentAPI, payload: dict[str, Any], *, enable: bool) -> dict[str, Any]:
+    from wactorz.catalogue_agents.reachy_wake import WakeDetector
+
+    async with agent.state.setdefault("_wake_config_lock", asyncio.Lock()):
+        task = agent.state.get("_wake_task")
+        if not enable:
+            if task is not None and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            agent.state.pop("_wake_task", None)
+            agent.state["_wake_disabled"] = True
+            return {"armed": False, "result": "Wake-word listening is off."}
+        if task is not None and not task.done():
+            return {"armed": True, "result": "Wake-word listening is already on."}
+        _require_mic(agent, record=True)
+        problem = _voice_input_problem({}, needs_vad=True)
+        if problem:
+            raise _CommandStageError("stt_unavailable", problem)
+        phrase = payload.get("phrase", os.environ.get("REACHY_WAKE_PHRASE", "hey reachy"))
+        detector = await _do(WakeDetector, str(phrase))
+        agent.state["_wake_disabled"] = False
+        agent.state["_wake_task"] = agent.run_in_background(_wake_word_loop(agent, detector))
+        return {"armed": True, "result": f'Say "{detector.phrase}", pause, then give one command.'}
+
+
 async def _conversation_start(agent, payload):
+    async with _pause_wake(agent):
+        return await _conversation_start_impl(agent, payload)
+
+
+async def _conversation_start_impl(agent: AgentAPI, payload: dict[str, Any]) -> dict[str, Any]:
     existing = agent.state.get("conversation_session")
     if existing and existing.get("task") and not existing["task"].done():
         fields = _conversation_turn(existing)

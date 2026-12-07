@@ -161,11 +161,13 @@ def stop_daemon(daemon: subprocess.Popen[bytes]) -> None:
     psutil.wait_procs(processes, timeout=10)
 
 
-async def step(label: str, coro: Any) -> bool:
+async def step(label: str, coro: Any, *, completed: list[str] | None = None) -> bool:
     started = time.perf_counter()
     try:
         result = await coro
         ok = result.get("ok", True) if isinstance(result, dict) else True
+        if completed is not None:
+            ok = ok and isinstance(result, dict) and result.get("completed") == completed
         detail = (result.get("result") or result.get("error")) if isinstance(result, dict) else ""
     except Exception as exc:  # reported, and the run goes on
         ok, detail = False, f"{type(exc).__name__}: {exc}"
@@ -204,6 +206,13 @@ async def run(recovery: bool) -> int:
         results.append(await step("connect and bring up", ns["setup"](agent)))
         for label, cmd, payload in STEPS:
             results.append(await step(label, ns["_dispatch"](agent, cmd, payload, True)))
+        results.append(
+            await step(
+                "nod then dance via chat",
+                ns["handle_task"](agent, {"text": "nod and dance"}),
+                completed=["nod", "dance"],
+            )
+        )
         if recovery:
             ok, daemon = await check_recovery(ns, agent, daemon)
             results.append(ok)

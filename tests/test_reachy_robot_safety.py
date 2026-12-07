@@ -234,6 +234,30 @@ class SpeechSynthesisTimeoutTest(unittest.TestCase):
         self.assertTrue(made)
         self.assertFalse(any(Path(path).exists() for path in made))
 
+    def test_playback_wait_includes_audio_after_the_last_word_boundary(self) -> None:
+        class Stream:
+            async def stream(self) -> "AsyncIterator[dict[str, Any]]":
+                yield {"type": "audio", "data": bytes(12000)}
+                yield {"type": "WordBoundary", "offset": 0, "duration": 3_000_000}
+
+        result, _made = self._prepare(Stream())
+        assert isinstance(result, dict)
+        try:
+            assert result["speech_seconds"] == 2.0
+        finally:
+            Path(result["play_path"]).unlink()
+
+    def test_metadata_without_audio_reports_failure_and_removes_the_clip(self) -> None:
+        class Empty:
+            async def stream(self) -> "AsyncIterator[dict[str, Any]]":
+                yield {"type": "SentenceBoundary", "duration": 12_000_000}
+
+        outcome, made = self._prepare(Empty())
+        self.assertIsInstance(outcome, RuntimeError)
+        self.assertIn("empty audio", str(outcome))
+        self.assertTrue(made)
+        self.assertFalse(any(Path(path).exists() for path in made))
+
     def test_a_healthy_stream_is_written_in_full(self) -> None:
         class Healthy:
             async def stream(self) -> "AsyncIterator[dict[str, Any]]":
@@ -274,3 +298,47 @@ class CleanupTest(unittest.TestCase):
 
         self.assertEqual(len(closed_on), 1)
         self.assertNotEqual(closed_on[0], loop_threads[0])
+
+
+async def test_stop_during_synthesis_discards_both_the_inflight_and_queued_speech(tmp_path) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+    media = mock.Mock()
+    agent = FakeAgent(types.SimpleNamespace(media=media))
+    clip = tmp_path / "voice.mp3"
+    clip.write_bytes(b"fixture")
+
+    async def prepare(*_args) -> dict[str, str]:
+        started.set()
+        await release.wait()
+        return {"raw_path": str(clip), "play_path": str(clip)}
+
+    with mock.patch.dict(NS, {"_prepare_speech": prepare, "_stop_daemon_sound": mock.AsyncMock()}):
+        first = asyncio.create_task(NS["_say"](agent, {"text": "first"}))
+        await asyncio.wait_for(started.wait(), 2)
+        second = asyncio.create_task(NS["_say"](agent, {"text": "second"}))
+        await asyncio.sleep(0)
+        await NS["_stop_audio"](agent)
+        release.set()
+        results = await asyncio.wait_for(asyncio.gather(first, second), 2)
+    assert all(result["stopped"] for result in results)
+    media.play_sound.assert_not_called()
+    assert not clip.exists()
+
+
+async def test_cancelled_motor_owner_keeps_lease_until_its_sdk_worker_finishes() -> None:
+    entered, finish = threading.Event(), threading.Event()
+
+    def slow_sdk() -> None:
+        entered.set()
+        assert finish.wait(3)
+
+    task = asyncio.create_task(NS["_motor_io"](slow_sdk))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        finish.set()
+        await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled()

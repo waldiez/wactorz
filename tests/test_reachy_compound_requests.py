@@ -12,7 +12,10 @@ Only the planner can emit a robot command and a Home Assistant command from one
 sentence, so a request naming both belongs to it.
 """
 
+import asyncio
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -116,11 +119,85 @@ class TestTheGuardItself:
         for phrase in NS["_JOINED_SINGLE_INTENTS"]:
             assert NS["_asks_for_more_than_one_thing"](phrase, phrase) is False
 
-    def test_the_known_gap_is_recorded_rather_than_pretended_away(self) -> None:
-        """Two robot verbs still take the shortcut and only the first happens.
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("nod and dance", ["nod", "dance"]),
+            ("dance then nod", ["dance", "nod"]),
+            ("nod, then nod; wiggle your antennas", ["nod", "nod", "wiggle"]),
+        ],
+    )
+    async def test_dispatches_each_clause_once_in_order(self, monkeypatch, text, expected) -> None:
+        agent = SimpleNamespace(state={"mini": object()}, publish=AsyncMock(), log=AsyncMock())
 
-        Asserted so the limitation is visible in the suite rather than found in a
-        room. If this starts returning None the gap has been closed, and this
-        test should become the opposite assertion.
-        """
-        assert shortcut("nod and dance") is not None
+        async def gesture(_agent, payload) -> dict[str, str]:
+            return {"result": payload["name"]}
+
+        handler = AsyncMock(side_effect=gesture)
+        monkeypatch.setitem(NS, "_gesture", handler)
+        result = await NS["handle_task"](agent, {"text": text})
+        assert result["ok"] and result["completed"] == expected
+        assert [c.args[1]["name"] for c in handler.await_args_list] == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        ["nod or dance", "don't dance", "dance and fly", "nod and stop moving", "what is a dance"],
+    )
+    async def test_ambiguous_unsupported_and_conflicting_requests_do_not_move(
+        self, monkeypatch, text
+    ) -> None:
+        agent = SimpleNamespace(state={"mini": object()}, publish=AsyncMock(), log=AsyncMock())
+        gesture = AsyncMock()
+        monkeypatch.setitem(NS, "_gesture", gesture)
+        result = await NS["handle_task"](agent, {"text": text})
+        assert not result["ok"]
+        gesture.assert_not_awaited()
+
+    async def test_partial_failure_reports_completed_steps_and_does_not_replay(
+        self, monkeypatch
+    ) -> None:
+        agent = SimpleNamespace(state={"mini": object()}, publish=AsyncMock(), log=AsyncMock())
+        gesture = AsyncMock(side_effect=[{"result": "Nodded."}, RuntimeError("motor unavailable")])
+        monkeypatch.setitem(NS, "_gesture", gesture)
+        result = await NS["handle_task"](agent, {"text": "nod and dance then nod"})
+        assert not result["ok"] and result["completed"] == ["nod"]
+        assert result["failed_action"] == "dance" and gesture.await_count == 2
+        assert agent.publish.await_args.args[1]["ok"] is False
+
+    async def test_competing_motor_command_is_refused_and_stop_aborts_sequence(
+        self, monkeypatch
+    ) -> None:
+        started, finish = asyncio.Event(), asyncio.Event()
+        agent = SimpleNamespace(
+            state={"mini": SimpleNamespace()}, publish=AsyncMock(), log=AsyncMock()
+        )
+
+        async def held(_agent, _payload) -> dict[str, str]:
+            started.set()
+            await finish.wait()
+            return {"result": "Nodded."}
+
+        gesture = AsyncMock(side_effect=held)
+        monkeypatch.setitem(NS, "_gesture", gesture)
+        monkeypatch.setitem(NS, "_stop_audio", AsyncMock())
+        first = asyncio.create_task(NS["handle_task"](agent, {"text": "nod then dance"}))
+        await started.wait()
+        denied = await NS["_dispatch"](agent, "set_pose", {"yaw": 5}, True)
+        assert not denied["ok"] and "in progress" in denied["error"]
+        assert (await NS["handle_task"](agent, {"text": "stop"}))["ok"]
+        finish.set()
+        result = await first
+        assert not result["ok"] and gesture.await_count == 1
+        assert not agent.state["_command_motion"]
+
+
+async def test_turn_and_gesture_use_their_own_validated_handlers(monkeypatch) -> None:
+    agent = SimpleNamespace(state={"mini": object()}, publish=AsyncMock(), log=AsyncMock())
+    turn = AsyncMock(return_value={"result": "Turned."})
+    gesture = AsyncMock(return_value={"result": "Nodded."})
+    monkeypatch.setitem(NS, "_turn", turn)
+    monkeypatch.setitem(NS, "_gesture", gesture)
+    result = await NS["handle_task"](agent, {"text": "turn right by 25 degrees then nod"})
+    assert result["completed"] == ["turn", "nod"]
+    assert turn.await_args is not None
+    assert turn.await_args.args[1] == {"cmd": "turn", "angle": -25}

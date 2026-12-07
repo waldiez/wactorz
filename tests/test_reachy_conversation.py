@@ -1381,6 +1381,19 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["interface_actions"][0]["name"], "turn_around")
         self.assertTrue(result["spoke"])
 
+    async def test_voice_compound_moves_in_order_without_delegation(self) -> None:
+        agent, bridge = FakeAgent(), mock.AsyncMock()
+        gesture = mock.AsyncMock(return_value={"result": "Moved."})
+        speak = mock.AsyncMock(
+            return_value={"spoke": True, "interrupted": False, "spoken_result": "Done."}
+        )
+        with mock.patch.dict(NS, {"_gesture": gesture, "_speak_reply": speak}):
+            await self.run_session(agent, {"max_turns": 1}, [captured()], ["nod and dance"], bridge)
+        self.assertEqual(
+            [call.args[1]["name"] for call in gesture.await_args_list], ["nod", "dance"]
+        )
+        bridge.assert_not_awaited()
+
     async def test_voice_dance_stays_local_and_moves_the_robot(self) -> None:
         agent, bridge = FakeAgent(), mock.AsyncMock()
         gesture = mock.AsyncMock(

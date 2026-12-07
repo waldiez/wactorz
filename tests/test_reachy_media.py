@@ -1293,6 +1293,26 @@ class AskVoiceCommandTest(unittest.TestCase):
             -1
         ]
 
+    def test_push_to_talk_executes_the_complete_local_motion_request(self) -> None:
+        from wactorz.catalogue_agents.reachy_stt import Transcription
+
+        agent = FakeAgent(FakeMedia())
+        gesture = mock.AsyncMock(return_value={"result": "Moved."})
+        speak = mock.AsyncMock(return_value={"spoke": True})
+        listen = mock.AsyncMock(return_value=self._clip())
+        with (
+            mock.patch.dict(NS, {"_listen": listen, "_gesture": gesture, "_speak_reply": speak}),
+            mock.patch(
+                "wactorz.catalogue_agents.reachy_stt.transcribe_wav",
+                return_value=Transcription("nod and dance", "local", "test"),
+            ),
+        ):
+            result = _run(NS["_dispatch"](agent, "ask_voice", {}, return_result=True))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            [call.args[1]["name"] for call in gesture.await_args_list], ["nod", "dance"]
+        )
+
     def test_integration_wav_to_transcript_to_main_to_spoken_answer(self) -> None:
         agent = FakeAgent(FakeMedia())
         agent.name = "reachy-mini"

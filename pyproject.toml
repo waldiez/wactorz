@@ -85,6 +85,8 @@ reachy    = [
     "deepgram-sdk>=3,<4",
 ]
 
+reachy-wake = ["pocketsphinx>=5.0.4,<6"]
+
 # A LangGraph graph or a LangChain chain as an agent, with its spend reported
 # through `wactorz.core.integrations.langchain`.
 langgraph = ["langgraph>=1.0", "langchain-core>=1.0"]

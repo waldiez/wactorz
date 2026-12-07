@@ -4033,6 +4033,29 @@ wheels = [
 ]
 
 [[package]]
+name = "pocketsphinx"
+version = "5.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "sounddevice" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/61/e7/13e0e787ff467218de880310d79cba14424f13b87171ac44af0bde1e428c/pocketsphinx-5.1.1.tar.gz", hash = "sha256:675778b309a22dfc9b7d37f7621976bba491d2a5f8c59696bd77fd6d07271355", size = 34158862, upload-time = "2026-06-06T17:33:13.04Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2a/cf/1493946809382b0d60319fe338efb5141173ec58eb9ab5ca8c211d7cae4f/pocketsphinx-5.1.1-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:8cd1ae6f236c2d1941643d87b9136317f628878892fbcb873ab2795f715144d3", size = 29499393, upload-time = "2026-06-06T17:32:09.571Z" },
+    { url = "https://files.pythonhosted.org/packages/95/56/e0da7c96e3af9b0fbca3db46a9a6c5389642ec17ff4a7fb1cde592db023b/pocketsphinx-5.1.1-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4742dc42c010caf5a2558cac910b0856d85c94e9bb0357ed4ff32f1f0d0837f9", size = 29144458, upload-time = "2026-06-06T17:32:14.126Z" },
+    { url = "https://files.pythonhosted.org/packages/74/34/d9db696560de8ea7347f630630b9f9e988093dc52ff02ea6bf1b6d41f21c/pocketsphinx-5.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:bb8fd0fc7fb08dd8f85da21f5121f34ebf4186a5bee91ce85e2d358e69a448bf", size = 29167744, upload-time = "2026-06-06T17:32:18.784Z" },
+    { url = "https://files.pythonhosted.org/packages/49/94/8d3beb892983cc44098a93ffd54241047902c347accb991669029497943f/pocketsphinx-5.1.1-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:b29b014241edce4437a55b8743a3156deb0d383c919e923eac099e2fb16f8c14", size = 29151201, upload-time = "2026-06-06T17:32:24.036Z" },
+    { url = "https://files.pythonhosted.org/packages/93/21/5b75e1487b98de1442ffbcb2df704beedf22905011d40c3cc1d99ebb76f0/pocketsphinx-5.1.1-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:00fc4a43cbb2d2620557603c9d1d6a1d54998b13e1406d449a5d674a5309893c", size = 29170373, upload-time = "2026-06-06T17:32:29.3Z" },
+    { url = "https://files.pythonhosted.org/packages/70/f3/a44c87be7e434866bf575c343fddc8f2b61065f831c747dd6af3d3702f21/pocketsphinx-5.1.1-cp311-cp311-win_amd64.whl", hash = "sha256:08e4d5cc7377932dae2e55191b34f9939d73bf2401046ca2bd03be6daf21ac3b", size = 29052812, upload-time = "2026-06-06T17:32:34.249Z" },
+    { url = "https://files.pythonhosted.org/packages/06/e1/c2820011a5a1c8931f50d9add2af4591a0f531b2d810bc0fe1bf048079ef/pocketsphinx-5.1.1-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:8de78671858278dbe97bf9578ea25a70ac2162d49a3218155c874058ba4554fc", size = 29501688, upload-time = "2026-06-06T17:32:39.47Z" },
+    { url = "https://files.pythonhosted.org/packages/20/9f/74d921c7338dbd7cd40609b0a1b5e7a5e5a2acd23aaa2f6004fb729639cc/pocketsphinx-5.1.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c6741bebbec5a10d08971bd2fdc0a6c1f876ad20a27f73c598e81654612794d6", size = 29130736, upload-time = "2026-06-06T17:32:44.849Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/32/630fb5b204d354fbf408218e8c9019354d33c70d0b647eb52f8d4d0ab86e/pocketsphinx-5.1.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:38ff34e47b35f0caa1b58939806c4ab86c234a13536299c8c929a3cb45761941", size = 29163925, upload-time = "2026-06-06T17:32:49.841Z" },
+    { url = "https://files.pythonhosted.org/packages/17/cc/082f70632d6474052cace9c4cc4b0ce8666eb4b52553187b05d15c0e65d6/pocketsphinx-5.1.1-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:9328118d15c150b88885d79765e663f3c42a3601bb8c15e9ff42f44428b10d61", size = 29138503, upload-time = "2026-06-06T17:32:54.276Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/f5/b29391d051323e95f3408b2400f459f6e86e5b8449bfd38f80eb18bb3e63/pocketsphinx-5.1.1-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:0ffe854397b11546a9f629472367c8b668583a5ebfefbc129a80875e0ec70bee", size = 29166295, upload-time = "2026-06-06T17:33:00.642Z" },
+    { url = "https://files.pythonhosted.org/packages/43/d3/2ba1b70b1995f298bdc2430e78d40bb989fe390f685153c59513692e67bd/pocketsphinx-5.1.1-cp313-cp313-win_amd64.whl", hash = "sha256:2ba7e6789a67119f581b85d156e523cd1876af5d30ebacbf7ed3cd85f61ec382", size = 29038645, upload-time = "2026-06-06T17:33:07.553Z" },
+]
+
+[[package]]
 name = "polars"
 version = "1.44.2"
 source = { registry = "https://pypi.org/simple" }
@@ -5384,6 +5407,22 @@ wheels = [
 ]
 
 [[package]]
+name = "sounddevice"
+version = "0.5.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cffi" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ec/db/0c890e2d9aab9ba284021efc02e1d3aebfecab1b611762d7434602209bcf/sounddevice-0.5.6.tar.gz", hash = "sha256:8ec9fbfde2e32f020b167e348f3ab3bac6625a5f15af524d790108ac7147a410", size = 1120094, upload-time = "2026-08-17T07:55:05.048Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/72/1f/62eef605172bddc1017508469a12f75bc7c4194ece35c734f822795f53b1/sounddevice-0.5.6-py3-none-any.whl", hash = "sha256:de099612311ad81e55d31ccbd83f43ea6bf4d87b48f9b6ea55a1fbcde0eee4e0", size = 32793, upload-time = "2026-08-17T07:54:57.507Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/84/85e719d49cf98b2f406d9ac9c338892286c4448eb42ef0b2625ccf159616/sounddevice-0.5.6-py3-none-macosx_10_6_x86_64.macosx_10_6_universal2.whl", hash = "sha256:e3aef00ad8b1d1740eb66d9a7671eab88a4d2b8fa4ab33498d742e63b65c309c", size = 1009647, upload-time = "2026-08-17T07:54:58.814Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/6f/6292145099f72a153a710245f46ae43e5fb6c77bec1b6086cb76c12dc280/sounddevice-0.5.6-py3-none-win32.whl", hash = "sha256:b36b807eb02abd257198bf84b2af05e4fea199a9d2f0019014169c7136d45e9c", size = 1009627, upload-time = "2026-08-17T07:55:00.401Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl", hash = "sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4", size = 1009630, upload-time = "2026-08-17T07:55:02.088Z" },
+    { url = "https://files.pythonhosted.org/packages/60/a4/b0c21c9f215a6fd9606b8f8748c21212dc098e5d5a2d93068c50edcf19b4/sounddevice-0.5.6-py3-none-win_arm64.whl", hash = "sha256:c8ae19173e5f27f8c12d4b5eee2dbfe542cee125d591e663e0fb4dfb75246d45", size = 1009630, upload-time = "2026-08-17T07:55:03.689Z" },
+]
+
+[[package]]
 name = "sse-starlette"
 version = "3.4.11"
 source = { registry = "https://pypi.org/simple" }
@@ -6071,6 +6110,9 @@ reachy = [
     { name = "reachy-mini" },
     { name = "webrtcvad-wheels" },
 ]
+reachy-wake = [
+    { name = "pocketsphinx" },
+]
 telegram = [
     { name = "python-telegram-bot" },
 ]
@@ -6135,6 +6177,7 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'reachy'", specifier = ">=13" },
     { name = "pip" },
     { name = "playwright", marker = "extra == 'e2e'", specifier = "==1.65.2" },
+    { name = "pocketsphinx", marker = "extra == 'reachy-wake'", specifier = ">=5.0.4,<6" },
     { name = "prek", marker = "extra == 'dev'", specifier = ">=0.5.3" },
     { name = "prometheus-client", specifier = ">=0.24.0" },
     { name = "psutil", specifier = ">=7.2.2" },
@@ -6171,7 +6214,7 @@ requires-dist = [
     { name = "webrtcvad-wheels", marker = "extra == 'reachy'" },
     { name = "websockets", specifier = ">=15.0" },
 ]
-provides-extras = ["ag2", "all", "anthropic", "bedrock", "cron", "data", "dev", "discord", "docs", "e2e", "flic", "google", "langgraph", "mcp", "ml", "openai", "reachy", "telegram", "tts", "vision", "whatsapp"]
+provides-extras = ["ag2", "all", "anthropic", "bedrock", "cron", "data", "dev", "discord", "docs", "e2e", "flic", "google", "langgraph", "mcp", "ml", "openai", "reachy", "reachy-wake", "telegram", "tts", "vision", "whatsapp"]
 
 [[package]]
 name = "watchdog"

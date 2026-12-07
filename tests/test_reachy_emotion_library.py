@@ -11,6 +11,7 @@ tests describe each shape it has to survive.
 
 import asyncio
 import sys
+import threading
 import types
 from collections.abc import Iterable
 from typing import Any, NoReturn, cast
@@ -152,3 +153,39 @@ def test_the_module_under_test_is_the_one_installed() -> None:
     """Guards against a stale copy on sys.path answering these tests."""
     assert "wactorz" in sys.modules
     assert hasattr(recipe, "AGENT_CODE")
+
+
+async def test_concurrent_first_use_loads_once_off_the_actor_loop(monkeypatch) -> None:
+    agent = FakeAgent()
+    agent.state["moves"] = None
+    entered, finish = threading.Event(), threading.Event()
+    calls = []
+
+    def read() -> tuple[object, list[str]]:
+        calls.append(threading.get_ident())
+        entered.set()
+        assert finish.wait(3)
+        return object(), CLIPS
+
+    monkeypatch.setitem(NS, "_read_emotions", read)
+    first = asyncio.create_task(NS["_load_emotions"](agent))
+    assert await asyncio.to_thread(entered.wait, 2)
+    second = asyncio.create_task(NS["_load_emotions"](agent))
+    await asyncio.sleep(0)
+    finish.set()
+    a, b = await asyncio.gather(first, second)
+    assert a is b and calls != [threading.get_ident()] and len(calls) == 1
+    assert agent.state["emotion_names"] == CLIPS
+
+
+async def test_failed_emotion_download_can_be_retried_explicitly(monkeypatch) -> None:
+    agent = FakeAgent()
+
+    def offline() -> NoReturn:
+        raise OSError("offline")
+
+    monkeypatch.setitem(NS, "_read_emotions", offline)
+    with pytest.raises(OSError, match="offline"):
+        await NS["_load_emotions"](agent)
+    monkeypatch.setitem(NS, "_read_emotions", lambda: (object(), CLIPS))
+    assert await NS["_load_emotions"](agent) is agent.state["moves"]

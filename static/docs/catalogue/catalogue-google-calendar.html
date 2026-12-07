@@ -218,8 +218,8 @@ agent: <code>calendar_status</code>, <code>calendar_list</code>, <code>calendar_
 reports whether Calendar is configured but never exposes tokens.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <ul>
-<li><strong>"The caller does not have permission"</strong> — expected from the hosted MCP; the REST
-  fallback serves it. See the <a href="catalogue-google-setup.html#troubleshooting">setup page</a>.</li>
+<li><strong>"The caller does not have permission"</strong> can come from Google's hosted MCP. See the
+  <a href="catalogue-google-setup.html#troubleshooting">setup and troubleshooting guide</a>.</li>
 <li><strong>Wrong times</strong> — set <code>CALENDAR_MCP_TIMEZONE</code> to your IANA zone.</li>
 <li><strong>Auth errors after a while</strong> — re-run <code>wactorz-google-login calendar</code>.</li>
 </ul>

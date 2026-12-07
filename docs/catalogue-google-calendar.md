@@ -53,7 +53,7 @@ reports whether Calendar is configured but never exposes tokens.
 
 ## Troubleshooting
 
-- **"The caller does not have permission"** — expected from the hosted MCP; the REST
-  fallback serves it. See the [setup page](catalogue-google-setup.html#troubleshooting).
+- **"The caller does not have permission"** can come from Google's hosted MCP. See the
+  [setup and troubleshooting guide](catalogue-google-setup.html#troubleshooting).
 - **Wrong times** — set `CALENDAR_MCP_TIMEZONE` to your IANA zone.
 - **Auth errors after a while** — re-run `wactorz-google-login calendar`.

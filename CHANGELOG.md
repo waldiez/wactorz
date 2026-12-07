@@ -41,6 +41,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Google Calendar and Gmail setup is easier to verify.** The guide shows how to create the OAuth client, find the full client secret, sign in on Windows, and test a read in the dashboard. It also explains common sign-in errors and Google's hosted MCP requirements.
+
 - **Reachy installation guidance uses Python 3.13.** The guide explains why the pinned SDK cannot install on Python 3.15 and shows how to create a compatible environment on Windows.
 
 - **The calendar agent takes a title given on its own.** When a request named its times but no title, the agent asked "What should I call the event?" and then could not take the answer: "Gym" listed today's events without a model, and with one it asked for the time it already had. A short reply that is not another request (nothing asking what is on, or to show, list or delete something) now names the held event, and a model's reading of the reply as an event is completed with the held times before anything is asked for. A title given in words ("add an event called Gym") is no longer replaced with "New event" when the model reads it, or its times given next, as untitled. Fixes #290.
@@ -148,6 +150,8 @@ Wactorz 0.8.1 adds free-text questions in the Inbox, introductions and optional 
 - **Every agent chat opens with an introduction.** The introduction sits above the conversation, with a description and examples when available. It is visible before the first message and after a restart.
 
 ### Changed
+
+- **The `mcp` extra uses MCP Python SDK 2.3 or later within 2.x.** Upgrade with `pip install --upgrade 'wactorz[mcp]'`. The MCP server keeps its stdio command, tools, schemas and resources. Wactorz's environment variables and Google token files keep their format; SDK-level `MCP_*` settings and `.env` loading are no longer supported by the SDK. Google MCP calls use the SDK 2 HTTP and OAuth APIs and preserve structured results.
 
 - **The `google` extra asks for `google-genai` 1.7.0 or later.** It asked for 1.0.0, but releases before 1.7.0 require a websockets older than Wactorz's own, so they could never be installed beside it. 1.7.0 is the earliest that can, and the Gemini provider's tests pass on it.
 

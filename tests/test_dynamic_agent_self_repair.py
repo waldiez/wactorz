@@ -585,28 +585,26 @@ class TestWhatARepairMayDo:
 
         assert len(llm.prompts) == 1
 
-    async def test_a_trusted_agents_repair_meets_the_safety_check(self, tmp_path: Path) -> None:
-        llm = ScriptedLLM(REPAIR_THAT_RUNS_A_SHELL, REPAIRED_PROCESS)
-        agent = make_agent(tmp_path, TRUSTED_CRASHING, llm)
-        agent._trusted = True
-        await agent.on_start()
-
-        await until(lambda: agent._api.state.get("repaired_runs", 0) >= 1)
-        await shut_down(agent)
-
-        assert len(llm.prompts) == 2
-        assert "os.system" not in agent._code
-
-    async def test_an_agent_running_a_repair_is_trusted_no_longer(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("source", [TRUSTED_CRASHING, CRASHING_SETUP, "async def bad("])
+    async def test_reviewed_program_reports_failure_without_rewriting(
+        self, tmp_path: Path, source: str
+    ) -> None:
         llm = ScriptedLLM(REPAIRED_PROCESS)
-        agent = make_agent(tmp_path, TRUSTED_CRASHING, llm)
+        agent = make_agent(tmp_path, source, llm)
         agent._trusted = True
         await agent.on_start()
-
-        await until(lambda: agent._api.state.get("repaired_runs", 0) >= 1)
+        await until(lambda: agent.state is ActorState.FAILED)
         await shut_down(agent)
+        assert not llm.prompts
+        assert agent._code.strip() == source.strip()
+        assert agent._trusted
 
-        assert agent._trusted is False
+    def test_explicit_replacement_still_scans_untrusted_code(self, tmp_path: Path) -> None:
+        agent = make_agent(tmp_path, TRUSTED_CRASHING, None)
+        agent._trusted = True
+        assert agent._compile_code(REPAIR_THAT_RUNS_A_SHELL, repair=True)
+        agent._running_a_repair(REPAIRED_PROCESS)
+        assert not agent._trusted
 
 
 class _Spec:

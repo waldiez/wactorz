@@ -312,7 +312,7 @@ class DynamicAgent(Actor):
         current_code = self._code
         error_msg = self._compile_code(current_code)
 
-        if error_msg:
+        if error_msg and not self._trusted:
             for attempt in range(1, self._MAX_COMPILE_RETRIES + 1):
                 logger.warning("[%s] Compile error (attempt %s): %s", self.name, attempt, error_msg)
                 fixed = await self._fix_syntax_with_llm(current_code, error_msg)
@@ -1022,13 +1022,11 @@ class DynamicAgent(Actor):
                 if attempt >= self._MAX_SETUP_RETRIES:
                     break  # exhausted retries
 
-                if self._trusted and isinstance(e, ModuleNotFoundError):
-                    # A package that is not installed is not a bug in the code,
-                    # and the model cannot install it. Asked anyway, it rewrites
-                    # working code around the import, and a rewrite that happens
-                    # to start is saved over the original — for a catalogue
-                    # agent, over code that was reviewed.
-                    await self._report_missing_module(e)
+                if self._trusted:
+                    # An operator can deploy a replacement explicitly. An environment
+                    # or hardware fault must not replace the reviewed catalogue source.
+                    if isinstance(e, ModuleNotFoundError):
+                        await self._report_missing_module(e)
                     break
 
                 # Ask LLM to fix the runtime error, with what earlier repairs taught
@@ -1277,7 +1275,8 @@ class DynamicAgent(Actor):
     def _can_repair_in_place(self) -> bool:
         """Whether an in-place repair is still on the table for this crash."""
         return (
-            self._llm_provider is not None
+            not self._trusted
+            and self._llm_provider is not None
             and self._process_fix_rounds < self._MAX_PROCESS_FIX_ROUNDS
         )
 

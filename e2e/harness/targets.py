@@ -9,7 +9,8 @@ control, and no other smaller control's circle.
 
 What the criterion excuses is left out: a link inside a sentence, a control the
 browser draws as it always does (a checkbox nobody restyled), and one that
-cannot be pressed now. A checkbox in a `<label>` is measured with its label,
+cannot be pressed now: disabled, hidden, or under something else, such as a
+notification, that a press on its centre would reach instead. A checkbox in a `<label>` is measured with its label,
 which a press on also ticks it.
 """
 
@@ -29,7 +30,13 @@ minimum => {
         if (el.disabled || el.closest("[inert], [aria-hidden='true']")) return false;
         const style = getComputedStyle(el);
         const box = el.getBoundingClientRect();
-        return style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0;
+        if (style.display === "none" || style.visibility === "hidden" || box.width === 0 || box.height === 0) {
+            return false;
+        }
+        // Off the window there is nothing to hit, and the control still counts.
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const own = (el.tagName === "INPUT" && el.closest("label")) || el;
+        return !hit || own.contains(hit) || hit.contains(own);
     };
     const inSentence = el => el.tagName === "A" && getComputedStyle(el).display === "inline";
     const area = el => {

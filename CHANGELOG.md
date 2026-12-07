@@ -41,6 +41,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Reachy installation guidance uses Python 3.13.** The guide explains why the pinned SDK cannot install on Python 3.15 and shows how to create a compatible environment on Windows.
+
 - **The calendar agent takes a title given on its own.** When a request named its times but no title, the agent asked "What should I call the event?" and then could not take the answer: "Gym" listed today's events without a model, and with one it asked for the time it already had. A short reply that is not another request (nothing asking what is on, or to show, list or delete something) now names the held event, and a model's reading of the reply as an event is completed with the held times before anything is asked for. A title given in words ("add an event called Gym") is no longer replaced with "New event" when the model reads it, or its times given next, as untitled. Fixes #290.
 
 - **Redacting a long run of blank lines no longer stalls the server.** Every log record, chat message and MQTT input passes through secret redaction before it is cut to length, on the event loop, and the rule that hides a `/deploy` command's old positional credentials took time quadratic in a run of blank lines: tens of thousands of them, from an agent's output or a pasted message, held every agent in the process for seconds. It now takes time in proportion to the text, and redacts the same commands.

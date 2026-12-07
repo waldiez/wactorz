@@ -173,6 +173,9 @@ best-effort startup after a busy or timed-out installer. Package refusals block
 startup under both policies; strict installation never authorizes a package or a
 restore action.</p>
 <h2 id="before-you-start">Before you start</h2>
+<p>Use <strong>Python 3.13</strong> for a new Reachy environment. This release's Reachy SDK
+pins ONNX Runtime 1.27.0, which has no Python 3.15 build. On Linux, see the
+<a href="#linux">platform-specific setup</a> for the supported Python range and system packages.</p>
 <p>You need:</p>
 <ul>
 <li><strong>A Reachy Mini</strong>, Wireless or Lite.</li>
@@ -188,15 +191,20 @@ restore action.</p>
   later has nothing to install and needs no restart. Already running Wactorz? Run
   <code>pip install 'wactorz[reachy]'</code> in the same environment and restart it once. For the rest
   of the setup, follow the <a href="https://github.com/waldiez/wactorz#readme">README quick start</a>.</p>
+<p>From a repository clone on Windows, use <a href="https://docs.astral.sh/uv/">uv</a> to create a
+separate environment. uv can download Python 3.13 if needed.</p>
+<div class="highlight"><pre><span></span><code><span class="n">uv</span> <span class="n">venv</span> <span class="p">-</span><span class="n">-python</span> <span class="n">3</span><span class="p">.</span><span class="n">13</span> <span class="p">.</span><span class="n">venv-reachy</span>
+<span class="n">uv</span> <span class="n">pip</span> <span class="n">install</span> <span class="p">-</span><span class="n">-python</span> <span class="p">.\.</span><span class="n">venv-reachy</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">python</span><span class="p">.</span><span class="n">exe</span> <span class="n">-e</span> <span class="s2">".[anthropic,reachy]"</span>
+</code></pre></div>
+
 <p>For an audited installation from a repository clone, use the committed lock:</p>
-<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>sync<span class="w"> </span>--locked<span class="w"> </span>--extra<span class="w"> </span>anthropic<span class="w"> </span>--extra<span class="w"> </span>reachy
+<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>sync<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.13<span class="w"> </span>--locked<span class="w"> </span>--extra<span class="w"> </span>anthropic<span class="w"> </span>--extra<span class="w"> </span>reachy
 uv<span class="w"> </span>run<span class="w"> </span>--no-sync<span class="w"> </span>wactorz
 </code></pre></div>
 
 <p>SDK 1.12.0 publishes secure Starlette requirements for both pip and uv. No uv
-metadata override is used. Reachy requires Python 3.11+, as Wactorz does. Client
-and HTTP middleware checks do not validate the full daemon dashboard
-or physical robot. Old saved Reachy recipes with changed dependency pins are
+metadata override is used. Client and HTTP middleware checks do not validate the
+full daemon dashboard or physical robot. Old saved Reachy recipes with changed dependency pins are
 refused at restore: respawn through <code>@catalog spawn reachy-mini</code> to use the normal
 package approval flow, then restart if requested. Saved runtime state is retained.</p>
 <p>Where Wactorz runs decides what Reachy can do:</p>

@@ -61,7 +61,40 @@ case "$LLM_PROVIDER" in
     openai)   export OPENAI_API_KEY="$LLM_API_KEY" ;;
     anthropic) export ANTHROPIC_API_KEY="$LLM_API_KEY" ;;
     gemini)   export GEMINI_API_KEY="$LLM_API_KEY" ;;
+    # Bedrock takes AWS's credentials, not a provider key: llm_api_key, when
+    # set, is a Bedrock API key, and the access key pair below is the other way in.
+    bedrock)
+        if [ -n "$LLM_API_KEY" ]; then
+            export AWS_BEARER_TOKEN_BEDROCK="$LLM_API_KEY"
+        fi
+        ;;
 esac
+
+# Amazon Bedrock: the region it is called in and an AWS access key pair. Each is
+# exported only when set, so an install that does not use Bedrock starts as it
+# did; an agent may still name a Bedrock model with another provider chosen.
+BEDROCK_REGION=$(get_config_safe 'bedrock_region' '')
+if [ -n "$BEDROCK_REGION" ]; then
+    export BEDROCK_REGION
+fi
+AWS_ACCESS_KEY_ID=$(get_config_safe 'aws_access_key_id' '')
+AWS_SECRET_ACCESS_KEY=$(get_config_safe 'aws_secret_access_key' '')
+AWS_KEY_PAIR=""
+if [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ]; then
+    export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+    AWS_KEY_PAIR=1
+elif [ -n "$AWS_ACCESS_KEY_ID" ] || [ -n "$AWS_SECRET_ACCESS_KEY" ]; then
+    bashio::log.warning "Only one of aws_access_key_id and aws_secret_access_key is set; Bedrock needs both, so neither is used."
+fi
+if [ "$LLM_PROVIDER" = "bedrock" ]; then
+    # An add-on has no AWS profile to fall back on: without these, every call fails.
+    if [ -z "$BEDROCK_REGION" ]; then
+        bashio::log.warning "llm_provider is bedrock but bedrock_region is blank: set the AWS region Bedrock is called in, such as eu-central-1."
+    fi
+    if [ -z "$LLM_API_KEY" ] && [ -z "$AWS_KEY_PAIR" ]; then
+        bashio::log.warning "llm_provider is bedrock but no AWS credentials are set: give a Bedrock API key as llm_api_key, or aws_access_key_id and aws_secret_access_key."
+    fi
+fi
 
 # MQTT Config (CRITICAL: ensure never empty)
 MQTT_HOST=$(get_config_safe 'mqtt_host' 'core-mosquitto')

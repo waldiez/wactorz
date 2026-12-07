@@ -49,6 +49,6 @@ back-and-forth, then saves a Gmail draft. The agent never sends — you review a
 - **Free-text search** (`find invoices`, `from:…`) needs a token **without** `gmail.metadata`.
   `wactorz-google-login gmail` requests the right scopes; label filters (`unread`, `inbox`,
   starred) work regardless.
-- **"The caller does not have permission"** — expected from the hosted MCP; the REST
-  fallback serves it. See the [setup page](catalogue-google-setup.html#troubleshooting).
+- **"The caller does not have permission"** can come from Google's hosted MCP. See the
+  [setup and troubleshooting guide](catalogue-google-setup.html#troubleshooting).
 - **The agent won't send mail** — by design. It creates drafts only.

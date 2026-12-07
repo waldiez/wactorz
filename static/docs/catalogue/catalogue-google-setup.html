@@ -158,93 +158,139 @@
   </aside>
   <main class="content">
 <h1 id="google-agents-setup-login">Google agents — setup &amp; login</h1>
-<p>The <a href="catalogue-google-calendar.html">Google Calendar</a> and <a href="catalogue-gmail.html">Gmail</a>
-agents share one Google Cloud OAuth client and this one-time setup. Do it once, then see
-each agent's page for usage.</p>
-<h2 id="how-it-works-and-why-it-just-works">How it works (and why it just works)</h2>
-<p>Each agent talks to Google's <strong>hosted MCP</strong> server first (<code>calendarmcp.googleapis.com</code>,
-<code>gmailmcp.googleapis.com</code>). Those endpoints are currently <strong>access-gated</strong> — even with a
-valid, fully-scoped token they answer tool <em>executions</em> with <code>PERMISSION_DENIED</code> for
-projects that aren't on Google's allowlist. So Wactorz transparently <strong>falls back to the
-plain Google REST API</strong> (Calendar v3 / Gmail v1) using the <em>same</em> token:</p>
-<div class="highlight"><pre><span></span><code>agent request → hosted MCP → PERMISSION_DENIED → REST API (same token) → result
-</code></pre></div>
-
-<p>You get working agents today with no extra steps; if Google later allowlists your project
-for the hosted MCP, it takes over automatically.</p>
-<h2 id="prerequisites">Prerequisites</h2>
-<ul>
-<li>A Google account and a Google Cloud project (free tier is fine).</li>
-<li>Wactorz running locally — the login flow opens a browser on this machine.</li>
-<li>Optional: <code>pip install "wactorz[mcp]"</code> for the hosted-MCP path and <code>wactorz-mcp</code> tools.
-  The REST fallback works without the <code>mcp</code> extra.</li>
-</ul>
+<p>Connect <a href="catalogue-google-calendar.html">Google Calendar</a>, <a href="catalogue-gmail.html">Gmail</a>,
+or both to Wactorz. Set up an OAuth client in Google Cloud, sign in once on the computer
+running Wactorz, then try a read-only request in the dashboard. One OAuth client can serve
+both agents.</p>
 <h2 id="1-create-a-cloud-project-enable-apis">1. Create a Cloud project &amp; enable APIs</h2>
-<p>In the <a href="https://console.cloud.google.com/apis/library">API Library</a> (or via <code>gcloud</code>),
-enable the APIs for the agents you want:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Calendar</span>
-gcloud<span class="w"> </span>services<span class="w"> </span><span class="nb">enable</span><span class="w"> </span>calendar-json.googleapis.com<span class="w"> </span>calendarmcp.googleapis.com<span class="w"> </span>--project<span class="o">=</span>PROJECT_ID
-<span class="c1"># Gmail</span>
-gcloud<span class="w"> </span>services<span class="w"> </span><span class="nb">enable</span><span class="w"> </span>gmail.googleapis.com<span class="w"> </span>gmailmcp.googleapis.com<span class="w"> </span>--project<span class="o">=</span>PROJECT_ID
-</code></pre></div>
-
-<p>Enabling <code>*mcp.googleapis.com</code> is harmless if it's gated — the REST fallback covers it.</p>
+<p>Select or create a Google Cloud project. In the <a href="https://console.cloud.google.com/apis/library">API Library</a>,
+enable the APIs for the agents you plan to use.</p>
+<table>
+<thead>
+<tr>
+<th>Agent</th>
+<th>Required API</th>
+<th>Optional hosted MCP service</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Google Calendar</td>
+<td>Google Calendar API (<code>calendar-json.googleapis.com</code>)</td>
+<td>Calendar MCP API (<code>calendarmcp.googleapis.com</code>)</td>
+</tr>
+<tr>
+<td>Gmail</td>
+<td>Gmail API (<code>gmail.googleapis.com</code>)</td>
+<td>Gmail MCP API (<code>gmailmcp.googleapis.com</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>For hosted MCP, install <code>wactorz[mcp]</code> and enable the matching service. Wactorz tries
+hosted MCP first and can use Google's REST API for supported operations if hosted MCP
+is unavailable or denies access. The REST path also works without the <code>mcp</code> extra.</p>
 <h2 id="2-configure-the-oauth-consent-screen">2. Configure the OAuth consent screen</h2>
-<p>Under <strong>APIs &amp; Services → OAuth consent screen</strong>:</p>
-<ul>
-<li>User type <strong>External</strong> is fine for personal use.</li>
-<li><strong>Add yourself as a Test user.</strong> Gmail's <code>gmail.readonly</code> / <code>gmail.compose</code> are Google
-  <strong>restricted scopes</strong> — in <em>Testing</em> mode a test user can use them without formal
-  verification (capped at 100 users). Publishing to <em>Production</em> with restricted scopes
-  triggers a mandatory security assessment, so <strong>stay in Testing</strong>.</li>
-<li>At consent you'll see an "unverified app" warning — click <strong>Advanced → Go to … (unsafe)</strong>.
-  That's just because it's your own dev app.</li>
-</ul>
+<ol>
+<li>In <strong>Google Auth Platform → Branding</strong>, set the app name and support and contact emails.</li>
+<li>For a personal Gmail account, choose <strong>External</strong> under <strong>Audience</strong>. Leave the app in
+   <strong>Testing</strong> and add the Google account you will sign in with under <strong>Test users</strong>. If
+   your Workspace organization permits an <strong>Internal</strong> app, use an account in that organization.</li>
+<li>In <strong>Data Access → Add or Remove Scopes</strong>, add the scopes for the services you enabled.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Agent</th>
+<th>Scopes, each with the prefix <code>https://www.googleapis.com/auth/</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Google Calendar</td>
+<td><code>calendar.calendarlist.readonly</code>, <code>calendar.events</code>, <code>calendar.events.freebusy</code>, <code>calendar.events.readonly</code></td>
+</tr>
+<tr>
+<td>Gmail</td>
+<td><code>gmail.readonly</code>, <code>gmail.compose</code>, <code>gmail.labels</code></td>
+</tr>
+</tbody>
+</table>
+<p>The sign-in command requests these scopes by default. Gmail's <code>gmail.readonly</code> and
+<code>gmail.compose</code> are restricted scopes. <a href="https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server">Google Calendar MCP setup</a> ·
+<a href="https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server">Google Gmail MCP setup</a></p>
 <h2 id="3-create-the-oauth-client">3. Create the OAuth client</h2>
-<p><strong>APIs &amp; Services → Credentials → Create credentials → OAuth client ID → Web application.</strong>
-Add this exact <strong>Authorized redirect URI</strong> (both agents use it):</p>
+<p>Go to <strong>Google Auth Platform → Clients → Create client</strong>, choose <strong>Web application</strong>, and
+enter a name such as <code>Wactorz</code>. Add this exact <strong>Authorized redirect URI</strong> for either agent.</p>
 <div class="highlight"><pre><span></span><code>http://localhost:8765/oauth/callback
 </code></pre></div>
 
-<p>Copy the <strong>Client ID</strong> and <strong>Client secret</strong> — one client can serve both agents.</p>
+<p>For hosted Calendar or Gmail MCP, select <strong>Use this client for an AI-powered agent</strong>.
+When you create the client, save both the <strong>Client ID</strong> and the full <strong>Client secret</strong>.
+Google shows the full secret when you create it. If you later see only its last four
+characters, use <strong>Add Secret</strong> on the same client and save the new value.
+<a href="https://support.google.com/cloud/answer/15549257?hl=en">Google OAuth client help</a></p>
 <h2 id="4-configure-env">4. Configure <code>.env</code></h2>
-<p>Fill in the Google settings in <code>.env</code> (they are under "Catalogue agents" in <code>.env.template</code>):</p>
+<p>Open the <code>.env</code> used by the Wactorz instance you want to connect. If you run from a clone,
+edit <code>.env</code> in that checkout. Fill in the credentials for each agent you plan to use.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Calendar</span>
-<span class="nv">CALENDAR_MCP_CLIENT_ID</span><span class="o">=</span>...apps.googleusercontent.com
-<span class="nv">CALENDAR_MCP_CLIENT_SECRET</span><span class="o">=</span>GOCSPX-...
+<span class="nv">CALENDAR_MCP_CLIENT_ID</span><span class="o">=</span>&lt;OAuth<span class="w"> </span>client<span class="w"> </span>ID&gt;
+<span class="nv">CALENDAR_MCP_CLIENT_SECRET</span><span class="o">=</span>&lt;full<span class="w"> </span>OAuth<span class="w"> </span>client<span class="w"> </span>secret&gt;
 
 <span class="c1"># Gmail (reuse the same client, or a separate one)</span>
-<span class="nv">GMAIL_MCP_CLIENT_ID</span><span class="o">=</span>...apps.googleusercontent.com
-<span class="nv">GMAIL_MCP_CLIENT_SECRET</span><span class="o">=</span>GOCSPX-...
+<span class="nv">GMAIL_MCP_CLIENT_ID</span><span class="o">=</span>&lt;OAuth<span class="w"> </span>client<span class="w"> </span>ID&gt;
+<span class="nv">GMAIL_MCP_CLIENT_SECRET</span><span class="o">=</span>&lt;full<span class="w"> </span>OAuth<span class="w"> </span>client<span class="w"> </span>secret&gt;
 </code></pre></div>
 
-<p>URL, redirect URI, scopes and token-file paths all have sensible defaults — override them
-only if needed (<a href="../guide/configuration.html#catalogue-agents">Configuration</a> lists them). Leaving a section blank disables
-that agent. <strong>Never commit <code>.env</code> or real secrets.</strong></p>
+<p>The client ID usually ends in <code>.apps.googleusercontent.com</code>. Paste the full secret from
+that client into the separate <code>CLIENT_SECRET</code> setting. Keep <code>.env</code>, the secret, and the
+token files private. <a href="../guide/configuration.html#catalogue-agents">Configuration</a> lists the optional
+redirect, scope, and token-file settings.</p>
 <h2 id="5-log-in-once">5. Log in once</h2>
-<p>Run the one-time login. It opens a browser for consent and stores the token under
-<code>~/.wactorz/</code> (reused on every run, refreshed silently):</p>
-<div class="highlight"><pre><span></span><code>wactorz-google-login<span class="w">          </span><span class="c1"># both configured agents</span>
-wactorz-google-login<span class="w"> </span>calendar<span class="w"> </span><span class="c1"># just one</span>
+<p>From the same checkout or installation environment you use to run Wactorz, run the
+sign-in command for the service you configured.</p>
+<div class="highlight"><pre><span></span><code>wactorz-google-login<span class="w"> </span>calendar
 wactorz-google-login<span class="w"> </span>gmail
 </code></pre></div>
 
-<p>This mints a token with exactly the scopes Wactorz needs — notably <strong>without</strong>
-<code>gmail.metadata</code>, which would otherwise block free-text mail search.</p>
-<blockquote>
-<p>Normal agent requests never pop a browser: they authenticate silently and, if a fresh
-consent were ever required, fail fast rather than block a server. That's why the initial
-login is this explicit one-time step.</p>
-</blockquote>
+<p>On Windows, if you use a local <code>.venv</code> without activating it, call its launcher directly.
+Use <code>gmail</code> in place of <code>calendar</code> to sign in to Gmail.</p>
+<div class="highlight"><pre><span></span><code><span class="p">.\.</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">wactorz-google-login</span><span class="p">.</span><span class="n">exe</span> <span class="n">calendar</span>
+</code></pre></div>
+
+<p>Approve access in the browser with the account you configured under <strong>Audience</strong>.
+Look for <code>Calendar: authorized</code> or <code>Gmail: authorized</code> in the terminal. The token is saved
+under <code>~/.wactorz/</code> by default, where the running agent can reuse and refresh it. If you edited
+<code>.env</code> while Wactorz was running, restart Wactorz so it loads the new credentials.</p>
+<h2 id="6-verify-in-the-dashboard">6. Verify in the dashboard</h2>
+<p>Send the matching request in Wactorz chat. Compare the reply with the same account in
+Google Calendar or Gmail. An empty result is expected if the account has no upcoming events
+or unread email.</p>
+<div class="highlight"><pre><span></span><code>@google-calendar-agent list events
+@gmail-agent any unread email?
+</code></pre></div>
+
+<p>If you see <code>REST fallback will be used</code> after authorization, try the same read-only request
+to verify access through Google's REST API. For a separate hosted Calendar MCP check, use
+<code>calendar_mcp_list_tools</code> and run a read-only tool from that list with <code>calendar_mcp_call_tool</code>.
+Listing tools verifies discovery. A successful tool call verifies execution.
+<a href="../guide/interfaces.html#mcp-server-requires-extra">Wactorz MCP tools</a></p>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <ul>
-<li><strong>"The caller does not have permission"</strong> — expected from the hosted MCP (it's gated); the
-  REST fallback serves the request. Confirm your token works with <code>wactorz-google-login</code>.</li>
-<li><strong>"Access blocked: … has not completed the Google verification process"</strong> — you're not a
-  test user (or the app is Production+unverified with restricted scopes). Add yourself as a
-  <strong>Test user</strong> and retry.</li>
-<li><strong><code>bind on address ('127.0.0.1', 8765)</code></strong> — a previous login is still holding the callback
-  port; close it (or kill the stray process) and retry.</li>
+<li><strong><code>invalid_client</code></strong> means Google rejected the OAuth credentials. Check that the ID and
+  full secret come from the same <strong>Web application</strong> client. If the ID is in both fields or
+  the secret is masked, replace the secret and rerun sign-in.</li>
+<li><strong><code>redirect_uri_mismatch</code></strong> means the callback differs from the authorized redirect URI.
+  Check the scheme, hostname, port, and path against the exact URI in step 3.</li>
+<li><strong>"Access blocked"</strong> can occur when an External app is in Testing and the account is
+  missing from <strong>Test users</strong>. Add the account under <strong>Audience</strong> and sign in again.</li>
+<li><strong>"Not authenticated for Google Calendar" or "Not authenticated for Google Gmail"</strong> means
+  the agent has no access token. Run sign-in for that service from the same environment as
+  the running Wactorz instance. If you set a custom <code>*_MCP_TOKEN_FILE</code>, use the same path for
+  sign-in and for the agent.</li>
+<li><strong>"The caller does not have permission"</strong> from hosted MCP can indicate a Google access
+  restriction. Check that the MCP API is enabled and the OAuth client is marked for AI agent
+  use. A successful fallback read also confirms the saved token works.</li>
+<li><strong>Port <code>8765</code> is already in use</strong>. Close the other sign-in session and retry.</li>
 </ul>
 <h2 id="security-notes">Security notes</h2>
 <ul>

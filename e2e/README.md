@@ -21,7 +21,7 @@ have running.
 | Application | `python -m wactorz` from this checkout, with an API key, TLS to the broker, an account per node and one deploy target. |
 | Node | A container with Python and an SSH server (`stack/node/`). The application deploys the node to it with `/deploy`, from the chat, as it would to a Raspberry Pi. |
 | Model | The scripted provider (`LLM_PROVIDER=fake`). `model.py` holds every question a journey asks and its answer. |
-| Browser | Chromium through Playwright, headless: one tab, signed in, kept open for the whole run. |
+| Browser | Chromium through Playwright, headless: one tab, signed in, kept open for the whole run. Firefox and WebKit, Safari's engine, for the journey that checks the dashboard in each browser. |
 
 ## The two rules
 
@@ -45,14 +45,30 @@ A journey that provokes one of these on purpose says which, with
 
 ## Accessibility
 
-A journey checks the page with [axe](https://github.com/dequelabs/axe-core) where
-it shows something new: every view, a conversation, the feed with entries in it,
-the history panel, the question before a delete, a question on a notice and in
-the thread. `dashboard.assert_accessible(where)` fails on a serious or critical
-finding, saying what axe measured (for contrast, the ratio and both colours).
+The dashboard is held to WCAG 2.2 AA, and the journeys check it where the page
+shows something new: every view, at the desktop's size and at a phone's, a
+tablet's and the 320 pixels WCAG's reflow asks for; a conversation, the feed with
+entries in it, the history panel, a program in the Code view, a package's tab,
+the question before a delete, a question on a notice and in the thread.
+`dashboard.assert_accessible(where)` fails on any of:
 
-The frontend's unit tests apply the same rule to every view under happy-dom,
-which judges structure but not colour; the browser here judges both.
+- an [axe](https://github.com/dequelabs/axe-core) finding that is serious or
+  critical, or moderate under a WCAG A or AA criterion, saying what axe measured
+  (for contrast, the ratio and both colours);
+- a control under WCAG 2.2's target size (`harness/targets.py`): at least 24 by
+  24 CSS pixels, or room around it;
+- a text field, list, switch or slider whose edge is under 3:1 against what is
+  behind it (`harness/contrast.py`), the non-text contrast that says it is one;
+- content cut off at the window's edge (`harness/reflow.py`): the page never
+  scrolls sideways, so content too wide is out of reach.
+
+Journey 1 also walks every view with Tab and fails where focus does not show.
+Journey 22 does all of it again in Firefox and in WebKit, which draw form
+controls, focus and text each their own way.
+
+The frontend's unit tests apply axe's serious and critical findings to every view
+under happy-dom, which judges structure but not colour; the browser here judges
+both, and what only a laid-out page shows.
 
 A finding that has to stay for now goes in `harness/axe-accepted.json`, read by
 both: the rule, part of the element's selector as axe prints it, and the reason.
@@ -83,6 +99,7 @@ Fix rather than list where it is in reach.
 | 19 | The Wiring view draws two agents joined by a topic and warns of a topic nobody reads; a box dragged stays put across a reload until the layout is reset, as a graph and as a list. |
 | 20 | A question book forged in an agent's name reaches neither the server's ledger nor the page: one under main's own id shows main's real questions, and one for an agent no node speaks for is not shown at all. |
 | 21 | A withdrawal forged for main leaves its card on the page and in what a page opening now is sent, and main puts its manifest back on the broker. |
+| 22 | The dashboard in Firefox and in WebKit, Safari's engine: every view, at every size, passes the accessibility checks, shows where keyboard focus is, and reports no error of its own. |
 
 ## Order
 

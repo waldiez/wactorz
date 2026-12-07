@@ -132,7 +132,9 @@ the broker. Anything that can publish to it can drive Wactorz.
   publish under by convention. Every other node's topics, `agents/+/commands`,
   `system/` and anything else on the broker — `zigbee2mqtt/`, Home Assistant's
   discovery — are closed to it. `WACTORZ_NODE_TOPICS` opens more data topics to
-  every node. Once a node is deployed, an account the list does not name has no
+  every node, and `WACTORZ_NODE_EXTENSION_TOPICS` one extension's own
+  `extensions/<name>/` topics, for reading and publishing. Once a node is
+  deployed, an account the list does not name has no
   access, so list any other system that shares the broker in
   `WACTORZ_BROKER_ACCOUNTS`. It takes effect for a node at its next `/deploy`,
   so rotate the shared password once the last one has moved. A node's agents
@@ -189,9 +191,19 @@ the broker. Anything that can publish to it can drive Wactorz.
   other nodes' requests. A spending cap over all calls is `LLM_COST_LIMIT_USD`.
 - **An operator's answer is not authenticated.** The pick an agent receives from
   `ask_operator` or `notify_user` arrives on its `agents/<id>/answer` topic, where
-  any node, and anything else holding broker access, can publish one. It says what
-  someone answered, never that you did: do not make it the approval for anything
-  you would not let the agent do unasked. Packages are the exception: they are
+  any node, and anything else holding broker access, can publish one.
+  `ask_operator` takes only one of the question's own options, so its answer is
+  never anything else; an agent that reads the topic itself after `notify_user`
+  gets the frame as it was sent, and checks the option against its own. Either way
+  it says what someone answered, never that you did: do not make it the approval for anything
+  you would not let the agent do unasked. A question asked for words
+  (`free_text=True`) is the other way round: its answer cannot be checked against
+  options, so it is never taken from that topic, only from the dashboard, handed
+  to the agent in the server's process, or sent by main to one on a node over the
+  node's signed control topic, which a node takes only while it enforces main's
+  signature; an agent on a node that does not enforce it cannot ask for words. The
+  words are redacted before they are kept and published, as a log line is: a
+  best effort, so the Inbox is no place to type a secret. Packages are the exception: they are
   approved through the dashboard itself, never the broker.
 - **Main's deploy credentials open every node.** The SSH key or password a
   `DEPLOY_<NODE>_*` block names gives a shell on that node, as the user it names,
@@ -209,7 +221,9 @@ the broker. Anything that can publish to it can drive Wactorz.
   (`password=`, `"api_key": …`), a `Bearer` header, credentials in a URL, a
   private key, and tokens recognisable by their shape alone — a Telegram bot
   token in the Bot API's URLs, a JSON web token such as Home Assistant's, and
-  `sk-`, `ghp_`, `github_pat_` and `xox?-` keys. This is a floor, not a
+  `sk-`, `ghp_`, `github_pat_` and `xox?-` keys, and GitHub App installation
+  tokens (`ghs_`, the Actions `GITHUB_TOKEN` among them) in the classic format
+  and in the longer JWT one. This is a floor, not a
   guarantee: a log can carry a secret nobody chose to write into it. Treat the
   log view as shareable with care.
 - **Raising a library to `DEBUG`** puts request bodies and headers into that same
@@ -218,6 +232,9 @@ the broker. Anything that can publish to it can drive Wactorz.
 - **Chat history, uploaded files and agent state** are stored unencrypted in the
   state directory. Protect it with filesystem permissions; anyone who can read
   it can read every conversation.
+- **A file attached in the chat and handed to an agent on a node is copied to
+  that node,** over the broker, and kept in the node's state directory until a
+  day after a task last named it. It is encrypted on the way only when MQTT TLS is on.
 - **The browser is never given your API key.** Signing in exchanges it for a
   session cookie that can be revoked on its own, so signing out does not disturb
   scripts and integrations using the key directly.

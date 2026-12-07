@@ -161,6 +161,10 @@ function versionRow(detail: ModelDetail, version: ModelVersion, host: DetailHost
 /** The table of versions, newest first, each with the move it offers. */
 function versionsTable(detail: ModelDetail, host: DetailHost): HTMLElement {
     const card = el("section", "af-model-card af-model-versions-card");
+    // A narrow screen scrolls the table sideways; a keyboard scrolls it once it
+    // can be focused, and a named region says what it is on the way.
+    card.tabIndex = 0;
+    card.setAttribute("aria-label", "Versions");
     const table = el("table", "af-model-versions");
     table.appendChild(el("caption", "", "Versions"));
     const head = el("tr");

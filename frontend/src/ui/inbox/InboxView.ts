@@ -3,7 +3,8 @@
  */
 /**
  * The Inbox: what the agents are waiting on the person for (`#/inbox`), and
- * what was answered lately (`#/inbox/answered`).
+ * what was settled lately (`#/inbox/answered`): answered by a person, or closed by
+ * the agent that asked, each card saying which.
  *
  * A question sent with `notify_user` alone keeps no book, so it is not here: it
  * shows as a toast and in its agent's thread.
@@ -69,10 +70,10 @@ export interface InboxAgents {
 export class InboxView {
     private readonly _root = el("div", "af-inbox");
     private readonly _waitingTab = new ListRow("Waiting", "");
-    private readonly _answeredTab = new ListRow("Answered", ANSWERED_TAB);
+    private readonly _answeredTab = new ListRow("Settled", ANSWERED_TAB);
     private readonly _lists = el("div", "af-inbox-lists");
     private readonly _waiting = list(el("ul", "af-inbox-list"), "Questions waiting for you");
-    private readonly _answered = list(el("ul", "af-inbox-list"), "Questions answered");
+    private readonly _answered = list(el("ul", "af-inbox-list"), "Questions settled");
     private readonly _none = el("p", "af-inbox-none");
     /** The waiting cards on screen, by question id. */
     private readonly _cards = new Map<string, QuestionCard>();
@@ -91,8 +92,12 @@ export class InboxView {
         const heading = el("header", "af-inbox-heading");
         heading.append(
             el("h1", "af-inbox-title", "Inbox"),
-            el("p", "af-inbox-lead", "What the agents are waiting on you for, and what you answered."),
+            el("p", "af-inbox-lead", "What the agents are waiting on you for, and what was settled."),
         );
+        // A region a keyboard can reach: on a short window it scrolls, and with
+        // nothing waiting there is nothing in it to Tab to and scroll by.
+        labelled(this._lists, "Questions").setAttribute("role", "region");
+        this._lists.tabIndex = 0;
         this._lists.append(this._waiting, this._answered, this._none);
         const columns = el("div", "af-inbox-columns");
         columns.append(side, this._lists);
@@ -171,7 +176,7 @@ export class InboxView {
         if (!state.read) {
             return "Reading the questions…";
         }
-        return answering ? "Nothing is waiting for you." : "Nothing answered yet.";
+        return answering ? "Nothing is waiting for you." : "Nothing settled yet.";
     }
 
     /** Put a card per question in order, moving only what is out of place. */
@@ -198,6 +203,7 @@ export class InboxView {
             label: asked => this.label(asked),
             face: asked => this.face(asked),
             answer: (asked, option, note) => this.inbox.answer(asked, option, note),
+            answerText: (asked, text) => this.inbox.answerText(asked, text),
         });
         this._cards.set(question.id, card);
         return card;

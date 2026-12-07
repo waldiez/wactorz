@@ -73,6 +73,11 @@ class LabelError(ValueError):
     """A label, or a label spec, that cannot be taken as written."""
 
     @classmethod
+    def free_text(cls) -> LabelError:
+        """The error for ``label=`` on a question answered in words, which has no options to map."""
+        return cls("a label maps options to values, and a free_text question has no options")
+
+    @classmethod
     def no_source(cls) -> LabelError:
         """The error for a label that names no source."""
         return cls("a label names the source it is about")
@@ -581,7 +586,9 @@ class Labels:
         were answered, so their own order holds.
         """
         spec = LabelSpec.from_dict(question.label) if question.label else None
-        if spec is None or question.answer is None:
+        # A closed question's answer is the reason it closed, which nobody gave:
+        # it makes no label, and no node, however its reason reads.
+        if spec is None or question.answer is None or question.closed:
             return None
         asked_at = question.asked_at or question.answered_at or time.time()
         question_node = self.graph.add_node(

@@ -39,6 +39,10 @@ class AgentManifest(TypedDict, total=False):
     Added only when a remote manifest is admitted for a node main did not
     place it on itself (``ManifestRegistry._trusted``):
         node
+    Added only by main (``agents.main.actor.MainActor``), since main's actor id
+    is the same in every install and its manifest topic is shared by every
+    install with no namespace on a broker:
+        install
     Added only for an agent a node hosts (``node.hosted.NodeHosted``), so a
     directory built from manifests alone knows a task reaches it on the
     node's own topic:
@@ -69,6 +73,7 @@ class AgentManifest(TypedDict, total=False):
     spawnable: bool
     catalog: str
     tasks_by_node: bool
+    install: str
 
 
 class NodeManifest(TypedDict, total=False):
@@ -102,7 +107,13 @@ class NodeManifest(TypedDict, total=False):
     agents: list[str]
     code_bundles: bool
     actor_ids: bool
+    #: That this node takes a person's answer in words for its agents, from main
+    #: over its signed control topic (`NodeRunner._on_answer`).
+    free_text_answers: bool
     tasks_by_node: bool
+    #: That this node waits for the chat uploads a task names and puts them where
+    #: its agents read them (`wactorz.shipped_uploads`).
+    takes_uploads: bool
     resets: bool
     timestamp: float
 

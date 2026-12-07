@@ -4,7 +4,7 @@
 An agent on the node asks with its reason. On a page a phone's size the Inbox's
 tab in the bottom bar counts the question, its card says why it is asked, and
 the answer goes with a note. The agent gets the pick, the count goes, and the
-question is in the Answered list with the note.
+question is in the Settled list with the note.
 
 It starts from what journey 16 left: the node deployed, and model code going to it.
 """
@@ -51,7 +51,7 @@ def test_a_question_from_the_node_is_answered_from_a_phone(phone: browser.Dashbo
         lambda: phone.inbox_tab_name() == "Inbox" and not phone.inbox_card_text(CHECK),
         what="the question to leave what is waiting",
     )
-    phone.open_answered()
+    phone.open_settled()
     answered = phone.inbox_card_text(CHECK)
     assert "Answered: Closed" in answered
     assert NOTE in answered

@@ -14,12 +14,12 @@
 .af-inbox-title {
   font-size: 20px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-inbox-lead {
   margin-top: 2px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-inbox-columns {
   flex: 1;
@@ -31,9 +31,9 @@
 /* The panel the Models view has, but as tall as the view: there is nothing else in this column. */
 .af-inbox-side {
   min-height: 0;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--af-wash);
   padding: 14px 16px;
 }
 .af-inbox-tabs {
@@ -45,11 +45,16 @@
 .af-inbox-count {
   font-size: 13px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 .af-inbox-lists {
   min-height: 0;
   overflow-y: auto;
+}
+.af-inbox-lists:focus-visible {
+  /* Inside its edge: the region fills its column, and an outer ring is clipped. */
+  outline: 2px solid var(--af-focus);
+  outline-offset: -2px;
 }
 .af-inbox-list {
   list-style: none;
@@ -66,9 +71,9 @@
   display: none;
 }
 .af-inbox-card {
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--af-wash);
   padding: 14px 16px;
   overflow-wrap: anywhere;
 }
@@ -78,22 +83,25 @@
   align-items: baseline;
   gap: 4px 10px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
+/* 24 px tall to a pointer (WCAG 2.2 target size), the line no taller. */
 .af-inbox-agent {
-  color: #8ab4ff;
+  padding-block: 5px;
+  margin-block: -5px;
+  color: var(--af-info-strong);
 }
 .af-inbox-text {
   margin-top: 8px;
   font-size: 15px;
   line-height: 1.4;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-inbox-why {
   margin-top: 6px;
   font-size: 13px;
   line-height: 1.4;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-inbox-options {
   display: flex;
@@ -105,9 +113,9 @@
   min-height: 44px;
   padding: 8px 16px;
   font-size: 14px;
-  color: rgba(255, 255, 255, 0.92);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--af-text);
+  background: var(--af-fill);
+  border: 1px solid var(--af-line);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -118,7 +126,7 @@
 .af-inbox-noting {
   margin-top: 10px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-inbox-noting summary {
   display: flex;
@@ -133,26 +141,79 @@
   padding: 8px;
   font: inherit;
   font-size: 16px; /* below this a phone zooms the page on focus */
-  color: rgba(255, 255, 255, 0.92);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--af-text);
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-field-line);
   border-radius: 8px;
   resize: vertical;
+}
+/* A question asked for words: the box at the card's width, the one action under it on the right. */
+.af-inbox-words {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.af-inbox-words-input {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px; /* below this a phone zooms the page on focus */
+  line-height: 1.45;
+  color: var(--af-text);
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-field-line);
+  border-radius: 8px;
+  resize: vertical;
+}
+.af-inbox-words-input[aria-invalid="true"] {
+  border-color: var(--af-danger);
+}
+.af-inbox-words-input:focus-visible {
+  outline: 2px solid var(--af-info);
+  outline-offset: 1px;
+}
+.af-inbox-send {
+  align-self: flex-end;
+  min-height: 44px;
+  padding: 8px 22px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--af-text-on-accent);
+  background: var(--af-info-emphasis);
+  border: 1px solid var(--af-info-emphasis);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.af-inbox-send:hover:not(:disabled) {
+  background: var(--af-info-emphasis-hover);
+  border-color: var(--af-info-emphasis-hover);
+}
+.af-inbox-send:disabled {
+  background: var(--af-info-muted);
+  border-color: transparent;
+  cursor: default;
+}
+.af-inbox-refusal.af-inbox-sent {
+  color: var(--af-text-soft);
 }
 .af-inbox-refusal {
   margin-top: 8px;
   font-size: 13px;
-  color: #ff9b9b;
+  color: var(--af-danger);
 }
 .af-inbox-answer {
   margin-top: 8px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-inbox-note {
   margin-top: 4px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
   white-space: pre-wrap;
 }
 /* A phone: the panel is one short row above the questions. */
@@ -181,7 +242,7 @@
 .af-inbox-none {
   padding: 16px 0;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 /* The count of questions waiting, on the Inbox tab in the header and the phone bar. */
 .af-nav-count {
@@ -192,8 +253,8 @@
   font-weight: 600;
   line-height: 18px;
   text-align: center;
-  color: #10131a;
-  background: #8ab4ff;
+  color: var(--af-count-text);
+  background: var(--af-count-fill);
   border-radius: 9px;
 }
 .af-screen-reader {

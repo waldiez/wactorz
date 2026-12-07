@@ -540,6 +540,23 @@ class NodeManager:
             f"from it (WACTORZ_NODE_SIGNING=enforce). Deploy it again: /deploy {node_name}"
         )
 
+    def refuses_uploads(self, node_name: str) -> str | None:
+        """Why no chat upload should go to ``node_name``, or None when it may.
+
+        A node says in its manifest that it takes the uploads a task names; one
+        from a release before that would run the task without them, and the
+        agent would look for a file that never came. A node with no manifest
+        yet is not refused, as for a task: it says what it takes soon after it
+        starts, and a task naming an upload is rare before then.
+        """
+        manifest = self.node_manifests.get(node_name)
+        if manifest is None or manifest.get("takes_uploads") is True:
+            return None
+        return (
+            f"node '{node_name}' runs a Wactorz that cannot receive a chat attachment, so its "
+            f"agents cannot read one. Deploy it again: /deploy {node_name}"
+        )
+
     def receive_manifest(self, node_name: str, data: NodeManifest) -> None:
         """Take what a node says its machine is.
 
@@ -619,6 +636,29 @@ class NodeManager:
         """
         manifest = self.node_manifests.get(node_name) or {}
         return manifest.get("code_bundles") is True
+
+    def why_no_words(self, node_name: str) -> str | None:
+        """Why a person's answer in words cannot go to ``node_name`` now; None when it can.
+
+        Asked before every forward and every move, not once at asking: a node's
+        release and its signing can change while a question waits. It must say
+        in its manifest that it takes them, and enforce main's signature (its
+        heartbeat says), or it would take an answer from anything on the broker.
+        """
+        manifest = self.node_manifests.get(node_name) or {}
+        if manifest.get("free_text_answers") is not True:
+            return (
+                f"node '{node_name}' runs a release that cannot take an answer in words; "
+                "deploy it again"
+            )
+        signing = (self.known.get(node_name) or {}).get("signing", "off")
+        if signing != "enforce":
+            return (
+                f"node '{node_name}' does not enforce main's signature (signing: {signing}), "
+                "so it would take an answer in words from anything on the broker; deploy it "
+                "with WACTORZ_NODE_SIGNING=enforce"
+            )
+        return None
 
     def takes_tasks_by_node(self, node_name: str) -> bool | None:
         """Whether `node_name` takes a task on its own topic, ``agents/at/<node>/<name>/task``.

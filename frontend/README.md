@@ -126,7 +126,7 @@ below mirrors it); add new events to that map so dispatch and handlers stay type
 | `af-wipe-all`          | WSClient / app.ts → CardDashboard                              | `{ survivors }` (ids of the agents still running)                      |
 | `af-answer-option`     | chatThread / questionToast → app.ts (WSClient), DashboardChat  | `{ id, agentId, option, index }`                                       |
 | `af-pick-address`      | chatThread → DashboardChat                                     | `{ id, address }` (one of the addresses the reply `id` offered)        |
-| `af-answered`          | app.ts → DashboardChat                                         | `{ id, option }`                                                       |
+| `af-answered`          | app.ts → DashboardChat                                         | `{ id, option, closed? }`                                              |
 | `af-model-pointer`     | app.ts (ServerEventRouter) → CardDashboard (Models view)       | `{ name, pointer }` (a stored model's pointer moved, from anywhere)    |
 | `af-questions-listed`  | app.ts → DashboardChat, CardDashboard (Inbox)                  | `{ open, answered, listed? }` (`listed` absent when the read failed)   |
 | `af-question-book`     | app.ts (ServerEventRouter) → CardDashboard (Inbox)             | `{ agentId, questions }` (an agent's book changed)                     |
@@ -137,6 +137,7 @@ below mirrors it); add new events to that map so dispatch and handlers stay type
 | `af-register-settings` | an extension → CardDashboard (Settings)                        | a `SettingsSection` (`types/settings.ts`), at `#/settings/<key>`       |
 | `af-mute-changed`      | soundMute → AmbientManager, TTS, CardDashboard (the speaker)   | `{ muted }`                                                            |
 | `af-sound-changed`     | Settings → Sound → CardDashboard (the speaker)                 | _(none)_                                                               |
+| `af-theme-changed`     | Settings → Theme → the theme follower (`ui/shell/theme`)       | _(none)_                                                               |
 | `tts-voices-loaded`    | TTSManager → Settings → Sound                                  | `{ voices }`                                                           |
 | `tts-audio-start`      | TTSManager → AmbientManager                                    | _(none)_                                                               |
 | `tts-audio-end`        | TTSManager → AmbientManager                                    | _(none)_                                                               |

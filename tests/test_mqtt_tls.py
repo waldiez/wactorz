@@ -250,7 +250,7 @@ class TestTheCertificates:
     ) -> None:
         ca = x509.load_pem_x509_certificate(issued.ca.read_bytes())
         cert = x509.load_pem_x509_certificate(issued.cert.read_bytes())
-        assert broker_tls._signed_by(cert, ca)
+        assert broker_tls.issued_by(cert, ca)
         usage = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
         assert ExtendedKeyUsageOID.SERVER_AUTH in list(usage)
 

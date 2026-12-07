@@ -17,18 +17,29 @@
 # real glob. Skip the WSL bash.exe shim in System32: it runs inside a WSL
 # distro, not against this checkout.
 ifeq ($(OS),Windows_NT)
-  # $(firstword) splits on whitespace, which mangles a path containing a
+  # Make splits every value on whitespace, which mangles a path containing a
   # literal space (e.g. "Program Files") — so candidates are assigned as
   # plain text once $(wildcard) confirms they exist, never extracted from
-  # a wildcard/firstword result.
-  ifneq ($(wildcard C:/Program*Files/Git/bin/bash.exe),)
-    GIT_BASH := C:/Program Files/Git/bin/bash.exe
-  else ifneq ($(wildcard C:/Program*Files*(x86)/Git/bin/bash.exe),)
-    GIT_BASH := C:/Program Files (x86)/Git/bin/bash.exe
-  else
-    WHERE_BASH := $(filter-out %/System32/bash.exe,$(subst \,/,$(shell where bash 2>NUL)))
-    ifneq ($(WHERE_BASH),)
-      GIT_BASH := $(firstword $(WHERE_BASH))
+  # a wildcard/firstword result. GIT_BASH set on the command line or in the
+  # environment skips the search, for a bash.exe it cannot find.
+  ifeq ($(GIT_BASH),)
+    ifneq ($(wildcard C:/Program*Files/Git/bin/bash.exe),)
+      GIT_BASH := C:/Program Files/Git/bin/bash.exe
+    else ifneq ($(wildcard C:/Program*Files*(x86)/Git/bin/bash.exe),)
+      GIT_BASH := C:/Program Files (x86)/Git/bin/bash.exe
+    else
+      # `where` prints one path per line, but $(shell) joins the lines with
+      # spaces. When every word ends in /bash.exe, no path held a space and
+      # the first word is a whole path; otherwise one was split, and taking
+      # a word would point SHELL at a fragment of it.
+      WHERE_BASH := $(filter-out %/System32/bash.exe,$(subst \,/,$(shell where bash 2>NUL)))
+      ifneq ($(WHERE_BASH),)
+        ifeq ($(filter-out %/bash.exe,$(WHERE_BASH)),)
+          GIT_BASH := $(firstword $(WHERE_BASH))
+        else
+          $(warning bash.exe is in a folder whose path has a space; run make GIT_BASH="<path to Git's bin/bash.exe>", or set GIT_BASH in the environment)
+        endif
+      endif
     endif
   endif
   ifneq ($(GIT_BASH),)
@@ -130,7 +141,8 @@ build-frontend: ## Build Vite frontend and sync to installed package
 	INST="$$INST/wactorz/static/app"; \
 	if [ -d "$$INST" ] && [ "$$INST" != "$(CURDIR)/static/app" ]; then \
 	  echo "Syncing static/app → $$INST"; \
-	  cp -r static/app/ "$$INST/"; \
+	  rm -rf "$${INST:?}"/*; \
+	  cp -r static/app/. "$$INST/"; \
 	fi
 
 typecheck: typecheck-py typecheck-frontend ## Type-check everything (Python + frontend)
@@ -277,8 +289,8 @@ tool-image: ## Print the pinned image of a CI tool, NAME=zizmor|shellcheck|trivy
 up: ## Start full stack (build if needed)
 	$(COMPOSE) up --build -d
 
-mqtt-certs: ## Issue the compose broker's TLS certificate from this host, then: docker compose restart mosquitto
-	$(PYTHON) -m wactorz.broker_certificates --export infra/mosquitto/generated
+mqtt-certs: ## Issue the compose broker's TLS certificate from this host (MQTT_BROKER_MOUNT=<folder> for another), then: docker compose restart mosquitto
+	$(PYTHON) -m wactorz.broker_certificates --export $(or $(MQTT_BROKER_MOUNT),infra/mosquitto/generated) --ca-name ca.crt
 
 down: ## Stop full stack
 	$(COMPOSE) down
@@ -297,8 +309,21 @@ shell-%: ## Open a shell in a running container, e.g. make shell-wactorz-python
 
 # ── Misc ────────────────────────────────────────────────────────────────────
 
-clean: ## Remove frontend dist
-	rm -rf $(FRONTEND_DIR)/dist
+# Removes what a build, a test run or a lint pass makes again, and nothing a
+# person made or configured: .venv, node_modules, .env, state/ and the broker
+# folder stay. Vite builds into static/app, which is committed and bundled
+# into the wheel, so that folder is put back as committed rather than deleted.
+# Folders left empty once their __pycache__ goes are the remains of modules
+# that no longer exist; Python would still import them as namespace packages.
+PY_TREES := wactorz tests e2e scripts examples
+clean: e2e-clean ## Remove build output, caches and coverage; restore the committed static/app
+	git checkout -- static/app
+	git clean -fdq -- static/app
+	rm -rf dist build site static/docs/api *.egg-info \
+	  coverage frontend/coverage .coverage .coverage.* \
+	  .pytest_cache e2e/.pytest_cache .ruff_cache frontend/.eslintcache
+	find $(PY_TREES) -type d -name __pycache__ -prune -exec rm -rf {} +
+	find $(PY_TREES) -type d -empty -delete
 
 install: install-py install-frontend ## Install everything (Python + frontend)
 
@@ -419,11 +444,14 @@ test-frontend: ## Run frontend tests (vitest)
 # Run with its own pytest.ini, so it shares no setting with the unit suite. It
 # starts everything it uses, on ports and in a directory of its own, and reads
 # nothing of a developer's `.env` or state.
-e2e-setup: install-frontend ## One-time: install Playwright, the browser the e2e suite drives, and axe
+e2e-setup: install-frontend ## One-time: install Playwright, the browsers the e2e suite drives, and axe
 	@# The extra, not a version repeated here: pyproject pins it. axe comes from
 	@# the frontend's dependencies (install-frontend), the version its tests run.
+	@# Chromium drives every journey; Firefox and WebKit, Safari's engine, the one
+	@# that checks the dashboard in each browser. Their system libraries are a
+	@# `sudo` away: `python -m playwright install-deps chromium firefox webkit`.
 	$(PYTHON) -m pip install -e ".[e2e]"
-	$(PYTHON) -m playwright install chromium
+	$(PYTHON) -m playwright install chromium firefox webkit
 
 # On disk rather than the system's temp directory, which can be a small tmpfs.
 # Overridable: a socket under here must stay short of the platform's path limit.

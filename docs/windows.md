@@ -51,7 +51,7 @@ native one.
 ## Option A - Docker Compose from the repository
 
 ```powershell
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 Copy-Item .env.template .env
 notepad .env
@@ -116,7 +116,7 @@ winget install Docker.DockerDesktop    # then open it and wait for the engine
 Then get the code and start:
 
 ```powershell
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 scripts\start.bat
 ```
@@ -178,7 +178,7 @@ Wactorz needs an MQTT broker. For one on this machine only, run Mosquitto in
 Docker with its no-authentication configuration, published on loopback:
 
 ```powershell
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 ```
 
 Then start Wactorz, with your provider's key in the environment or in a `.env`
@@ -203,7 +203,7 @@ The development stack runs the broker and the backend in containers, with the
 development credentials (`wactorz` / `wactorz-dev`) already filled in:
 
 ```powershell
-git clone https://github.com/waldiez/wactorz
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 Copy-Item .env.template .env
 notepad .env       # set LLM_API_KEY
@@ -373,7 +373,7 @@ run emulated Linux containers.
 winget install Git.Git Microsoft.WindowsTerminal Docker.DockerDesktop Python.Python.3.13 Oven-sh.Bun
 wsl --install
 
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 Copy-Item .env.template .env
 notepad .env       # set MQTT_PASSWORD and LLM_API_KEY

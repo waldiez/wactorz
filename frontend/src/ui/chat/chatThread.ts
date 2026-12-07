@@ -17,6 +17,7 @@ import { button, clickable, el, externalLink, pressed, testId } from "../dom";
 import { emit } from "../../events";
 import { formatRoute } from "../../router";
 import { showSender, type SenderAvatar } from "./chatAvatars";
+import { ANSWER_IN_INBOX } from "../questionToast";
 
 /** Where a url is about to be used. The allow-list differs by destination, and
  *  a single list for both is what let `data:` reach an anchor href. */
@@ -114,7 +115,8 @@ export function buildOptions(msg: ChatMessage): HTMLElement {
         const btn = testId(button("af-chat-option", option), "chat-option");
         if (answered) {
             btn.disabled = true;
-            if (option === msg.answer) {
+            // A close names its reason, which may read like an option, and picks none.
+            if (option === msg.answer && !msg.answerClosed) {
                 btn.classList.add("af-chat-option-picked");
                 pressed(btn, true);
             }
@@ -125,10 +127,29 @@ export function buildOptions(msg: ChatMessage): HTMLElement {
         }
         wrap.appendChild(btn);
     });
-    if (answered && msg.answer && !(msg.options ?? []).includes(msg.answer)) {
-        // Answered elsewhere with words the buttons do not carry: still shown.
-        wrap.appendChild(el("span", "af-chat-option-picked af-chat-option-note", `✓ ${msg.answer}`));
+    if (answered && msg.answer && (msg.answerClosed || !(msg.options ?? []).includes(msg.answer))) {
+        // Closed by its agent, or answered elsewhere with words the buttons do not carry: still shown.
+        wrap.appendChild(answerNote(msg));
     }
+    return wrap;
+}
+
+/** What a question came to, beside it: the answer, or why its agent closed it. */
+function answerNote(msg: ChatMessage): HTMLElement {
+    const text = msg.answerClosed ? `Closed: ${msg.answer ?? ""}` : `✓ ${msg.answer ?? ""}`;
+    return el("span", "af-chat-option-picked af-chat-option-note", text);
+}
+
+/** For a question asked for words: the way to the Inbox, where it is answered, or the answer. */
+export function buildWordsLink(msg: ChatMessage): HTMLElement {
+    const wrap = el("div", "af-chat-options");
+    if (msg.answer !== undefined) {
+        wrap.appendChild(answerNote(msg));
+        return wrap;
+    }
+    const link = el("a", "af-chat-option", ANSWER_IN_INBOX);
+    link.href = formatRoute({ view: "inbox", path: [] });
+    wrap.appendChild(link);
     return wrap;
 }
 
@@ -164,8 +185,8 @@ function buildMsgBubble(msg: ChatMessage, isUser: boolean): HTMLElement {
     if (msg.attachments?.length) {
         bubble.appendChild(buildAttachments(msg.attachments));
     }
-    if (!isUser && msg.options?.length) {
-        bubble.appendChild(buildOptions(msg));
+    if (!isUser && (msg.options?.length || msg.freeText)) {
+        bubble.appendChild(msg.freeText ? buildWordsLink(msg) : buildOptions(msg));
     }
     if (!isUser && msg.addressChoice?.addresses.length) {
         bubble.appendChild(buildAddressChoices(msg));
@@ -215,7 +236,7 @@ function buildMsgFooter(msg: ChatMessage, isUser: boolean): HTMLElement | null {
     }
     // A question also sent on a chat channel says so, since the answer may
     // come from there rather than from these buttons.
-    const via = msg.channel && msg.options?.length ? ` · also on ${msg.channel}` : "";
+    const via = msg.channel && (msg.options?.length || msg.freeText) ? ` · also on ${msg.channel}` : "";
     return el("div", "af-chat-msg-time", `${timeLabel(msg.timestampMs)}${via}`);
 }
 

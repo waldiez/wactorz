@@ -13,17 +13,20 @@ it cost to the actor that ran it, through
     reply = await writer.ask(text)
     await record_reply(me, reply, prices=PRICES)
 
-AG2 reports tokens by model, not money, so ``prices`` maps a model name to
-dollars per million input and output tokens; the name AG2 reports is the one
-the provider resolved to, so a listed family name matches it as a prefix. An
-unpriced model is counted at no cost. Written for AG2 1.x (``import ag2``);
+AG2 reports tokens by model, not money. They are priced as Wactorz prices
+its own calls, at each model's base rate: the report sums a whole run, so no
+one request's prompt is known to decide a long-prompt tier. ``prices``
+overrides that for the models it names, in dollars per million input and
+output tokens; the name AG2 reports is the one the provider resolved to, so a
+listed family name matches it as a prefix. A model with no price either way
+is counted at no cost. Written for AG2 1.x (``import ag2``);
 the 0.x line, ``import autogen``, is a different library.
 """
 
 import os
 from typing import Any
 
-from .pricing import Prices, cost_of
+from .pricing import Prices, cost_of, total_cost
 
 __all__ = ["Prices", "cost_of", "model_config", "record_reply"]
 
@@ -31,7 +34,14 @@ NVIDIA_NIM_URL = "https://integrate.api.nvidia.com/v1"
 
 #: The provider classes :func:`model_config` knows how to map; any other gives ``None``.
 KNOWN_PROVIDERS = frozenset(
-    {"AnthropicProvider", "OpenAIProvider", "OllamaProvider", "NIMProvider", "GeminiProvider"}
+    {
+        "AnthropicProvider",
+        "OpenAIProvider",
+        "OllamaProvider",
+        "NIMProvider",
+        "GeminiProvider",
+        "BedrockProvider",
+    }
 )
 
 
@@ -57,8 +67,8 @@ class UnmappedProviderError(AssertionError):
         super().__init__(f"unmapped provider {kind}")
 
 
-def _config_classes() -> tuple[Any, Any, Any]:
-    """AG2's Anthropic, Gemini and OpenAI configuration classes, imported on first use.
+def _config_classes() -> tuple[Any, Any, Any, Any]:
+    """AG2's Anthropic, Gemini, OpenAI and Bedrock configuration classes, imported on first use.
 
     Importing this module must not need AG2, so a program can be written
     against the bridge and still start on a machine without it; only building
@@ -70,12 +80,13 @@ def _config_classes() -> tuple[Any, Any, Any]:
         # Optional dependency: `pip install 'wactorz[ag2]'` is not required to import this module.
         from ag2.config import (  # pyright: ignore[reportMissingImports]
             AnthropicConfig,
+            BedrockConfig,
             GeminiConfig,
             OpenAIConfig,
         )
     except ImportError as exc:
         raise AG2Error.not_installed() from exc
-    return AnthropicConfig, GeminiConfig, OpenAIConfig
+    return AnthropicConfig, GeminiConfig, OpenAIConfig, BedrockConfig
 
 
 def model_config(actor: Any) -> Any:
@@ -83,7 +94,7 @@ def model_config(actor: Any) -> Any:
 
     Reads the provider the system gave the actor (``me.llm``), so the agents
     an AG2 program builds answer with the same model, key and endpoint as
-    everything else. Anthropic and Gemini use AG2's clients of the same name;
+    everything else. Anthropic, Gemini and Bedrock use AG2's clients of the same name;
     OpenAI, NVIDIA NIM and Ollama go through the OpenAI protocol, Ollama at
     its ``/v1`` endpoint with no key. The settings come from where the
     provider took them: the environment and the system's configuration.
@@ -95,7 +106,7 @@ def model_config(actor: Any) -> Any:
     kind = type(provider).__name__
     if kind not in KNOWN_PROVIDERS:
         return None
-    AnthropicConfig, GeminiConfig, OpenAIConfig = _config_classes()
+    AnthropicConfig, GeminiConfig, OpenAIConfig, BedrockConfig = _config_classes()
     model = str(getattr(provider, "model", "") or "")
     key = CONFIG.llm_api_key
     if kind == "AnthropicProvider":
@@ -131,6 +142,14 @@ def model_config(actor: Any) -> Any:
             model=model,
             api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or key,
         )
+    if kind == "BedrockProvider":
+        # AWS's own credential chain, as the provider uses: no key is passed.
+        return _build(
+            "bedrock",
+            BedrockConfig,
+            model=model,
+            region_name=getattr(provider, "region", None) or None,
+        )
     raise UnmappedProviderError(kind)  # KNOWN_PROVIDERS and the chain disagree
 
 
@@ -150,14 +169,15 @@ def _build(extra: str, config_class: Any, **settings: Any) -> Any:
 def usage_totals(report: Any, prices: Prices | None = None) -> tuple[float, int, int, str]:
     """Cost, input tokens, output tokens and the model, from an AG2 usage report.
 
-    The report's per-model breakdown is priced model by model; its total is
-    what the tokens are read from, so a run with no records still counts.
+    The report's per-model breakdown is priced model by model, from ``prices``
+    or at Wactorz's base rate (see the module docstring); its total is what the
+    tokens are read from, so a run with no records still counts.
     """
     prices = prices or {}
     by_model = dict(getattr(report, "by_model", {}) or {})
     cost = 0.0
     for model, usage in by_model.items():
-        cost += cost_of(
+        cost += total_cost(
             prices,
             str(model),
             int(getattr(usage, "prompt_tokens", 0) or 0),

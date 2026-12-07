@@ -26,11 +26,40 @@ from dotenv import find_dotenv, load_dotenv
 # later -- the dataclass would see it and the bare constants would not, which is
 # the sort of split nobody can guess at from a .env that looks obeyed.
 # Real environment variables still win: load_dotenv does not override them.
-_env_file = Path(__file__).parent / ".env"
-if _env_file.exists():
-    load_dotenv(_env_file)
-else:
-    load_dotenv(find_dotenv())
+
+
+class MissingEnvFileWarning(RuntimeWarning):
+    """``WACTORZ_ENV_FILE`` names a file that is not there."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"WACTORZ_ENV_FILE names {path}, which does not exist: no .env was loaded")
+
+
+def env_file_to_load() -> Path | None:
+    """The ``.env`` this process loads, or None for none.
+
+    ``WACTORZ_ENV_FILE`` decides when it is set: a path is that file and no other,
+    and empty is no file, for a process started by another program that hands it
+    every setting itself. Unset, it is the ``.env`` beside the package, or the first
+    one found searching upward from it -- which, for an install in a project's
+    virtual environment, is that project's.
+    """
+    chosen = os.environ.get("WACTORZ_ENV_FILE")
+    if chosen is not None:
+        return Path(chosen).expanduser() if chosen.strip() else None
+    beside = Path(__file__).parent / ".env"
+    if beside.exists():
+        return beside
+    found = find_dotenv()
+    return Path(found) if found else None
+
+
+_env_file = env_file_to_load()
+if _env_file is not None:
+    if _env_file.exists():
+        load_dotenv(_env_file)
+    else:
+        warnings.warn(MissingEnvFileWarning(_env_file), stacklevel=1)
 
 
 #: Values of `MQTT_TLS` that turn TLS on. Mirrors wactorz/core/mqtt_tls.py, which
@@ -96,6 +125,19 @@ def _api_key() -> str:
             stacklevel=2,
         )
         return ""
+
+
+def _bedrock_region() -> str:
+    """``BEDROCK_REGION``, else ``AWS_REGION``, else empty for botocore to decide.
+
+    ``AWS_REGION`` is what Lambda, ECS and CodeBuild set and what the AWS CLI and
+    the other SDKs read; botocore reads only ``AWS_DEFAULT_REGION`` and the
+    profile's region, so a host that sets ``AWS_REGION`` alone would have none.
+    """
+    for variable in ("BEDROCK_REGION", "AWS_REGION"):
+        if region := os.getenv(variable, "").strip():
+            return region
+    return ""
 
 
 def _dashboard_port() -> int:
@@ -649,6 +691,10 @@ class AppConfig:
     #: access list already names. Comma-separated filters; `read:` before one
     #: makes it read-only. See wactorz/core/broker_accounts.py.
     node_topics: str
+    #: Extensions whose own topics (``extensions/<name>/#``) every node's agents may
+    #: read and publish, comma-separated names. A broker permission, nothing more:
+    #: it loads no extension. See wactorz/core/broker_accounts.py.
+    node_extension_topics: str
     #: Other accounts on the same broker that keep all of it once nodes exist:
     #: Home Assistant's, zigbee2mqtt's. Comma-separated; the server's own account
     #: is always one of them.
@@ -667,6 +713,10 @@ class AppConfig:
     bind_host: str
     nim_api_key: str
     nvidia_api_key: str
+    #: The AWS region Bedrock is called in: ``BEDROCK_REGION``, else ``AWS_REGION``
+    #: (which Lambda, ECS and the AWS CLI set, and botocore does not read); empty
+    #: leaves it to botocore (``AWS_DEFAULT_REGION``, the profile's region).
+    bedrock_region: str
     twilio_account_sid: str
     twilio_auth_token: str
     twilio_whatsapp_number: str
@@ -741,6 +791,7 @@ CONFIG = AppConfig(
     mqtt_broker_dir=os.getenv("MQTT_BROKER_DIR", "").strip(),
     node_accounts=_env_truthy("WACTORZ_NODE_ACCOUNTS"),
     node_topics=os.getenv("WACTORZ_NODE_TOPICS", "").strip(),
+    node_extension_topics=os.getenv("WACTORZ_NODE_EXTENSION_TOPICS", "").strip(),
     broker_accounts=os.getenv("WACTORZ_BROKER_ACCOUNTS", "").strip(),
     ha_url=os.getenv("HA_URL", ""),
     ha_token=os.getenv("HA_TOKEN", ""),
@@ -757,6 +808,7 @@ CONFIG = AppConfig(
     ws_port=_dashboard_port(),
     nim_api_key=os.getenv("NIM_API_KEY", ""),
     nvidia_api_key=os.getenv("NVIDIA_API_KEY", ""),
+    bedrock_region=_bedrock_region(),
     twilio_account_sid=os.getenv("TWILIO_ACCOUNT_SID", ""),
     twilio_auth_token=os.getenv("TWILIO_AUTH_TOKEN", ""),
     twilio_whatsapp_number=os.getenv("TWILIO_WHATSAPP_NUMBER", ""),

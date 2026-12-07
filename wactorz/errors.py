@@ -23,6 +23,7 @@ from .core.actor import (
     NotBytesError,
     NotCallableError,
     NotFoundError,
+    QuestionClosedError,
     ReplyError,
     UnnamedModelError,
 )
@@ -32,9 +33,12 @@ from .core.integrations.ag2 import AG2Error
 from .core.labels import LabelError
 from .core.models import ModelError
 from .core.outbound import OptionsError, UnknownChannelError
+from .core.questions import QuestionIdError
 from .core.subscriptions import ConcurrencyError
+from .llm_factory import ProviderUnavailableError
 from .pipelines import NotAPipelineError, PipelineError
 from .plugins import NotAnAgentError
+from .schedules import ScheduleError
 
 __all__ = [
     "AG2Error",
@@ -53,8 +57,12 @@ __all__ = [
     "NotFoundError",
     "OptionsError",
     "PipelineError",
+    "ProviderUnavailableError",
+    "QuestionClosedError",
+    "QuestionIdError",
     "ReplyError",
     "RuleError",
+    "ScheduleError",
     "StartupError",
     "UnknownChannelError",
     "UnnamedModelError",

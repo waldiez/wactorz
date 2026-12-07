@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Agents — Wactorz</title>
   <meta name="description" content="Wactorz — Actor-model multi-agent AI framework"/>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Wactorz" />
+  <meta property="og:title" content="Agents — Wactorz" />
+  <meta property="og:description" content="Spawn, coordinate and monitor AI agents at runtime. Python · MQTT." />
+  <meta property="og:image" content="https://waldiez.io/images/wactorz/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Wactorz mark beside its name and what it does" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="https://waldiez.io/images/wactorz/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="https://waldiez.github.io/media/images/wactorz/icon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
@@ -130,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group">
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -724,12 +734,14 @@ plans, memory, notifications, diagnostics. <code>/help</code> on the dashboard l
 <li><code>timezone</code> kwarg injected by MainActor from the user's <code>pref_timezone</code> fact</li>
 <li>System local timezone</li>
 </ol>
+<p>A name that is not a zone is passed over with a warning naming the zone used instead; the status reply's <code>tz</code> shows it too.</p>
 <h4 id="catch-up-behaviour-on-restart">Catch-up behaviour on restart</h4>
 <ul>
 <li><strong><code>once</code> schedules</strong> — fire if missed within the last 5 minutes; otherwise the agent self-deletes silently.</li>
 <li><strong>Recurring schedules</strong> — never catch up. Resume from the next fire time.</li>
 </ul>
 <p>The internal sleep is bounded to 5 minutes so DST transitions, system clock jumps, and laptop sleep don't strand the agent.</p>
+<p>When it fires is worked out by <code>wactorz.schedules</code>, which an agent of your own can use the same way (see <em>On a schedule of your own</em> in the library guide).</p>
 <hr />
 <h3 id="timeseriescollector-core">TimeSeriesCollector <code>[core]</code></h3>
 <p><strong>File:</strong> <code>wactorz/catalogue_agents/timeseries_collector_agent.py</code></p>
@@ -1067,6 +1079,12 @@ a read, the agent gets no rows (<code>None</code> for a DataFrame) and the node 
 <td><code>--llm gemini --gemini-model gemini-3.5-flash-lite</code></td>
 <td><code>GEMINI_API_KEY</code></td>
 <td>Google Gemini via the <code>google-genai</code> SDK. Free tier available.</td>
+</tr>
+<tr>
+<td><code>BedrockProvider</code></td>
+<td><code>--llm bedrock</code> (model in <code>LLM_MODEL</code>)</td>
+<td>AWS credentials</td>
+<td>Amazon Bedrock, every model it serves, through the Converse API.</td>
 </tr>
 </tbody>
 </table>

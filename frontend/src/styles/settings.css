@@ -14,7 +14,7 @@
 .af-settings-title {
   font-size: 20px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
   margin: 0;
 }
 /* The section list beside the section open, as the Inbox lays out its lists. */
@@ -25,9 +25,9 @@
   align-items: start;
 }
 .af-settings-side {
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--af-wash);
   padding: 8px;
   position: sticky;
   top: 0;
@@ -46,28 +46,28 @@
   padding: 9px 10px;
   border-radius: 8px;
   border: 1px solid transparent;
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--af-text-muted);
   text-decoration: none;
   transition:
     background 0.12s,
     border-color 0.12s;
 }
 .af-settings-link:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--af-fill-faint);
 }
 .af-settings-link.open {
-  background: rgba(37, 99, 235, 0.16);
-  border-color: rgba(37, 99, 235, 0.45);
-  color: #bfdbfe;
+  background: var(--af-info-subtle);
+  border-color: var(--af-info-line);
+  color: var(--af-info-pale);
 }
 .af-settings-link-icon {
   display: inline-flex;
   flex-shrink: 0;
   margin-top: 1px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
 }
 .af-settings-link.open .af-settings-link-icon {
-  color: #93c5fd;
+  color: var(--af-info-strong);
 }
 .af-settings-link-words {
   display: flex;
@@ -100,7 +100,7 @@
 .af-settings-section-heading {
   font-size: 17px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
   margin: 0;
 }
 /* Where the section's values are kept: said before anything is changed. */
@@ -108,13 +108,13 @@
   font-size: 11px;
   padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--af-line);
+  color: var(--af-text-muted);
   white-space: nowrap;
 }
 .af-settings-scope.server {
-  border-color: rgba(251, 191, 36, 0.4);
-  color: #fde68a;
+  border-color: var(--af-warning-line);
+  color: var(--af-warning-strong);
 }
 /* The list says it beside the name; only a phone, where the list leaves it out, says it here. */
 .af-settings-section-line {
@@ -151,13 +151,13 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
   margin: 0 0 0 2px;
 }
 .af-setting-rows {
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--af-wash);
 }
 .af-setting-row {
   display: flex;
@@ -167,7 +167,7 @@
   min-height: 28px;
 }
 .af-setting-row + .af-setting-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--af-line-faint);
 }
 /* A row is shown and hidden by its `hidden`, which `display: flex` would otherwise win over. */
 .af-setting-row[hidden] {
@@ -176,7 +176,7 @@
 .af-setting-icon {
   display: inline-flex;
   flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
 }
 .af-setting-words {
   display: flex;
@@ -188,7 +188,7 @@
 .af-setting-name {
   font-size: 13px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.88);
+  color: var(--af-text);
 }
 .af-setting-hint {
   font-size: 12px;
@@ -213,8 +213,8 @@
   height: 20px;
   margin: 0;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--af-field-line);
+  background: var(--af-fill-strong);
   cursor: pointer;
   transition:
     background 0.15s,
@@ -229,16 +229,16 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.75);
+  background: var(--af-control);
   transition: transform 0.15s;
 }
 .af-switch:checked {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: var(--af-info-emphasis);
+  border-color: var(--af-info-emphasis);
 }
 .af-switch:checked::before {
   transform: translateX(16px);
-  background: white;
+  background: var(--af-text-on-accent);
 }
 .af-switch:disabled {
   cursor: default;
@@ -281,19 +281,19 @@
   line-height: 1;
   padding: 0 10px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--af-field-line);
+  background: var(--af-fill-faint);
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--af-text-muted);
   white-space: nowrap;
 }
 .af-segment input:hover + span {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--af-fill);
 }
 .af-segment input:checked + span {
-  background: rgba(37, 99, 235, 0.22);
-  border-color: rgba(37, 99, 235, 0.55);
-  color: #bfdbfe;
+  background: var(--af-info-emphasis);
+  border-color: var(--af-info-emphasis);
+  color: var(--af-text-on-accent);
 }
 .af-segment input:focus-visible + span {
   outline: 2px solid var(--af-focus);
@@ -301,8 +301,174 @@
 }
 .af-setting-slider {
   width: 200px;
-  accent-color: #2563eb;
   cursor: pointer;
+}
+
+/* A row whose control needs the width: it goes under the words, not beside them. */
+.af-setting-row-stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+.af-setting-row-stacked .af-setting-control {
+  display: block;
+  max-width: none;
+}
+
+/* ── Themes ─────────────────────────────────────────────────── */
+/* A tile per theme, drawn in that theme: its preview carries the theme's name in
+   data-theme, so every colour below is the previewed theme's token, never one
+   written here. The ring that marks the chosen tile is the page's own. */
+.af-theme-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+.af-theme-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 2px solid var(--af-line);
+  cursor: pointer;
+}
+.af-theme-tile:hover {
+  border-color: var(--af-line-strong);
+}
+.af-theme-tile:has(input:checked) {
+  border-color: var(--af-info-emphasis);
+}
+.af-theme-tile:has(input:focus-visible) {
+  outline: 2px solid var(--af-focus);
+  outline-offset: 2px;
+}
+.af-theme-tile input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.af-theme-name {
+  padding: 0 4px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--af-text);
+}
+.af-theme-preview {
+  display: flex;
+  height: 84px;
+  border-radius: 8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.af-theme-base {
+  display: flex;
+  flex: 1;
+}
+.af-theme-face {
+  display: flex;
+  flex: 1;
+  background: var(--af-bg);
+}
+.af-theme-side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 22px;
+  padding: 9px 5px;
+  box-sizing: border-box;
+  background: var(--af-surface-bar);
+  border-right: 1px solid var(--af-line);
+}
+.af-theme-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 8px;
+  min-width: 0;
+}
+.af-theme-bar {
+  display: block;
+  flex: 1;
+  height: 4px;
+  max-height: 4px;
+  border-radius: 2px;
+  background: var(--af-text-dim);
+}
+.af-theme-bar-strong {
+  flex: none;
+  width: 45%;
+  background: var(--af-text);
+}
+.af-theme-bar-accent {
+  flex: none;
+  background: var(--af-info-emphasis);
+}
+.af-theme-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 5px;
+  background: var(--af-card-from);
+  border: 1px solid var(--af-info-line);
+}
+.af-theme-chip {
+  flex: none;
+  width: 14px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--af-info-emphasis);
+}
+.af-theme-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.af-theme-dot-success {
+  background: var(--af-success-solid);
+}
+.af-theme-dot-warning {
+  background: var(--af-warning-solid);
+}
+.af-theme-dot-danger {
+  background: var(--af-danger-solid);
+}
+.af-theme-system-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.af-theme-system-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.af-theme-system-caption {
+  font-size: 11px;
+  color: var(--af-text-soft);
+}
+
+/* The list's headings: what its sections are about, the server's last. */
+.af-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.af-settings-group + .af-settings-group {
+  margin-top: 8px;
+}
+.af-settings-group-label {
+  padding: 6px 10px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--af-text-dim);
 }
 
 /* ── Budget ─────────────────────────────────────────────────── */
@@ -313,13 +479,13 @@
 }
 .af-budget-spend-line {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
   margin: 0;
 }
 .af-budget-bar {
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--af-fill);
   overflow: hidden;
 }
 .af-budget-bar[hidden] {
@@ -328,14 +494,14 @@
 .af-budget-bar-fill {
   height: 100%;
   border-radius: inherit;
-  background: #34d399;
+  background: var(--af-success);
   transition: width 0.3s;
 }
 .af-budget-bar.near .af-budget-bar-fill {
-  background: #fbbf24;
+  background: var(--af-warning);
 }
 .af-budget-bar.over .af-budget-bar-fill {
-  background: #f87171;
+  background: var(--af-danger);
 }
 
 /* ── Tabs ───────────────────────────────────────────────────── */
@@ -381,6 +547,13 @@
     grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
     gap: 4px;
   }
+  /* One row of links: the headings would take more room than they give. */
+  .af-settings-group {
+    display: contents;
+  }
+  .af-settings-group-label {
+    display: none;
+  }
   .af-settings-link {
     justify-content: center;
     align-items: center;
@@ -414,40 +587,63 @@
 
 /* ── Fields and buttons ─────────────────────────────────────── */
 .af-cfg-input {
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--af-shade);
+  border: 1px solid var(--af-field-line);
   border-radius: 7px;
   padding: 7px 10px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.88);
+  color: var(--af-text);
   outline: none;
   transition: border-color 0.15s;
   width: 100%;
   box-sizing: border-box;
 }
 .af-cfg-input:focus {
-  border-color: rgba(56, 189, 248, 0.55);
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.08);
+  border-color: var(--af-focus);
+  box-shadow: 0 0 0 2px var(--af-focus-subtle);
 }
 select.af-cfg-input option {
-  background: #1a1d2e;
-  color: rgba(255, 255, 255, 0.88);
+  background: var(--af-node);
+  color: var(--af-text);
 }
 select.af-cfg-input option:checked {
-  background: #2a3a5c;
+  background: var(--af-surface-raised);
 }
 .af-mini-btn.caution {
-  border-color: rgba(251, 191, 36, 0.32);
-  color: #fde68a;
+  border-color: var(--af-warning-line);
+  color: var(--af-warning-strong);
 }
 .af-mini-btn.caution:hover {
-  background: rgba(251, 191, 36, 0.12);
+  background: var(--af-warning-subtle);
 }
 .af-mini-btn.danger {
-  background: rgba(239, 68, 68, 0.15);
-  border-color: rgba(239, 68, 68, 0.4);
-  color: #f87171;
+  background: var(--af-danger-subtle);
+  border-color: var(--af-danger-line);
+  color: var(--af-danger);
 }
 .af-mini-btn.danger:hover {
-  background: rgba(239, 68, 68, 0.28);
+  background: var(--af-danger-muted);
+}
+
+/* A field with what is wrong with it said under it (`ui/fieldError.ts`). */
+.af-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.af-field-error {
+  margin: 0;
+  max-width: 280px;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+  color: var(--af-danger-strong);
+}
+.af-field-error[hidden] {
+  display: none;
+}
+.af-cfg-input[aria-invalid="true"] {
+  border-color: var(--af-danger);
 }

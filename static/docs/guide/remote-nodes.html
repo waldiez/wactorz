@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Remote Nodes — Wactorz</title>
   <meta name="description" content="Wactorz — Actor-model multi-agent AI framework"/>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Wactorz" />
+  <meta property="og:title" content="Remote Nodes — Wactorz" />
+  <meta property="og:description" content="Spawn, coordinate and monitor AI agents at runtime. Python · MQTT." />
+  <meta property="og:image" content="https://waldiez.io/images/wactorz/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Wactorz mark beside its name and what it does" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="https://waldiez.io/images/wactorz/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="https://waldiez.github.io/media/images/wactorz/icon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
@@ -130,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group">
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -568,7 +578,11 @@ compose's <code>mqtt-certs</code>; the add-ons offer them as <code>node_topics</
 <tbody>
 <tr>
 <td><code>WACTORZ_NODE_TOPICS</code></td>
-<td>More data topics for every node, comma-separated: <code>zigbee2mqtt/#, read:weather/#</code>. A filter prefixed <code>read:</code> may be read and not written. One that reaches Wactorz's own topics (<code>agents/</code>, <code>nodes/</code>, <code>main/</code>, <code>system/</code>, <code>models/</code>, <code>pipelines/</code>, <code>shadow/</code>), bare or under another install's namespace (<code>other/agents/#</code>), or <code>#</code> or <code>$</code>, is refused, with a message, because it would open for every node what the list exists to close. Do not add another install's namespace as a data topic: <code>other/#</code> cannot be told from any other prefix.</td>
+<td>More data topics for every node, comma-separated: <code>zigbee2mqtt/#, read:weather/#</code>. A filter prefixed <code>read:</code> may be read and not written. One that reaches Wactorz's own topics (<code>agents/</code>, <code>nodes/</code>, <code>main/</code>, <code>system/</code>, <code>models/</code>, <code>pipelines/</code>, <code>shadow/</code>, <code>extensions/</code>), bare or under another install's namespace (<code>other/agents/#</code>), or <code>#</code> or <code>$</code>, is refused, with a message, because it would open for every node what the list exists to close. Do not add another install's namespace as a data topic: <code>other/#</code> cannot be told from any other prefix.</td>
+</tr>
+<tr>
+<td><code>WACTORZ_NODE_EXTENSION_TOPICS</code></td>
+<td>Extensions whose own topics every node may use, comma-separated names: <code>waldiez</code> opens <code>extensions/waldiez/#</code> (under the namespace, if one is set). A node's agents can then publish there as well as read, so a granted node can speak as that extension. One name opens one extension's topics and no other's, and none is open unless named. It grants a broker permission only; it loads no extension.</td>
 </tr>
 <tr>
 <td><code>WACTORZ_BROKER_ACCOUNTS</code></td>
@@ -644,6 +658,10 @@ properties, so the payload is unchanged.</p>
 </ul>
 <p>A node takes the mode at its next <code>/deploy</code>: one deployed while the default was
 <code>warn</code> keeps warning until then.</p>
+<p>A person's answer in words to an agent on a node (<code>ask_operator(free_text=True)</code>)
+comes the same way, signed, on <code>nodes/&lt;node&gt;/answer</code>, so only a node that
+enforces takes one: on a <code>warn</code> node, or one with no key, an agent cannot ask for
+words, main sends none there, and an agent waiting for words is not moved there.</p>
 <p>A node deployed before signing holds no key and acts on everything, as it always
 did; deploy it again to give it one. A node remembers the commands it has
 accepted, so a captured one cannot be replayed, and refuses one published before
@@ -687,8 +705,9 @@ trust. Wactorz sets that up with no certificate to buy or renew:</p>
 <li><strong>The broker gets a certificate.</strong> Wactorz keeps a private certificate authority
   (CA) in <code>&lt;WACTORZ_STATE_DIR&gt;/mqtt_tls/</code>, created the first time it is needed, and
   issues the broker's certificate from it. The compose broker serves TLS on port
-  <code>8883</code> beside plain MQTT on <code>1883</code> once the certificate is in
-  <code>infra/mosquitto/generated/</code>: the <code>python</code> and <code>full</code> profiles put it there, and so does
+  <code>8883</code> beside plain MQTT on <code>1883</code> once the certificate is in its folder
+  (<code>MQTT_BROKER_MOUNT</code>, <code>infra/mosquitto/generated/</code> unless set): the <code>python</code> and
+  <code>full</code> profiles put it there, and so does
   a <code>wactorz</code> run on the host with <code>MQTT_TLS=1</code>, or <code>make mqtt-certs</code> — restart the
   broker after the first time. The Home Assistant add-on's embedded broker serves
   TLS too. The certificate is issued again before it expires, or when it no longer
@@ -722,8 +741,42 @@ and <code>MQTT_TLS_CHECK_HOSTNAME=0</code>, with <code>--port 8883</code>. A run
 cannot load its CA refuses to start rather than connecting unverified.</p>
 <p><strong>A broker you run yourself</strong> can serve the generated certificate:
 <code>python -m wactorz.broker_certificates --export &lt;dir&gt;</code> writes <code>broker.crt</code>, with the
-CA after it, and <code>broker.key</code> there, for its <code>certfile</code> and <code>keyfile</code>; <code>--name</code> adds
-an address it is reached by.</p>
+CA after it, and <code>broker.key</code> there, for its <code>certfile</code> and <code>keyfile</code>; <code>--ca-name ca.crt</code>
+writes the CA on its own too, and <code>--name</code> adds an address it is reached by.</p>
+<h4 id="one-folder-one-install">One folder, one install</h4>
+<p>The broker's folder holds files that belong together: a certificate issued by one
+install's CA, and node passwords derived from that install's secret. A second install
+writing there would replace them with its own, and the broker would then serve a
+certificate nothing trusts and refuse every node. So the first install to write the
+folder leaves a marker in it, <code>.wactorz-install</code>, and every writer (a server's start,
+<code>mqtt-certs</code>, <code>make mqtt-certs</code>, <code>--export</code>) writes nothing into a folder another
+install's marker names. It says so in the log, once, and the broker keeps what it has.
+Each writer decides and writes under a lock on <code>.wactorz-lock</code> in the folder, so two
+starting at once cannot both claim it; one waits for the other, then sees its marker.</p>
+<p>A folder written before the marker existed is adopted when what it holds proves it is
+this install's: each line of <code>node_passwd</code> is the one this install derives for that
+account, and the certificate and <code>ca.crt</code> are from this install's CA. Anything else --
+another install's files, files that cannot be read, or nothing that proves anything --
+is refused. A refused folder that really is this install's (its state directory was
+reset or moved, say) is taken over on purpose:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># a server on this host</span>
+python<span class="w"> </span>-m<span class="w"> </span>wactorz.broker_certificates<span class="w"> </span>--take-over<span class="w"> </span>--export<span class="w"> </span>infra/mosquitto/generated<span class="w"> </span>--ca-name<span class="w"> </span>ca.crt
+<span class="c1"># the compose stack</span>
+docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-e<span class="w"> </span><span class="nv">MQTT_CERTS_TAKE_OVER</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>mqtt-certs
+</code></pre></div>
+
+<p>Then restart the broker. Nodes deployed with another install's CA or passwords have
+to be deployed again.</p>
+<h4 id="another-program-on-the-same-broker">Another program on the same broker</h4>
+<p>A program that joins this broker without being this install -- a Wactorz started for a
+test run, say -- reads the broker's folder and writes nothing into it: give it
+<code>MQTT_BROKER_DIR=</code> (empty), <code>MQTT_TLS=1</code> with <code>MQTT_TLS_CA=&lt;folder&gt;/ca.crt</code> (only the
+CA's certificate is there; its key stays in this install's state), a
+<code>WACTORZ_NAMESPACE</code> of its own, and <code>WACTORZ_ENV_FILE</code> naming its own settings, or
+empty, so it does not load the <code>.env</code> of the project it is installed in.
+To keep the folder outside any checkout, point the compose stack at it with
+<code>MQTT_BROKER_MOUNT</code> and a server on this host with <code>MQTT_BROKER_DIR</code>, both the same
+absolute path.</p>
 <p>Back up <code>mqtt_tls/</code> with the rest of the state directory. Should <code>ca.key</code> be lost,
 delete <code>ca.crt</code> and <code>ca.key</code> and deploy every node again: a new CA is trusted by no
 node holding the old one.</p>
@@ -837,10 +890,14 @@ is no namespace.</p>
 <p><strong>Changing it is a deploy.</strong> After setting, renaming or clearing a namespace, run
 <code>/deploy</code> for every node: a node is told its namespace in its <code>.env</code>, and one on
 another namespace than main's publishes where main does not listen. Main says in chat
-when it hears one of its own nodes on another namespace. Retained topics from before
-are left on the broker, since another install may own what is under them; main logs
-once when it finds its own manifest there, and one can be cleared with
-<code>mosquitto_pub -r -n -t &lt;topic&gt;</code>.</p>
+when it hears one of its own nodes on another namespace. The namespace is part of
+the name of every connection main and a node open, so a session the broker kept from
+before is not resumed, and nothing subscribed under the old namespace is heard under
+the new one. Retained topics from before are left on the broker, since another install
+may own what is under them; main logs once when it finds its own manifest there, and
+one can be cleared with <code>mosquitto_pub -r -n -t &lt;topic&gt;</code>. Main has the same id in every
+install, and its manifest names the install that sent it, so another install's main
+under no namespace is not taken for this one's.</p>
 <p><strong>It is enforced where Wactorz writes the access list:</strong> the compose broker and the
 add-ons' embedded broker. On a broker Wactorz does not run (the official Mosquitto
 add-on, an external one), nodes have no access list, and two installs sharing it are
@@ -1007,6 +1064,10 @@ node, and the node answers with what it is really running.</p>
 <p>A program filed this way is no longer trusted, even for a catalogue agent: a
 repair is model-written, and the node is not trusted to say what it wrote. It
 meets the safety scanner wherever the agent is spawned next, main included.</p>
+<p>A program filed this way is also kept as a version of the agent's program, with
+the one it replaced kept before it, so it can be seen and gone back from with
+<code>/agents rollback</code> or the dashboard's Code view. A repair main never fetched is
+not kept: the node's notice is what starts the exchange.</p>
 <p>Two limits keep a notice from being worth sending. Main asks about one agent at
 a time and no more often than every ten seconds, because each question is a
 signed message and signing records a sequence number to disk — a rate meant for

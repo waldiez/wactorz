@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from tests.waiting import until
 from wactorz.agents.main.nodes import NodeManager
 from wactorz.core.actor import Actor, ActorState, Message, SupervisorStrategy
 from wactorz.core.registry import ActorRegistry, SupervisedSpec, Supervisor
@@ -70,16 +71,6 @@ def _spec(supervisor: Supervisor, name: str = "w", **kwargs: Any) -> SupervisedS
 def _crashed(spec: SupervisedSpec, name: str = "w") -> None:
     spec.actor = _Worker(name=name)
     spec.actor.state = ActorState.FAILED
-
-
-async def _until(predicate: Any, timeout: float = 2.0) -> None:
-    """Wait for ``predicate`` to hold, polling; fail rather than hang."""
-
-    async def poll() -> None:
-        while not predicate():
-            await asyncio.sleep(0.01)
-
-    await asyncio.wait_for(poll(), timeout)
 
 
 def _watch(supervisor: Supervisor) -> None:
@@ -233,7 +224,7 @@ class TestRecovery:
 
         _watch(supervisor)
         try:
-            await _until(lambda: bool(notices.sent))
+            await until(lambda: bool(notices.sent), "a notice sent")
         finally:
             await supervisor.stop()
 
@@ -354,7 +345,7 @@ class TestAStrategyHoldsItsGroup:
         assert a.actor is not None
         a.actor.state = ActorState.FAILED
 
-        await _until(lambda: built == ["a", "b"])
+        await until(lambda: built == ["a", "b"], "both actors built, in order")
         await asyncio.sleep(0.05)  # several more polls
         await supervisor.stop()
 
@@ -375,7 +366,7 @@ class TestTheCrashedActorIsStoppedFirst:
         _watch(supervisor)
         try:
             # Cleared last, once the actor is stopped and unregistered.
-            await _until(lambda: spec.actor is None)
+            await until(lambda: spec.actor is None, "the crashed actor stopped")
 
             assert old.state == ActorState.STOPPED
             assert supervisor._registry.find_by_name("w") is None
@@ -397,13 +388,13 @@ class TestTheCrashedActorIsStoppedFirst:
 
         _watch(supervisor)
         try:
-            await _until(lambda: spec.actor is None)
+            await until(lambda: spec.actor is None, "the crashed actor stopped")
             started = _Worker(name="w")
             started.state = ActorState.RUNNING
             await supervisor._registry.register(started)
             supervisor.resupervise("w", started)
 
-            await _until(lambda: not spec.restarting)
+            await until(lambda: not spec.restarting, "the restart finished")
 
             assert spec.actor is started
             assert started.state == ActorState.RUNNING
@@ -422,7 +413,7 @@ class TestRestartsRunOnTheirOwn:
 
         _watch(supervisor)
         try:
-            await _until(lambda: quick.actor not in (first, None))
+            await until(lambda: quick.actor not in (first, None), "the quick one restarted")
             assert waiting.restarting is True
         finally:
             await supervisor.stop()
@@ -433,7 +424,7 @@ class TestRestartsRunOnTheirOwn:
 
         _watch(supervisor)
         try:
-            await _until(lambda: spec.restarting)
+            await until(lambda: spec.restarting, "a restart pending")
             task = spec._restart_task
             await asyncio.sleep(0.05)  # several polls
 
@@ -456,7 +447,7 @@ class TestRestartsRunOnTheirOwn:
         spec = supervisor._specs["w"]
         _crashed(spec)
         _watch(supervisor)
-        await _until(lambda: spec.restarting)
+        await until(lambda: spec.restarting, "a restart pending")
         restart = spec._restart_task
 
         await asyncio.wait_for(supervisor.stop(), 2)
@@ -473,7 +464,7 @@ class TestNothingIsLeftBehind:
         spec = _spec(supervisor, restart_delay=30)
         _crashed(spec)
         _watch(supervisor)
-        await _until(lambda: spec.restarting)
+        await until(lambda: spec.restarting, "a restart pending")
         restart = spec._restart_task
         assert restart is not None
 

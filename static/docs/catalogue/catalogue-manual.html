@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Device Manuals agent — Wactorz</title>
   <meta name="description" content="Wactorz — Actor-model multi-agent AI framework"/>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Wactorz" />
+  <meta property="og:title" content="Device Manuals agent — Wactorz" />
+  <meta property="og:description" content="Spawn, coordinate and monitor AI agents at runtime. Python · MQTT." />
+  <meta property="og:image" content="https://waldiez.io/images/wactorz/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Wactorz mark beside its name and what it does" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="https://waldiez.io/images/wactorz/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="https://waldiez.github.io/media/images/wactorz/icon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
@@ -130,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group" open>
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -191,7 +201,12 @@ what does error E18 mean?
 </table>
 <p>The agent fetches only public web addresses — a search result, a link in a page,
 or a <code>url</code> you give it — and checks every redirect the same way, so a manual on
-your own network cannot be loaded by URL. A download stops at 50 MB.</p>
+your own network cannot be loaded by URL. It connects to the address it checked,
+so a name cannot answer one way for the check and another for the download.
+Behind a proxy (<code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code> or <code>ALL_PROXY</code>, unless <code>NO_PROXY</code>
+names the host) it asks the proxy for that same address, and checks the site's
+certificate by its name inside the proxy's tunnel; a SOCKS proxy needs the
+<code>socksio</code> package. A download stops at 50 MB.</p>
 <p>Returns <code>success</code>, <code>device</code>, <code>url</code> (the PDF), <code>pages</code>, <code>chars</code>, a <code>preview</code>, and the LLM
 <code>answer</code>.</p>
   </main>

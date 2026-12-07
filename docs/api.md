@@ -96,6 +96,41 @@ Conversation history for the actor (only useful for LLM-backed actors like `main
 
 ---
 
+### `GET /api/code-versions`
+
+Every generated agent main keeps a program for, with the version it runs. A program changes when the model repairs it, on main or on a node, and main keeps each one as a version (see *Versions of an agent's program, and going back* in the reference).
+
+**Response** `200 OK`
+```json
+{"agents": [
+  {"actorId": "…", "name": "collector", "node": "", "stopped": false, "description": "…",
+   "active": {"version": 2, "source": "repair", "at": 1760000000.0, "outcome": "ran_cleanly",
+              "error": "NameError: name 'boom' is not defined", "trusted": false,
+              "sha256": "…", "lines": 42},
+   "versions": 2}
+]}
+```
+
+`503` when main is not running in this process.
+
+---
+
+### `GET /api/actors/{actor_id}/code-versions`
+
+One agent's history: every kept version, oldest first, each with its program (`code`), where it came from (`source`: `spawn`, `repair` or `node_repair`), when (`at`), the error that led to it (`error`, redacted; null for a spawn) and how it went (`outcome`: `running`, `ran_cleanly`, `failed` or `replaced`); and `active`, the version the agent's entry holds, with the one it left (`previous`), who put it there (`by`: `spawn`, `repair`, `node_repair`, `chat` or `dashboard`) and why. `actor_id` is the agent's id or its name, `name@node` where the name is kept in more than one place. `404` for an agent main keeps no program for.
+
+---
+
+### `POST /api/actors/{actor_id}/code-versions/{version}/deploy` · `POST /api/actors/{actor_id}/code-versions/rollback`
+
+Put the agent on a kept version, or back on the one the pointer last left. Body optional: `{"reason": "...", "keep_state": true}`. Recorded as made `by` `dashboard`.
+
+The agent's entry is rewritten with the version's program and the agent is put on it. With `keep_state` true, the default, an agent running on main has the version swapped in where it runs and goes on with everything it holds (`agent.state`, its module-level values, its persisted keys); a version it cannot compile is refused with a `200` and `deployed` false, and nothing changes. With `keep_state` false it is spawned again in its place and keeps only what it persisted. An agent on a node is sent the version and started again there, keeping only what it persisted, whatever `keep_state` says. A stopped agent is only rewritten.
+
+**Response** `200 OK`: the history as above, with `deployed` (false when the version was saved but did not reach the agent: its node is not online, or the spawn was refused) and `message`, which says which. `404` for a version not kept, `409` for the version already deployed or a rollback with nowhere to go, `400` for a version that is not a number, a reason that is not text, or a `keep_state` that is not true or false.
+
+---
+
 ### `GET /api/nodes`
 
 Every remote node main knows: whether it is online, its agents, its latest readings and what its machine is. The readings are the node's last heartbeat; `manifest` is the retained manifest it publishes (`null` from a node that has not sent one). Empty when there is no main.

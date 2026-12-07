@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Architecture — Wactorz</title>
   <meta name="description" content="Wactorz — Actor-model multi-agent AI framework"/>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Wactorz" />
+  <meta property="og:title" content="Architecture — Wactorz" />
+  <meta property="og:description" content="Spawn, coordinate and monitor AI agents at runtime. Python · MQTT." />
+  <meta property="og:image" content="https://waldiez.io/images/wactorz/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Wactorz mark beside its name and what it does" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="https://waldiez.io/images/wactorz/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="https://waldiez.github.io/media/images/wactorz/icon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
@@ -130,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group">
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -473,6 +483,12 @@ Discord channel
 <td><code>GEMINI_API_KEY</code></td>
 <td><code>gemini-3.5-flash-lite</code> (Gemini's own default, used when <code>LLM_MODEL</code> is explicitly empty)</td>
 </tr>
+<tr>
+<td><code>BedrockProvider</code></td>
+<td><code>--llm bedrock</code></td>
+<td>AWS credentials; <code>BEDROCK_REGION</code></td>
+<td><code>global.amazon.ergo-1.0</code> (no default: <code>LLM_MODEL</code> names it)</td>
+</tr>
 </tbody>
 </table>
 <p>All providers implement <code>complete(messages, system) → (text, usage)</code> and <code>stream(messages, system) → AsyncGenerator</code>. Cost tracking (USD per 1M tokens) is built into every provider and accumulated in <code>LLMAgent.metrics</code>.</p>
@@ -598,6 +614,7 @@ wactorz<span class="w"> </span>--llm<span class="w"> </span>gemini<span class="w
 wactorz<span class="w"> </span>--llm<span class="w"> </span>openai
 wactorz<span class="w"> </span>--llm<span class="w"> </span>ollama<span class="w"> </span>--ollama-model<span class="w"> </span>llama3
 wactorz<span class="w"> </span>--llm<span class="w"> </span>nim<span class="w"> </span>--nim-model<span class="w"> </span>meta/llama-3.3-70b-instruct
+<span class="nv">LLM_MODEL</span><span class="o">=</span>eu.anthropic.claude-haiku-5-5<span class="w"> </span>wactorz<span class="w"> </span>--llm<span class="w"> </span>bedrock<span class="w">   </span><span class="c1"># AWS credentials and region</span>
 
 <span class="c1"># Hot-reload in dev (restarts on source file changes)</span>
 wactorz<span class="w"> </span>--reload

@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..monitoring.log_redaction import redact
+from .outbound import CLOSED_INDEX
 from .topics import agent_topic
 
 #: The persisted key holding the book: question id to its record.
@@ -47,6 +48,63 @@ MAX_CONTEXT_CHARS = 1000
 CUT_SHORT = "The server restarted first"
 
 
+#: The longest id a caller may give a question (`ask_operator(..., id=...)`).
+MAX_ID_CHARS = 128
+
+#: The longest answer a person may type to a question asked for words
+#: (`ask_operator(..., free_text=True)`). A turn in a conversation, not a note.
+MAX_TEXT_CHARS = 4000
+
+#: Control characters kept in a typed answer: the ones that shape a text.
+_KEPT_CONTROLS = frozenset("\n\t")
+
+
+def typed_text(raw: object) -> str:
+    """``raw`` as a person's typed answer: trimmed, cleaned, redacted and bounded.
+
+    Control characters but line breaks and tabs are dropped; then the text is
+    redacted as a log line is, best-effort, so a key pasted by mistake is not
+    kept or published as it was typed; then cut to :data:`MAX_TEXT_CHARS`.
+    Empty for anything not text, or nothing left.
+    """
+    if not isinstance(raw, str):
+        return ""
+    printable = "".join(c for c in raw if c.isprintable() or c in _KEPT_CONTROLS)
+    return redact(printable.strip())[:MAX_TEXT_CHARS].strip()
+
+
+class QuestionIdError(ValueError):
+    """An ``id=`` for a question that cannot be used: not one, or another question's."""
+
+    @classmethod
+    def unusable(cls, question_id: object) -> QuestionIdError:
+        """Not printable text of at most :data:`MAX_ID_CHARS` characters."""
+        return cls(
+            f"A question's id is printable text of 1 to {MAX_ID_CHARS} characters, "
+            f"not {str(question_id)[:40]!r}"
+        )
+
+    @classmethod
+    def taken(cls, question_id: str) -> QuestionIdError:
+        """The id names a question already asked that is not this one."""
+        return cls(
+            f"The question {question_id!r} was already asked with other words, options, "
+            "channel, person, label or context; give this one an id of its own"
+        )
+
+
+def checked_id(question_id: object) -> str:
+    """``question_id`` as a question's id, or :class:`QuestionIdError` saying why it cannot be one."""
+    if (
+        not isinstance(question_id, str)
+        or not question_id
+        or len(question_id) > MAX_ID_CHARS
+        or not question_id.isprintable()
+    ):
+        raise QuestionIdError.unusable(question_id)
+    return question_id
+
+
 def context_text(raw: str) -> str:
     """``raw`` as a question's context: redacted, trimmed and cut to `MAX_CONTEXT_CHARS`.
 
@@ -54,6 +112,23 @@ def context_text(raw: str) -> str:
     was reading, so anything shaped like a secret goes before it is kept.
     """
     return redact(str(raw)).strip()[:MAX_CONTEXT_CHARS]
+
+
+#: The longest reason a closed question keeps: a sentence, shown where the question was.
+MAX_REASON_CHARS = 200
+
+#: The reason a question is closed with when none is given.
+NO_REASON = "closed"
+
+
+def closing_reason(raw: str) -> str:
+    """``raw`` as why a question was closed: redacted, trimmed and cut to `MAX_REASON_CHARS`.
+
+    It is kept in the book, which is retained on the broker, and shown on every
+    dashboard; an empty one becomes `NO_REASON`, since a close names its reason
+    where an answer names its option.
+    """
+    return redact(str(raw)).strip()[:MAX_REASON_CHARS].strip() or NO_REASON
 
 
 def questions_topic(agent_id: str) -> str:
@@ -107,11 +182,30 @@ class Question:
     label: dict[str, Any] | None = None
     context: str = ""
     permission: bool = False
+    #: Whether the question was sent to the person. An agent records it first
+    #: and sends it after, so a record whose sending was cut short says so, and
+    #: is sent when the agent starts or asks it again. A record from before this
+    #: field was sent before it was recorded.
+    sent: bool = True
+    #: A question answered in words rather than by picking one of its options,
+    #: which it has none of, and the longest answer it takes (`MAX_TEXT_CHARS`),
+    #: for whoever draws the box the person types in.
+    free_text: bool = False
+    max_chars: int = 0
 
     @property
     def open(self) -> bool:
         """Whether the question still waits for an answer."""
         return self.answer is None
+
+    @property
+    def closed(self) -> bool:
+        """Whether the agent that asked it closed it, rather than a person answering it.
+
+        Its ``answer`` is then the reason it closed, which nobody picked: a reader
+        that takes an answer for a person's word asks this first.
+        """
+        return self.answer_index == CLOSED_INDEX
 
     def to_dict(self) -> dict[str, Any]:
         """The record as it is persisted: JSON-shaped, so a node can store it."""
@@ -144,6 +238,9 @@ class Question:
                 label=dict(record["label"]) if isinstance(record.get("label"), dict) else None,
                 context=str(record.get("context") or ""),
                 permission=bool(record.get("permission", False)),
+                sent=bool(record.get("sent", True)),
+                free_text=record.get("free_text") is True,
+                max_chars=int(record.get("max_chars") or 0),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -173,7 +270,39 @@ def book_of(questions: Sequence[Question] | dict[str, Question]) -> dict[str, di
     return {q.id: q.to_dict() for q in items if q.id not in dropped}
 
 
-def answered(question: Question, option: str, index: int, channel: str, note: str = "") -> Question:
+def same_question(one: Question, other: Question) -> bool:
+    """Whether ``one`` and ``other`` ask the same thing, so one id may name both.
+
+    What was asked, as it is kept: the words, the options, where and to whom,
+    the label its answer makes, the context, whether it is a permission and
+    whether it is answered in words. Not
+    when it was asked, nor its answer, nor ``fallen_back`` and ``sent``, which
+    say how it was delivered, not what it is.
+    """
+    return (
+        one.text,
+        one.options,
+        one.channel,
+        one.user,
+        one.label,
+        one.context,
+        one.permission,
+        one.free_text,
+    ) == (
+        other.text,
+        other.options,
+        other.channel,
+        other.user,
+        other.label,
+        other.context,
+        other.permission,
+        other.free_text,
+    )
+
+
+def answered(
+    question: Question, option: str, index: int | None, channel: str, note: str = ""
+) -> Question:
     """``question`` with ``option`` recorded as its answer, now, with the person's ``note``."""
     return Question(
         **{

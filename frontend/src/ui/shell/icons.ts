@@ -140,6 +140,7 @@ registerIcon(
     "models",
     '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
 );
+registerIcon("code", '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>');
 registerIcon(
     "inbox",
     '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
@@ -163,6 +164,9 @@ registerIcon(
 registerIcon("volume-none", '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>');
 registerIcon("chevron-up", '<path d="m18 15-6-6-6 6"/>');
 registerIcon("chevron-down", '<path d="m6 9 6 6 6-6"/>');
+registerIcon("chevron-left", '<path d="m15 18-6-6 6-6"/>');
+registerIcon("chevron-right", '<path d="m9 18 6-6-6-6"/>');
+registerIcon("x", '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
 registerIcon(
     "wallet",
     '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
@@ -170,6 +174,18 @@ registerIcon(
 registerIcon(
     "panels",
     '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>',
+);
+registerIcon(
+    "fit",
+    '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+);
+registerIcon(
+    "bell",
+    '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+);
+registerIcon(
+    "sun-moon",
+    '<path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>',
 );
 registerIcon("reset", '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>');
 registerIcon(

@@ -30,7 +30,7 @@ import {
 export function colored(series: readonly PanelSeries[]): Series[] {
     return series.map((s, i) => ({
         ...s,
-        color: s.color ?? SERIES_COLORS[i % SERIES_COLORS.length] ?? "#3987e5",
+        color: s.color ?? SERIES_COLORS[i % SERIES_COLORS.length] ?? SERIES_COLORS[0],
     }));
 }
 

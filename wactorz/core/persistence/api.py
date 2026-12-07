@@ -28,6 +28,10 @@ SQLITE_KEYS = {
     # Which of main's agents on nodes are stopped, by id: as durable as the
     # registry it is read with, or a restart would start them again.
     "_stopped_agents",
+    # The versions of each generated agent's program, by id: kept beside the
+    # registry whose entries they describe, and as durable, or a repair lost in
+    # a crash would read as a spawn at the next start.
+    "_agent_code_versions",
     # Migrations waiting on a node to confirm. Declared rather than left to fall
     # through to pickle: this has to survive the restart it exists to survive,
     # and a per-key SQLite write is the fast path. The live actor object a local

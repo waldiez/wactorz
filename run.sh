@@ -6,8 +6,8 @@ set -e
 
 # Load .env if it exists.
 # Sourced with allexport rather than `export $(grep ... | xargs)`: word-splitting
-# the file breaks on the inline comments and quoted values that .env.template
-# itself contains, and with `set -e` above that aborts the launch.
+# the file breaks on inline comments and quoted values, which a hand-edited .env
+# often has, and with `set -e` above that aborts the launch.
 if [ -f .env ]; then
   set -a
   # shellcheck source=/dev/null  # the user's own file, absent from the checkout

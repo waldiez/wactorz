@@ -23,17 +23,19 @@ import {
     buildGraph as buildModel,
     DEFAULT_CHOICES,
     warningCounts,
+    type Graph,
     type GraphChoices,
     type GraphNode,
     type WarningKind,
 } from "../../wiring/graph";
-import { layout, type Pin } from "../../wiring/layout";
+import { layout, type Layout, type Pin } from "../../wiring/layout";
 import type { Wiring } from "../../types/wiring";
 import { relTime } from "../overview/agentState";
 import { button, el, labelled, live, pressed } from "../dom";
 import type { WiringData, WiringState } from "./wiringData";
 import { buildDetail } from "./wiringDetail";
-import { buildGraph } from "./wiringGraph";
+import { movePad, type BoxMove } from "./wiringMove";
+import { buildGraph, type GraphHost } from "./wiringGraph";
 import { buildList } from "./wiringList";
 import { WiringPins } from "./wiringPins";
 import { WiringZoom, type Shown } from "./wiringZoom";
@@ -87,6 +89,8 @@ export class WiringView {
     private readonly _root = el("div", "af-wiring");
     private readonly _status = live(el("p", "af-wire-status"), "status");
     private readonly _chips = el("div", "af-wire-chips");
+    /** The warning a click just stopped showing alone, for the focus to go to if its control went. */
+    private _cleared: WarningKind | null = null;
     private readonly _toolbar = labelled(el("div", "af-wire-toolbar"), "Wiring options");
     private readonly _body = el("div", "af-wire-body");
     private _state: WiringState;
@@ -189,19 +193,39 @@ export class WiringView {
             return;
         }
         const counts = warningCounts(wiring);
+        const focus = this._choices.focus;
         for (const kind of ["field_mismatch", "unread", "no_producer"] as const) {
-            if (!counts[kind]) {
+            // The chip a filter came from stays while the filter does, its count at
+            // nought if the warning has gone, so the filter can always be seen and undone.
+            if (!counts[kind] && focus !== kind) {
                 continue;
             }
             const chip = button(`af-wire-chip ${kind}`, warningLabel(kind, counts[kind]));
             chip.dataset["key"] = `chip:${kind}`;
             pressed(chip, this._choices.focus === kind);
             chip.addEventListener("click", () => {
-                this._choices = { ...this._choices, focus: this._choices.focus === kind ? null : kind };
+                const clearing = this._choices.focus === kind;
+                this._cleared = clearing ? kind : null;
+                this._choices = { ...this._choices, focus: clearing ? null : kind };
                 this._render();
             });
             this._chips.append(chip);
         }
+        if (focus !== null) {
+            this._chips.append(this._showAll());
+        }
+    }
+
+    /** Everything again, beside the chips while one of them filters the drawing. */
+    private _showAll(): HTMLButtonElement {
+        const all = button("af-wire-btn af-wire-show-all", "Show all");
+        all.dataset["key"] = "chip:all";
+        all.addEventListener("click", () => {
+            this._cleared = this._choices.focus;
+            this._choices = { ...this._choices, focus: null };
+            this._render();
+        });
+        return all;
     }
 
     private _renderToolbar(any: boolean): void {
@@ -323,19 +347,40 @@ export class WiringView {
             shown: (shown: Shown) => this._zoom.show(shown),
         };
         const main = el("div", "af-wire-main");
-        if (this._asList || isNarrow()) {
-            main.append(buildList(graph, wiring, host));
-        } else {
-            // The zoom stands over a corner of the frame, beside the drawing it holds: it never moves with it.
-            const drawing = el("div", "af-wire-drawing");
-            drawing.append(
-                buildGraph(layout(graph, this._grouped, this._pins.of(this._grouped)), host),
-                this._zoom.controls(),
-            );
-            main.append(drawing, this._legend());
-        }
+        const move =
+            this._asList || isNarrow()
+                ? this._renderList(main, graph, wiring, host)
+                : this._renderDrawing(main, graph, host);
         const selected: GraphNode | null = graph.nodes.find(n => n.id === this._selected) ?? null;
-        this._body.append(main, buildDetail(selected, wiring, graph));
+        const detail = buildDetail(selected, wiring, graph);
+        if (move) {
+            // At the panel's foot, after what it says of the box: moving it is the lesser part.
+            detail.append(movePad(move));
+        }
+        this._body.append(main, detail);
+    }
+
+    /** The list into `main`; nothing is placed there, so no box is moved from the panel. */
+    private _renderList(main: HTMLElement, graph: Graph, wiring: Wiring, host: GraphHost): null {
+        main.append(buildList(graph, wiring, host));
+        return null;
+    }
+
+    /** The drawing and its legend into `main`, and how the panel moves the chosen box of it. */
+    private _renderDrawing(main: HTMLElement, graph: Graph, host: GraphHost): BoxMove | null {
+        const laid = layout(graph, this._grouped, this._pins.of(this._grouped));
+        // The zoom stands over a corner of the frame, beside the drawing it holds: it never moves with it.
+        const drawing = el("div", "af-wire-drawing");
+        drawing.append(buildGraph(laid, host), this._zoom.controls());
+        main.append(drawing, this._legend());
+        return this._boxMove(laid);
+    }
+
+    /** How the Selected panel moves the chosen box of `laid`; nothing with no box chosen. */
+    private _boxMove(laid: Layout): BoxMove | null {
+        const id = this._selected;
+        const chosen = laid.placed.find(p => p.node.id === id);
+        return chosen ? { at: { x: chosen.x, y: chosen.y }, to: pin => this._pinned(id, pin) } : null;
     }
 
     /** Keep a box where it was put, and draw again so everything else follows it. */
@@ -347,7 +392,7 @@ export class WiringView {
 
     private _emptyText(wiring: Wiring): string {
         if (this._choices.focus !== null) {
-            return "No topic has that warning now.";
+            return "No topic has that warning now. Show all draws everything again.";
         }
         if (wiring.agents.length && !this._choices.system) {
             return "Only the system's own agents are running. Tick System agents to see them.";
@@ -374,7 +419,7 @@ export class WiringView {
             el(
                 "li",
                 "af-wire-legend-hint",
-                "Drag a box or the background · the wheel zooms · Alt + arrows move a box",
+                "Drag a box or the background · the wheel zooms · arrows move the chosen box, Alt + arrows any box",
             ),
         );
         return legend;
@@ -390,12 +435,24 @@ export class WiringView {
     }
 
     private _refocus(key: string | null): void {
+        const cleared = this._cleared;
+        this._cleared = null;
         if (!key) {
             return;
         }
-        const found = key.startsWith("node:")
+        const byKey = (k: string): HTMLElement | null =>
+            this._root.querySelector<HTMLElement>(`[data-key="${CSS.escape(k)}"]`);
+        let found = key.startsWith("node:")
             ? this._root.querySelector<HTMLElement>(`[data-node="${CSS.escape(key.slice(5))}"]`)
-            : this._root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+            : byKey(key);
+        // A chip or Show all that the redraw took away hands the focus on, so the keyboard keeps
+        // its place: to the chip of the warning just cleared, else another chip, else Refresh.
+        if (!found && key.startsWith("chip:")) {
+            found =
+                (cleared ? byKey(`chip:${cleared}`) : null) ??
+                this._root.querySelector<HTMLElement>(".af-wire-chip") ??
+                byKey("refresh");
+        }
         // The focus comes back to what had it, where it stands: the page is not scrolled to it.
         found?.focus({ preventScroll: true });
     }

@@ -73,7 +73,10 @@ class DocumentRefused(ValueError):
     @classmethod
     def upload_gone(cls, file_id: str) -> "DocumentRefused":
         """The error for an upload id ``file_id`` with no upload behind it."""
-        return cls(f"No upload {file_id}; it may have been removed")
+        return cls(
+            f"No upload {file_id} here; it may have been removed, or the agent runs on a node and "
+            "the file was not sent with its task (an upload reaches a node only in a task main sends)"
+        )
 
     @classmethod
     def nothing_named(cls) -> "DocumentRefused":

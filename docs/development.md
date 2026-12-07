@@ -30,7 +30,7 @@ pip install "wactorz[all] @ git+https://github.com/waldiez/wactorz.git"
 #### From source (editable)
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 pip install -e ".[all]"
 ```
@@ -46,6 +46,7 @@ The `[all]` extra installs everything except the heavier stacks, `ml` and `visio
 | `wactorz[anthropic]` | `anthropic` | `--llm anthropic` (default) |
 | `wactorz[openai]` | `openai` | `--llm openai` |
 | `wactorz[google]` | `google-genai` | `--llm gemini` |
+| `wactorz[bedrock]` | `aiobotocore`, `botocore[crt]` | `--llm bedrock` (the CRT is for `aws login` profiles) |
 | `wactorz[discord]` | `discord.py` | `--interface discord` |
 | `wactorz[whatsapp]` | `twilio` | `--interface whatsapp` |
 | `wactorz[telegram]` | `python-telegram-bot` | `--interface telegram` |
@@ -70,7 +71,7 @@ cp .env.template .env
 # edit .env and set LLM_API_KEY (or whichever provider you use)
 
 # 2. Run an MQTT broker for this machine only, if you do not have one
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 
 # 3. Start Wactorz, from the folder that holds .env
 wactorz
@@ -88,6 +89,9 @@ The broker in step 2 accepts anyone who can reach it, so it is published on `127
 ```bash
 # Use Gemini instead of Claude
 wactorz --llm gemini --gemini-model gemini-3.5-flash-lite
+
+# Or a model on Amazon Bedrock, with AWS's own credentials
+LLM_MODEL=global.amazon.ergo-1.0 BEDROCK_REGION=eu-central-1 wactorz --llm bedrock
 
 # Discord bot
 wactorz --interface discord   # the token is DISCORD_BOT_TOKEN, in .env or the environment
@@ -138,7 +142,7 @@ Wactorz reads configuration from a `.env` file in the working directory. All val
 #### Core
 
 ```env
-# LLM provider — anthropic | openai | ollama | nim | gemini
+# LLM provider — anthropic | openai | ollama | nim | gemini | bedrock
 LLM_PROVIDER=anthropic
 LLM_MODEL=claude-sonnet-4-6
 
@@ -203,7 +207,7 @@ MONITOR_PORT=8888   # dashboard port, default 8888; WS_PORT is read only when th
 For a broker on this machine only:
 
 ```bash
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 ```
 
 Mosquitto 2 accepts no connections from outside its container unless it is given a configuration, which is what `/mosquitto-no-auth.conf` (shipped in the image) does. That configuration allows anonymous clients, so keep it on `127.0.0.1`. For a broker with accounts, use the repository's Docker Compose stack (`docker compose up -d` starts the broker alone), which needs `MQTT_PASSWORD` set in `.env`.
@@ -445,7 +449,7 @@ wactorz/                         ← repo root
 ### Editable install
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 make install-dev
 

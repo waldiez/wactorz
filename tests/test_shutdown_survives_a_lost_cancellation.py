@@ -399,10 +399,14 @@ class TestTheShutdownSequence:
         async def stop_leftovers() -> None:
             calls.append("leftovers")
 
+        async def close_providers() -> None:
+            calls.append("providers")
+
         monkeypatch.setattr(maintenance, "stop", stop_maintenance)
         monkeypatch.setattr(persistence, "close_persistence", close_persistence)
         monkeypatch.setattr(app_mod, "_stop_web_ui", stop_web_ui)
         monkeypatch.setattr(app_mod, "_stop_leftover_tasks", stop_leftovers)
+        monkeypatch.setattr(app_mod, "_close_providers", close_providers)
         return calls
 
     async def test_it_runs_in_the_order_that_keeps_state_intact(self, calls: list[str]) -> None:
@@ -411,11 +415,12 @@ class TestTheShutdownSequence:
                 calls.append("agents")
 
         await app_mod._shut_down(_System())  # pyright: ignore[reportArgumentType]
-        assert calls == ["maintenance", "agents", "monitor", "database", "leftovers"]
+        # The models' clients close once no agent will call one, before the monitor goes.
+        assert calls == ["maintenance", "agents", "providers", "monitor", "database", "leftovers"]
 
     async def test_without_a_system_the_rest_still_runs(self, calls: list[str]) -> None:
         await app_mod._shut_down(None)
-        assert calls == ["maintenance", "monitor", "database", "leftovers"]
+        assert calls == ["maintenance", "providers", "monitor", "database", "leftovers"]
 
     async def test_it_marks_shutdown_as_begun_before_its_first_step(
         self, calls: list[str], monkeypatch: pytest.MonkeyPatch

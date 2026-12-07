@@ -8,6 +8,7 @@
  */
 import type { AgentInfo } from "../../types/agent";
 import { stateColor, stateLabel, relTime, canDirectMessage } from "./agentState";
+import { faded, token } from "../colour";
 import type { CostLimitInfo } from "../../io/costApi";
 import { avatar, moodOf, paintAvatar, setAvatarMood, type Mood } from "../avatars";
 import { button, el, labelled, listItem, testId } from "../dom";
@@ -112,7 +113,7 @@ function costBar({ pct, color }: { pct: number; color: string }): HTMLElement {
     const track = el("div");
     track.setAttribute("aria-hidden", "true");
     track.style.cssText =
-        "margin-top:8px;background:rgba(255,255,255,0.08);border-radius:4px;height:6px;overflow:hidden";
+        "margin-top:8px;background:var(--af-fill);border-radius:4px;height:6px;overflow:hidden";
     const fill = el("div");
     fill.style.cssText = `width:${pct}%;height:100%;background:${color};border-radius:4px;transition:width 0.4s`;
     track.appendChild(fill);
@@ -122,15 +123,19 @@ function costBar({ pct, color }: { pct: number; color: string }): HTMLElement {
 /** Detail/accent/progress-bar for the Cost stat card from the spend-limit info. */
 function costSummary(lim: CostLimitInfo | null): Pick<StatSpec, "detail" | "accent" | "bar"> {
     if (!lim || typeof lim.limit_usd !== "number" || lim.limit_usd <= 0) {
-        return { detail: "reported by actors", accent: "#f59e0b", bar: null };
+        return { detail: "reported by actors", accent: token("warning"), bar: null };
     }
-    const barColor = lim.limit_reached ? "#ef4444" : lim.warning ? "#f59e0b" : "#22d3a0";
+    const barColor = lim.limit_reached
+        ? token("danger-solid")
+        : lim.warning
+          ? token("warning-solid")
+          : token("success-solid");
     const pct = Math.min(lim.pct_used ?? 0, 100);
     const periodLabel =
         lim.period === "daily" ? "today" : lim.period === "weekly" ? "this week" : "this month";
     return {
         detail: `$${(lim.spend_usd ?? 0).toFixed(4)} / $${lim.limit_usd.toFixed(2)} ${periodLabel}`,
-        accent: lim.limit_reached ? "#ef4444" : "#f59e0b",
+        accent: lim.limit_reached ? token("danger") : token("warning"),
         bar: { pct, color: barColor },
     };
 }
@@ -151,14 +156,14 @@ function computeStatSpecs(data: StatCardData): StatSpec[] {
             label: "Wactorz",
             value: String(agents.length),
             detail: `${healthy} running`,
-            accent: "#60a5fa",
+            accent: token("info"),
             bar: null,
         },
         {
             label: "Messages",
             value: String(msgs),
             detail: "processed across actors",
-            accent: "#22d3a0",
+            accent: token("success"),
             bar: null,
         },
         { label: "Cost", value: `$${cost.toFixed(4)}`, ...costInfo },
@@ -166,7 +171,7 @@ function computeStatSpecs(data: StatCardData): StatSpec[] {
             label: "Feed Events",
             value: String(data.feedCount),
             detail: "since dashboard loaded",
-            accent: "#8b5cf6",
+            accent: token("highlight"),
             bar: null,
         },
     ];
@@ -177,7 +182,7 @@ export function buildStatCards(container: HTMLElement, data: StatCardData): void
     container.innerHTML = "";
     computeStatSpecs(data).forEach(({ label, value, detail, accent, bar }) => {
         const card = el("div", "af-stat-card");
-        card.style.borderColor = `${accent}44`;
+        card.style.borderColor = faded(accent, 0.27);
         const shown = el("div", "af-stat-value", value);
         shown.style.color = accent;
         card.append(el("div", "af-stat-label", label), shown, el("div", "af-stat-detail", detail));

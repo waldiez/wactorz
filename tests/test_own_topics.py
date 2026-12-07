@@ -310,4 +310,5 @@ class TestNothingElseSpellsThem:
             "models",
             "pipelines",
             "shadow",
+            "extensions",
         )

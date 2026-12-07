@@ -15,6 +15,12 @@
  */
 export type SettingsScope = "browser" | "server";
 
+/**
+ * The heading a section is listed under. A section that names none is listed
+ * under "more", after the dashboard's own and before the server's.
+ */
+export type SettingsGroup = "appearance" | "behaviour" | "more" | "server";
+
 /** One part of Settings, opened at `#/settings/<key>`. */
 export interface SettingsSection {
     /** The address's level for it: lower-case, as a view key is. */
@@ -25,6 +31,8 @@ export interface SettingsSection {
     line: string;
     /** Where what it changes is kept. */
     scope: SettingsScope;
+    /** The heading it is listed under; "more" where it names none. */
+    group?: SettingsGroup;
     /** The icon beside its name in the list, by its name in `ui/shell/icons`. */
     icon?: string;
     /** Draw it from the values as they are now. */

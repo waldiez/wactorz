@@ -224,12 +224,14 @@ class MessagingMixin(_Host):
         self,
         text: str,
         *,
-        options: Sequence[str],
+        options: Sequence[str] = (),
         channel: str = "dashboard",
         user: str = "",
         timeout: float | None = None,
         label: dict[str, Any] | None = None,
         context: str = "",
+        id: str | None = None,
+        free_text: bool = False,
     ) -> str:
         """Ask the person ``text`` with ``options`` and return the one picked (see Actor.ask_operator).
 
@@ -240,6 +242,10 @@ class MessagingMixin(_Host):
         ``{"source": "sensors/ahu-1", "start": ts, "values": {"Maintenance":
         "maintenance", "Real problem": "fault"}}``, an option left out making
         none. ``context`` says why it is being asked, for the dashboard's Inbox.
+        ``id`` names the question, so a program that asks again after a restart
+        is given the answer, or waits for it, rather than asking twice.
+        ``free_text=True`` asks for words, typed in the dashboard's Inbox, instead
+        of a pick; no options then.
         """
         return await self._actor.ask_operator(
             text,
@@ -249,6 +255,8 @@ class MessagingMixin(_Host):
             timeout=timeout,
             label=label,
             context=context,
+            id=id,
+            free_text=free_text,
         )
 
     async def label(
@@ -272,12 +280,40 @@ class MessagingMixin(_Host):
         return written.to_dict()
 
     async def wait_for_answer(self, question_id: str, *, timeout: float | None = None) -> str:
-        """The option picked for an earlier question, waiting up to ``timeout`` seconds."""
+        """The answer to an earlier question, waiting up to ``timeout`` seconds.
+
+        The option picked, or for a ``free_text`` question the words typed.
+        """
         return await self._actor.wait_for_answer(question_id, timeout=timeout)
+
+    async def close_question(self, question_id: str, reason: str) -> bool:
+        """Close an open question no answer is wanted for any more, with ``reason`` (see Actor.close_question).
+
+        Whoever waits for it gets ``QuestionClosedError``; a pick after it is
+        ignored. Returns whether it was closed now: False for one already
+        answered or closed, or never asked here.
+        """
+        return await self._actor.close_question(question_id, reason)
 
     def open_questions(self) -> list[dict[str, Any]]:
         """The questions still waiting for an answer, oldest first, as dicts (SYNC, no await)."""
         return [q.to_dict() for q in self._actor.open_questions()]
+
+    @property
+    def takes_words(self) -> bool:
+        """Whether this agent may ask a person for words, ``ask_operator(free_text=True)``.
+
+        True on main; on a node, only while the node enforces main's signature.
+        """
+        return self._actor.takes_words
+
+    def question(self, question_id: str) -> dict[str, Any] | None:
+        """The question ``question_id`` as a dict, answered or not, or None (SYNC, no await).
+
+        Its ``answer_note`` is what the person wrote with the pick.
+        """
+        found = self._actor.questions().get(question_id)
+        return None if found is None else found.to_dict()
 
     async def _send_to_remote(
         self, address: Address, payload: Any, timeout: float, topic: str

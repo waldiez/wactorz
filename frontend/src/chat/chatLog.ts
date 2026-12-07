@@ -49,7 +49,12 @@ function ownerName(msg: ChatMessage): string {
 
 /** Whether `msg` asks something still open: options offered, none picked. */
 export function isOpenQuestion(msg: ChatMessage): boolean {
-    return (msg.options?.length ?? 0) > 0 && msg.answer === undefined;
+    return asksSomething(msg) && msg.answer === undefined;
+}
+
+/** Whether `msg` is a question: one offering options, or one asked for words. */
+export function asksSomething(msg: ChatMessage): boolean {
+    return (msg.options?.length ?? 0) > 0 || msg.freeText === true;
 }
 
 /** What a reconcile with the ledger did, for the views to follow: the ids whose
@@ -181,14 +186,18 @@ export class ChatLog {
         return message;
     }
 
-    /** Mark the question `id` answered with `option`; the message as it is now, or
-     *  null when there is no such question here. */
-    answer(id: string, option: string): ChatMessage | null {
+    /** Mark the question `id` answered with `option`, or `closed` by its agent with it as
+     *  the reason; the message as it is now, or null when there is no such question here. */
+    answer(id: string, option: string, closed = false): ChatMessage | null {
         const found = this.get(id);
-        if (!found || (found.options?.length ?? 0) === 0) {
+        if (!found || !asksSomething(found)) {
             return null;
         }
-        return this.update(id, m => ({ ...m, answer: option }));
+        return this.update(id, m => ({
+            ...m,
+            answer: option,
+            ...(closed && { answerClosed: true as const }),
+        }));
     }
 
     /**
@@ -212,7 +221,7 @@ export class ChatLog {
                 changed = true;
             }
         }
-        const picks = new Map(answered.map(m => [m.id, m.answer]));
+        const picks = new Map(answered.map(m => [m.id, m]));
         const listed = new Set([...open, ...answered].map(m => m.id));
         const known = new Set([...open, ...answered].map(m => m.agentId ?? ""));
         for (const [thread, list] of [...this._threads]) {
@@ -222,10 +231,16 @@ export class ChatLog {
                     return [m];
                 }
                 const pick = picks.get(m.id);
-                if (pick !== undefined) {
+                if (pick?.answer !== undefined) {
                     touched = true;
                     closed.push(m.id);
-                    return [{ ...m, answer: pick }];
+                    return [
+                        {
+                            ...m,
+                            answer: pick.answer,
+                            ...(pick.answerClosed && { answerClosed: true as const }),
+                        },
+                    ];
                 }
                 if (!listed.has(m.id)) {
                     touched = true;

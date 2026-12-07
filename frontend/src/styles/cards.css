@@ -11,18 +11,17 @@
   padding: 14px;
   align-content: start;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+  scrollbar-color: var(--af-line) transparent;
 }
 .af-card {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: rgba(13, 26, 56, 0.7);
-  border: 1px solid rgba(37, 99, 235, 0.18);
+  background: var(--af-card-from);
+  border: 1px solid var(--af-info-line);
   border-radius: 10px;
   padding: 14px 12px 12px;
-  cursor: pointer;
   text-align: left;
   color: inherit;
   transition:
@@ -32,9 +31,9 @@
   animation: cd-enter 0.25s ease both;
 }
 .af-card:hover {
-  background: rgba(20, 40, 80, 0.85);
-  border-color: rgba(37, 99, 235, 0.45);
-  box-shadow: 0 4px 20px rgba(37, 99, 235, 0.15);
+  background: var(--af-card-to);
+  border-color: var(--af-info-line-strong);
+  box-shadow: 0 4px 20px var(--af-info-subtle);
 }
 .af-card-alert-error {
   animation: cd-flash-red 0.9s ease !important;
@@ -70,7 +69,7 @@
 .af-card-name {
   font-size: 13px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--af-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -91,7 +90,7 @@
   gap: 10px;
   flex-wrap: wrap;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
   margin-top: 2px;
 }
 .af-card-tokens {
@@ -100,32 +99,58 @@
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
-/* HA Custom Components */
+/* Every slider looks the same in every browser: the track and the thumb are
+   drawn here, once for Chromium and Safari and once for Firefox, so no slider
+   sets a colour of its own (an accent-color would reach Firefox only).
+   The slider itself is 24px tall and clear, with its 4px track drawn inside:
+   a press anywhere on it moves the value, so the whole of it is what a pointer
+   aims at (WCAG 2.2 target size), not a 4px line. */
 input[type="range"] {
   -webkit-appearance: none;
-  height: 4px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 2px;
+  appearance: none;
+  height: 24px;
+  background: transparent;
   outline: none;
 }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--af-field-line);
+  border-radius: 2px;
+}
+/* The thumb's margin centres it on the track: Chromium and Safari put it at the
+   track's top. */
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 12px;
   height: 12px;
-  background: #34d399;
+  margin-top: -4px;
+  background: var(--af-info);
   border-radius: 50%;
   cursor: pointer;
 }
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  background: var(--af-info);
+  border-radius: 50%;
+  cursor: pointer;
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  background: var(--af-field-line);
+  border-radius: 2px;
+}
 /* Restore a focus indicator for keyboard users (the rule above clears outline). */
 input[type="range"]:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--af-focus);
   outline-offset: 2px;
 }
 input[type="color"]::-webkit-color-swatch-wrapper {
   padding: 0;
 }
 input[type="color"]::-webkit-color-swatch {
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--af-line-strong);
   border-radius: 4px;
 }
 
@@ -153,11 +178,11 @@ input[type="color"]::-webkit-color-swatch {
    card sets inline, hence !important; the card's "♥ 45s" says it in words. */
 .af-card-quiet {
   animation: none !important;
-  background: #fbbf24 !important;
-  box-shadow: 0 0 8px #fbbf24 !important;
+  background: var(--af-warning) !important;
+  box-shadow: 0 0 8px var(--af-warning) !important;
 }
 .af-card-missing {
   animation: none !important;
-  background: #f87171 !important;
-  box-shadow: 0 0 8px #f87171 !important;
+  background: var(--af-danger) !important;
+  box-shadow: 0 0 8px var(--af-danger) !important;
 }

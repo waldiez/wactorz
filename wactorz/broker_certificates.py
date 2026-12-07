@@ -8,7 +8,9 @@ issues the broker certificate again only when the one there will not do; see
 :mod:`wactorz.core.broker_tls`.
 
 ``--export`` copies the certificate and key somewhere a broker reads them, under
-the names that broker is configured with.
+the names that broker is configured with -- unless that folder is another
+install's (:mod:`wactorz.core.broker_folder`), when it writes nothing there and
+exits with `REFUSED`. ``--take-over`` makes the folder this install's first.
 
 The server does the same when it starts, through
 :func:`wactorz.broker_files.prepare_broker_files`. This module holds the command
@@ -24,9 +26,12 @@ from pathlib import Path
 
 from .broker_files import account_nodes, broker_names, full_access_accounts, node_data_topics
 from .config import CONFIG
-from .core import broker_accounts, broker_tls
+from .core import broker_accounts, broker_folder, broker_tls
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+#: The exit status when the export's folder is another install's.
+REFUSED = 3
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -54,16 +59,49 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--key-name", default=broker_tls.BROKER_KEY_FILE)
     parser.add_argument("--ca-name", default="", help="Also export the CA under this name.")
     parser.add_argument(
+        "--shown-as",
+        default="",
+        help="How to name the --export folder in what is said, when it is a copy of another.",
+    )
+    parser.add_argument(
+        "--take-over",
+        action="store_true",
+        help="Make the --export folder this install's, replacing another install's files there.",
+    )
+    parser.add_argument(
         "--logins",
         type=Path,
         default=None,
         help="Write the node accounts as a logins: block for the official Mosquitto add-on.",
     )
     args = parser.parse_args(argv)
+    if args.take_over and args.export is None:
+        parser.error("--take-over needs --export: the folder to take over")
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     files = broker_tls.ensure([*broker_names(), *args.name], directory=args.dir)
-    if args.export is not None:
+    if args.export is not None and not _export(args, files):
+        return REFUSED
+    if args.logins is not None:
+        nodes = account_nodes()
+        args.logins.parent.mkdir(parents=True, exist_ok=True)
+        args.logins.write_text(broker_accounts.home_assistant_logins(nodes), encoding="utf-8")
+        # Password hashes, for whoever administers the broker and nobody else
+        # with an account on the machine.
+        args.logins.chmod(0o600)
+    return 0
+
+
+def _export(args: argparse.Namespace, files: broker_tls.BrokerFiles) -> bool:
+    """Export into ``args.export`` under its lock, when it is this install's; whether it was."""
+    names = broker_folder.FileNames(args.cert_name, args.key_name, args.ca_name)
+    with broker_folder.locked(args.export):
+        if args.take_over:
+            broker_folder.take_over(args.export, args.shown_as)
+        refusal = broker_folder.claim(args.export, files.ca, args.shown_as, names)
+        if refusal:
+            logger.warning("[mqtt-broker] %s", refusal.message())
+            return False
         broker_tls.export(
             files,
             args.export,
@@ -75,14 +113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # everything it reads.
         if CONFIG.node_accounts:
             _export_accounts(args.export)
-    if args.logins is not None:
-        nodes = account_nodes()
-        args.logins.parent.mkdir(parents=True, exist_ok=True)
-        args.logins.write_text(broker_accounts.home_assistant_logins(nodes), encoding="utf-8")
-        # Password hashes, for whoever administers the broker and nobody else
-        # with an account on the machine.
-        args.logins.chmod(0o600)
-    return 0
+    return True
 
 
 def _export_accounts(directory: Path) -> None:

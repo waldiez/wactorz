@@ -69,6 +69,51 @@ def test_every_view_passes_axe(dashboard: browser.Dashboard) -> None:
     )
 
 
+# Every theme but the first, which the journey above runs in.
+OTHER_THEMES = (
+    "Graphite",
+    "Black",
+    "Contrast dark",
+    "Cloud",
+    "Porcelain",
+    "Paper",
+    "Contrast light",
+)
+
+
+def test_every_view_passes_axe_in_every_other_theme(dashboard: browser.Dashboard) -> None:
+    # Colour contrast is where a theme can fail, and only a real browser judges it.
+    # Every theme before failing, so one run reports them all.
+    found: dict[str, list[str]] = {}
+    try:
+        for theme in OTHER_THEMES:
+            dashboard.choose_theme(theme)
+            for view in browser.VIEWS:
+                found[f"{theme}, {view}"] = dashboard.show(view).accessibility_findings()
+    finally:
+        dashboard.choose_theme("Navy")
+
+    assert not any(found.values()), "\n".join(
+        f"{where}: {line}" for where, lines in found.items() for line in lines
+    )
+
+
+def test_every_view_passes_at_every_narrow_size(dashboard: browser.Dashboard) -> None:
+    # A phone, a tablet, and the width WCAG's reflow asks for: the header gives
+    # its views' words up and then moves views into More, and nothing may run
+    # past the window. Firefox and WebKit are journey 22's.
+    found: dict[str, list[str]] = {}
+    for size, (width, height) in browser.NARROW_SIZES.items():
+        dashboard.at_size(width, height)
+        for view in browser.VIEWS:
+            found[f"{size} {view}"] = dashboard.show(view).accessibility_findings()
+    dashboard.at_desktop_size()
+
+    assert not any(found.values()), "\n".join(
+        f"{where}: {line}" for where, lines in found.items() for line in lines
+    )
+
+
 def test_every_view_shows_where_keyboard_focus_is(dashboard: browser.Dashboard) -> None:
     walked = {view: dashboard.show(view).tab_stops() for view in browser.VIEWS}
 

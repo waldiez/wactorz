@@ -11,7 +11,7 @@ from typing import cast
 
 import pytest
 
-from wactorz import llm_factory
+from wactorz import app, llm_factory
 from wactorz.agents.llm.providers.gemini import GeminiProvider
 from wactorz.agents.llm_agent import LLMProvider, OllamaProvider
 from wactorz.config import CONFIG, _env_name
@@ -311,3 +311,51 @@ class TestASecretOnTheCommandLineIsCalledOut:
         get_args()
 
         assert capsys.readouterr().err == ""
+
+
+# ── Closing ──────────────────────────────────────────────────────────────────
+
+
+class _Closing(LLMProvider):
+    def __init__(self) -> None:
+        self.closed = 0
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+async def test_a_provider_holds_nothing_to_close_unless_it_says_so() -> None:
+    await OllamaProvider(model="llama3").aclose()
+
+
+async def test_shutdown_closes_the_providers_built_for_override_sites(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[_Closing] = []
+
+    def build(model: str | None, shared_key: str) -> LLMProvider:
+        built.append(_Closing())
+        return built[-1]
+
+    monkeypatch.setitem(llm_factory._PROVIDERS, "closing", build)  # pyright: ignore[reportPrivateUsage]
+    provider_for("intent", overrides={"intent": "closing:a"})
+    provider_for("planner", overrides={"planner": "closing:b"})
+
+    await llm_factory.close_cached_providers()
+
+    assert [provider.closed for provider in built] == [1, 1]
+    # Forgotten too: a later lookup builds anew rather than handing out a closed one.
+    assert provider_for("intent", overrides={"intent": "closing:a"}) is not built[0]
+
+
+async def test_the_app_closes_the_systems_provider_once_the_agents_have_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    system = _Closing()
+    monkeypatch.setattr(app, "_system_provider", system)
+
+    await app._close_providers()  # pyright: ignore[reportPrivateUsage]
+    await app._close_providers()  # pyright: ignore[reportPrivateUsage]
+
+    assert system.closed == 1
+    assert app._system_provider is None  # pyright: ignore[reportPrivateUsage]

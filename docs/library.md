@@ -194,8 +194,8 @@ main, and is refused the move until it is deployed again.
 
 On the node the agent subscribes, publishes and persists as it does on main,
 answers tasks sent to it by name, and keeps its state under the node's state
-directory. It has no model there: `me.llm` is `None`, since a node makes no
-model calls.
+directory. It has no model there: `me.llm` is `None`, and `me.llm_for(...)`
+raises `ProviderUnavailableError`, since a node makes no model calls.
 
 ```text
 /migrate imu-anomaly rpi-kitchen      # its code, packages and models go with it
@@ -527,7 +527,27 @@ checkpointer = SqliteSaver.from_conn_string(str(me.state_dir / "graph.sqlite"))
 
 A call through `me.llm` is counted as it returns: tokens and cost on the
 agent's card, and against the cost limit, with nothing to write in the
-function. A model called another way, through LangChain, AG2 or an SDK
+function. A model other than the system's is counted the same way when it
+comes from `me.llm_for(provider, model)`, which answers just as `me.llm` does:
+
+```python
+@wactorz.agent(subscribes="sensors/+/reading")
+async def classify(reading: dict, me: wactorz.FunctionAgent) -> dict:
+    small = me.llm_for("anthropic", "claude-haiku-5-5")  # the system stays on its own model
+    label, _usage = await small.complete([{"role": "user", "content": str(reading)}])
+    return {"label": label}
+```
+
+Its key and endpoint are the ones the system reads for that provider
+(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OPENAI_URL`, `GEMINI_API_KEY`,
+`NIM_API_KEY`, `OLLAMA_URL`); the call names neither. `LLM_API_KEY` belongs to
+the system's own provider and is used only when that is the one asked for.
+Each provider and model is built once per agent, on the first call. One that
+cannot be built here, for want of a key or of its extra, raises
+`ProviderUnavailableError` with the reason, rather than answering on the
+system's model at another price.
+
+A model called another way, through LangChain, AG2 or an SDK
 directly, is invisible until the agent says what it spent:
 
 ```python
@@ -537,18 +557,25 @@ me.record_llm_cost(0.0012, input_tokens=300, output_tokens=40, model="gpt-4o-min
 That joins the agent's card and the process-wide total the cost limit is
 checked against. Two helpers do it for the common cases:
 
-- `wactorz.core.integrations.langchain.CostCallback(me, prices={...})` is a LangChain
+- `wactorz.core.integrations.langchain.CostCallback(me)` is a LangChain
   callback handler: pass it in a chain's or a graph's `config`, and every
-  model call is reported with its tokens. LangChain reports tokens, not money,
-  so `prices` maps a model name to dollars per million input and output
-  tokens; an unpriced model is counted at no cost.
-- `wactorz.core.integrations.ag2.record_reply(me, reply, prices={...})` reads
-  AG2's usage report for a reply, tokens by model, prices them and reports
-  them. `model_config(me)` in the same module gives AG2's agents the model
-  the system runs on. AG2 1.x, `import ag2`, plus AG2's extra for the
-  provider (`pip install 'ag2[anthropic]'`, `'ag2[openai]'`), which carries
-  that provider's SDK at the version AG2 asks for. A price table is keyed by
-  model family and matches the resolved name a provider reports as a prefix.
+  model call is reported with its tokens and its cost, priced as Wactorz
+  prices its own calls, a long-prompt tier included.
+- `wactorz.core.integrations.ag2.record_reply(me, reply)` reads AG2's usage
+  report for a reply, tokens by model, prices them and reports them. The
+  report sums a whole run, so each model is priced at its base rate: no one
+  request's prompt is known to decide a tier. `model_config(me)` in the same
+  module gives AG2's agents the model the system runs on. AG2 1.x, `import
+  ag2`, plus AG2's extra for the provider (`pip install 'ag2[anthropic]'`,
+  `'ag2[openai]'`), which carries that provider's SDK at the version AG2 asks
+  for.
+
+Wactorz's prices come from the LiteLLM catalogue, else a table of its own. For
+prices of yours, negotiated or self-hosted, both take `prices=`, dollars per
+million input and output tokens by model name (`{"gpt-5.4-mini": (0.75,
+4.50)}`), which wins for the models it names. A table is keyed by model family
+and matches the resolved name a provider reports as a prefix. A model priced
+nowhere is counted at no cost, its tokens still shown.
 
 ## LangGraph, LangChain and AG2
 
@@ -637,6 +664,51 @@ topic nothing in the pipeline publishes, and not named in `inputs`, raises
 world without saying so. A pipeline declared at module level is found through
 `WACTORZ_PIPELINES=mypkg.flows:watch`, a `wactorz.pipelines` entry point (of a package named in `WACTORZ_EXTENSIONS`), or
 `wactorz.run(pipelines_=[watch])`.
+
+## On a schedule of your own
+
+A pipeline's `schedule` is a scheduled agent ticking a topic. An agent that
+acts on a schedule itself, a run per tick, waits for the ticks with
+`wactorz.schedules` instead, in a task it owns:
+
+```python
+from datetime import datetime
+
+from wactorz.schedules import ticks
+
+class NightlyReport(wactorz.Actor):
+    async def on_start(self) -> None:
+        self.run_detached(self._nightly(), name="nightly")
+
+    async def _nightly(self) -> None:
+        schedule = {"type": "daily", "at": "02:00", "tz": "Europe/Athens"}
+        async for moment in ticks(schedule, last=self._last()):
+            await self.publish("reports/nightly", {"at": moment.isoformat()})
+            self.persist("last_run", moment.isoformat())
+
+    def _last(self) -> datetime | None:
+        saved = self.recall("last_run")
+        return datetime.fromisoformat(saved) if saved else None
+```
+
+The spec is the one a pipeline takes. `ticks` checks it first and raises
+`ScheduleError` for one that cannot run, then sleeps to each fire and yields
+its moment, in the schedule's zone. `last`, the previous fire saved before a
+restart, is what an interval counts from; a recurring schedule never makes up
+a fire missed while it was down, and a `once` ends after its one tick.
+`run_detached` makes the task the actor's, so stopping the actor stops it.
+
+Two calls go with it, for a schedule checked or shown before it runs:
+
+- `check_schedule(spec, *, timezone=None)` raises `ScheduleError` saying what
+  cannot run, a cron expression included.
+- `next_fire(spec, now, last=None, *, timezone=None)` gives the next fire after
+  `now`, or `None` for a `once` that is done.
+
+A zone is the spec's `tz`, else `timezone`, else the system's. A name that is
+not a zone is not refused: a warning names the zone used in its place, and the
+schedule runs at that zone's hours. Check the name yourself first if a mistyped
+one should be an error.
 
 ## From chat
 
@@ -873,12 +945,16 @@ except NoAnswerError:
 | `Actor.subscribe` | `NotCallableError` | `TypeError` | a callback that cannot be called with a payload |
 | `wactorz.pipeline` | `PipelineError` | `ValueError` | no name, neither steps nor rules, or steps that do not connect, each problem named |
 | `wactorz.pipeline` with rules as dicts, `RuleConfig.from_dict` and its parts' | `RuleError` | `ValueError` | a rule that cannot run as written |
-| `notify_user`, `ask_operator` | `OptionsError` | `ValueError` | options a chat channel cannot show, or a question with none |
+| `wactorz.schedules.check_schedule`, `wactorz.schedules.next_fire`, `wactorz.schedules.ticks` | `ScheduleError` | `ValueError` | a schedule that cannot run: not a dict, an unknown type, a field missing or malformed, a cron expression without the `cron` extra; for `next_fire` and `ticks`, a time with no zone. An unknown `tz` is not refused: it is logged, naming the zone used instead |
+| `notify_user`, `ask_operator` | `OptionsError` | `ValueError` | options a chat channel cannot show, a question with none and no `free_text=True`, one asked for words that offers options too, or one asked for words on a node that does not enforce main's signature |
 | `notify_user`, `ask_operator` | `UnknownChannelError` | `ValueError` | a channel no interface is called |
 | `wait_for_answer` | `NotFoundError` | `LookupError` | a question this agent did not ask |
+| `ask_operator`, `wait_for_answer` | `QuestionClosedError` | `LookupError` | the question was closed by the agent that asked it (`close_question`), with `.reason`; not a `TimeoutError`, so code catching a person who never answered does not take a close for one |
 | `ask_operator`, `wait_for_answer` | `NoAnswerError` | `asyncio.TimeoutError` | no answer within `timeout`; `ask_operator` waits once more on the dashboard first, for a question asked on a chat channel, and the question stays open |
-| `ask_operator` | `LabelError` | `ValueError` | a `label=` that cannot be used, before anything is sent |
+| `ask_operator` | `LabelError` | `ValueError` | a `label=` that cannot be used, or one on a question asked for words, before anything is sent |
+| `ask_operator` | `QuestionIdError` | `ValueError` | an `id=` that is not printable text of up to 128 characters, or that names a question this agent already asked about something else, before anything is sent |
 | `label` | `LabelError` | `ValueError` | a label that cannot be taken as written, or from an agent that cannot reach main's database |
+| `FunctionAgent.llm_for` | `ProviderUnavailableError` | `ValueError` | a provider that cannot be built here: unknown, no model named, no key, its extra not installed, or on a node |
 | `artifact_path`, `load_model` | `UnnamedModelError` | `KeyError` | a key the agent's `models` does not declare |
 | `load_model` | `ModelError` | `ArtifactError` | a format that runs code, without `allow_code=True`; one with no loader; a library the format needs that is not installed |
 | `recall_bytes` | `NotBytesError` | `TypeError` | a key holding something `persist_bytes` did not write |
@@ -913,6 +989,7 @@ What this guide uses is the surface you can rely on:
 | ---- | ---- |
 | `wactorz.agent` | declare a function as an agent |
 | `wactorz.pipeline` | declare steps, a schedule and rules together |
+| `wactorz.schedules`: `ticks`, `next_fire`, `check_schedule`, `ScheduleError` | an agent's own schedule: wait for each fire, work out the next, check a spec |
 | `wactorz.run`, `wactorz.serve` | start the system from a script, or on a running loop |
 | `wactorz.system` | the running `ActorSystem` (`registry`, `supervisor`), `None` outside a run |
 | `wactorz.ask`, `Actor.ask` | send an agent a task and wait for its reply, from host code or from another agent |
@@ -924,12 +1001,12 @@ What this guide uses is the surface you can rely on:
 | `wactorz.errors` | every exception a call above raises, in one module (see *What to catch*) |
 | `wactorz.Actor` with `subscribe`, `window`, `publish`, `persist`, `recall`, `send`, `notify_user`, `on_start`, `on_stop`, `handle_message`, `state_dir`, `record_llm_cost` | the base class |
 | `notify_user(text, options=[...], channel=..., user=...)` and `agents/<id>/answer` | a message to the person on a chat channel, with a choice; the pick comes back on the agent's topic (see *Messages from an agent* in the interfaces guide) |
-| `ask_operator(text, options=[...], channel=..., user=..., timeout=..., label=..., context=...)`, `wait_for_answer`, `open_questions`, `on_operator_answer` | the same, waiting for the pick; a question outlives a restart, and with `label=` its answer becomes a label |
+| `ask_operator(text, options=[...], channel=..., user=..., timeout=..., label=..., context=..., id=..., free_text=...)`, `wait_for_answer`, `close_question`, `questions`, `open_questions`, `on_operator_answer` | the same, waiting for the pick, or with `free_text=True` for words typed in the Inbox; a question outlives a restart, with `id=` is never asked twice, and with `label=` its answer becomes a label; `takes_words` says whether `free_text=True` may be asked here |
 | `label(source, value, start=..., end=...)` | a label written as the agent's own, on main (see *Answers that become labels* in the interfaces guide) |
 | `models=` on `wactorz.agent`, `MODELS` on an `Actor`, with `artifact_path`, `load_model` and `artifacts` | the models an agent loads |
 | `concurrency=` on `wactorz.agent` and `Actor.subscribe` | messages and tasks at once |
 | `wactorz.core.integrations.langchain.CostCallback`, `wactorz.core.integrations.ag2.model_config` and `record_reply` | LangChain and AG2 beside the system |
-| `wactorz.FunctionAgent` | the actor behind a decorated function: `call`, `options`, `log` |
+| `wactorz.FunctionAgent` | the actor behind a decorated function: `call`, `options`, `log`, `llm`, `llm_for` |
 | `wactorz.RuleConfig`, `RuleCondition`, `RuleAction`, `wactorz.RuleAgent` | typed rules |
 | `wactorz.Message`, `MessageType` | what `handle_message` receives |
 | `WACTORZ_AGENTS`, `WACTORZ_PIPELINES`, `WACTORZ_MINIMAL`, `WACTORZ_HA_AGENTS`, `WACTORZ_ORCHESTRATOR` | the settings above |

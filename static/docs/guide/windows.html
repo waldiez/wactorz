@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Wactorz on Windows — Wactorz</title>
   <meta name="description" content="Wactorz — Actor-model multi-agent AI framework"/>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Wactorz" />
+  <meta property="og:title" content="Wactorz on Windows — Wactorz" />
+  <meta property="og:description" content="Spawn, coordinate and monitor AI agents at runtime. Python · MQTT." />
+  <meta property="og:image" content="https://waldiez.io/images/wactorz/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Wactorz mark beside its name and what it does" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="https://waldiez.io/images/wactorz/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="https://waldiez.github.io/media/images/wactorz/icon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
@@ -130,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group">
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -213,7 +223,7 @@ through emulation. The published Wactorz images are multi-arch, so Docker picks 
 native one.</p>
 <hr />
 <h2 id="option-a-docker-compose-from-the-repository">Option A - Docker Compose from the repository</h2>
-<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-depth</span> <span class="n">1</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="nb">Copy-Item</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">template</span> <span class="p">.</span><span class="n">env</span>
 <span class="n">notepad</span> <span class="p">.</span><span class="n">env</span>
@@ -261,7 +271,7 @@ Windows in the checkout's own virtual environment.</p>
 </code></pre></div>
 
 <p>Then get the code and start:</p>
-<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-depth</span> <span class="n">1</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="n">scripts</span><span class="p">\</span><span class="n">start</span><span class="p">.</span><span class="n">bat</span>
 </code></pre></div>
@@ -309,7 +319,7 @@ run <code>scripts\start.bat</code> from a terminal to read the message if the wi
 policy, which can block <code>Activate.ps1</code>.</p>
 <p>Wactorz needs an MQTT broker. For one on this machine only, run Mosquitto in
 Docker with its no-authentication configuration, published on loopback:</p>
-<div class="highlight"><pre><span></span><code><span class="n">docker</span> <span class="n">run</span> <span class="n">-d</span> <span class="p">-</span><span class="n">-name</span> <span class="n">mosquitto</span> <span class="n">-p</span> <span class="n">127</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">1</span><span class="p">:</span><span class="n">1883</span><span class="p">:</span><span class="n">1883</span> <span class="n">eclipse-mosquitto</span><span class="p">:</span><span class="n">2</span><span class="p">.</span><span class="n">1</span><span class="p">.</span><span class="n">2-alpine</span> <span class="n">mosquitto</span> <span class="n">-c</span> <span class="p">/</span><span class="n">mosquitto-no-auth</span><span class="p">.</span><span class="n">conf</span>
+<div class="highlight"><pre><span></span><code><span class="n">docker</span> <span class="n">run</span> <span class="n">-d</span> <span class="p">-</span><span class="n">-name</span> <span class="n">mosquitto</span> <span class="n">-p</span> <span class="n">127</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">0</span><span class="p">.</span><span class="n">1</span><span class="p">:</span><span class="n">1883</span><span class="p">:</span><span class="n">1883</span> <span class="n">eclipse-mosquitto</span><span class="p">:</span><span class="n">2</span><span class="p">.</span><span class="n">1</span><span class="p">.</span><span class="n">4-alpine</span> <span class="n">mosquitto</span> <span class="n">-c</span> <span class="p">/</span><span class="n">mosquitto-no-auth</span><span class="p">.</span><span class="n">conf</span>
 </code></pre></div>
 
 <p>Then start Wactorz, with your provider's key in the environment or in a <code>.env</code>
@@ -326,7 +336,7 @@ to it, set up accounts as described in <a href="../guide/security.html">Security
 <h2 id="option-d-frontend-development">Option D - Frontend development</h2>
 <p>The development stack runs the broker and the backend in containers, with the
 development credentials (<code>wactorz</code> / <code>wactorz-dev</code>) already filled in:</p>
-<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<div class="highlight"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-filter</span><span class="p">=</span><span class="n">blob</span><span class="p">:</span><span class="n">none</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="nb">Copy-Item</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">template</span> <span class="p">.</span><span class="n">env</span>
 <span class="n">notepad</span> <span class="p">.</span><span class="n">env</span>       <span class="c"># set LLM_API_KEY</span>
@@ -441,7 +451,7 @@ run emulated Linux containers.</p>
 <div class="highlight"><pre><span></span><code><span class="n">winget</span> <span class="n">install</span> <span class="n">Git</span><span class="p">.</span><span class="n">Git</span> <span class="n">Microsoft</span><span class="p">.</span><span class="n">WindowsTerminal</span> <span class="n">Docker</span><span class="p">.</span><span class="n">DockerDesktop</span> <span class="n">Python</span><span class="p">.</span><span class="n">Python</span><span class="p">.</span><span class="n">3</span><span class="p">.</span><span class="n">13</span> <span class="n">Oven-sh</span><span class="p">.</span><span class="n">Bun</span>
 <span class="n">wsl</span> <span class="p">-</span><span class="n">-install</span>
 
-<span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
+<span class="n">git</span> <span class="n">clone</span> <span class="p">-</span><span class="n">-depth</span> <span class="n">1</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">waldiez</span><span class="p">/</span><span class="n">wactorz</span>
 <span class="nb">cd </span><span class="n">wactorz</span>
 <span class="nb">Copy-Item</span> <span class="p">.</span><span class="n">env</span><span class="p">.</span><span class="n">template</span> <span class="p">.</span><span class="n">env</span>
 <span class="n">notepad</span> <span class="p">.</span><span class="n">env</span>       <span class="c"># set MQTT_PASSWORD and LLM_API_KEY</span>

@@ -12,6 +12,7 @@ from typing import Any
 
 from .attachments import NO_DOCUMENTS, UNREADABLE
 from .pricing import calc_cost
+from .refusals import Droppable, refuses_field
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -149,3 +150,84 @@ def openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         {**m, "content": openai_content(m.get("content"))} if isinstance(m, dict) else m
         for m in messages
     ]
+
+
+# ── Settings a model may refuse (`llm.refusals`) ─────────────────────────────
+
+
+def _has(key: str) -> Any:
+    return lambda params: key in params
+
+
+def _drop(key: str) -> Any:
+    return lambda params: params.pop(key, None)
+
+
+def _has_template_thinking(params: dict[str, Any]) -> bool:
+    return "chat_template_kwargs" in (params.get("extra_body") or {})
+
+
+def _drop_template_thinking(params: dict[str, Any]) -> None:
+    extra = params["extra_body"]
+    extra.pop("chat_template_kwargs", None)
+    if not extra:
+        params.pop("extra_body")
+
+
+#: A sampling temperature, which a reasoning model may take only at its own.
+TEMPERATURE = Droppable(
+    "temperature", _has("temperature"), _drop("temperature"),
+    lambda exc: refuses_field(exc, "temperature"),
+)  # fmt: skip
+
+#: OpenAI's reasoning effort, which a model without reasoning does not take.
+REASONING_EFFORT = Droppable(
+    "reasoning_effort", _has("reasoning_effort"), _drop("reasoning_effort"),
+    lambda exc: refuses_field(exc, "reasoning_effort"),
+)  # fmt: skip
+
+#: The chat-template switch that turns an open model's thinking off on a server that is
+#: not OpenAI's; a server or template without it may refuse the field.
+TEMPLATE_THINKING = Droppable(
+    "chat_template_kwargs", _has_template_thinking, _drop_template_thinking,
+    lambda exc: refuses_field(exc, "chat_template_kwargs", "chat_template", "enable_thinking"),
+)  # fmt: skip
+
+
+def _rename_token_limit(params: dict[str, Any]) -> None:
+    params["max_tokens"] = params.pop("max_completion_tokens")
+
+
+#: The output limit under OpenAI's name for it. A server that predates the name knows it
+#: as `max_tokens`, so the limit is sent under that name rather than dropped.
+MAX_COMPLETION_TOKENS = Droppable(
+    "max_completion_tokens", _has("max_completion_tokens"), _rename_token_limit,
+    lambda exc: refuses_field(exc, "max_completion_tokens"),
+)  # fmt: skip
+
+#: The request that a stream end with its token counts. A server without it streams all
+#: the same; only the usage of that answer goes uncounted.
+STREAM_USAGE = Droppable(
+    "stream_options", _has("stream_options"), _drop("stream_options"),
+    lambda exc: refuses_field(exc, "stream_options", "include_usage"),
+)  # fmt: skip
+
+
+def _has_reasoning_knobs(params: dict[str, Any]) -> bool:
+    return _has_template_thinking(params) or "reasoning_effort" in params
+
+
+def _drop_reasoning_knobs(params: dict[str, Any]) -> None:
+    if _has_template_thinking(params):
+        _drop_template_thinking(params)
+    params.pop("reasoning_effort", None)
+
+
+#: Both reasoning settings at once, for an endpoint that sends them as a pair (NVIDIA
+#: NIM): a model that refuses one of them takes neither.
+REASONING_KNOBS = Droppable(
+    "reasoning", _has_reasoning_knobs, _drop_reasoning_knobs,
+    lambda exc: refuses_field(
+        exc, "reasoning", "enable_thinking", "chat_template", "extra_body"
+    ),
+)  # fmt: skip

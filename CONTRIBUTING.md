@@ -13,7 +13,10 @@ First off — thank you. Wactorz is built in the open and every contribution mat
 ## Development Setup
 
 ```bash
-git clone https://github.com/waldiez/wactorz
+# --filter=blob:none: every commit and branch, with older versions of files
+# fetched only when something reads them (a log of a file, a checkout of an old
+# commit). A fraction of a full clone's download.
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 
 # Python (editable install with all extras and dev tooling). With uv on PATH
@@ -31,7 +34,8 @@ make build-frontend
 # Docs (optional — only needed if you change docs/ source files)
 # make docs-build    → regenerates static/docs/ (guide + reference pages)
 # API reference docs (JS/Python) are not committed; they are built
-# by CI and published to https://waldiez.github.io/wactorz/api/
+# by CI and published to https://docs.waldiez.io/wactorz/api/python/
+# and https://docs.waldiez.io/wactorz/api/js/
 ```
 
 **Dependencies.** `pyproject.toml` keeps ranges, because Wactorz is installed as

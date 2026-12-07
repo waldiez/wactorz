@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import functools
 import inspect
 import json
@@ -34,21 +35,34 @@ from .heartbeats import AgentHeartbeat
 from .identity import derive_actor_id
 from .labels import Label, LabelError, Labels, LabelSpec
 from .manifests import AgentManifest
-from .outbound import DASHBOARD, Answer, OptionsError, answer_topic, check_channel, check_options
+from .outbound import (
+    CLOSED_INDEX,
+    DASHBOARD,
+    Answer,
+    OptionsError,
+    answer_topic,
+    check_channel,
+    check_options,
+)
 from .paths import agent_state_dir, resolve_state_dir
 from .persistence.api import EPHEMERAL_KEYS, SQLITE_KEYS
 from .persistence.pickle_store import encode_state, read_state_file
 from .persistence.stores import get_db
 from .questions import (
     CUT_SHORT,
+    MAX_TEXT_CHARS,
     QUESTIONS_KEY,
     Question,
+    QuestionIdError,
     answered,
     book_frame,
     book_of,
+    checked_id,
+    closing_reason,
     context_text,
     questions_in,
     questions_topic,
+    same_question,
 )
 from .spawn_introduction import mark_introductions_changed
 from .state_versions import Upgrade, declared_version, upgraded
@@ -392,6 +406,20 @@ class NoAnswerError(asyncio.TimeoutError):
         return cls(f"[{asker}] no answer to {text[:60]!r}{waited}")
 
 
+class QuestionClosedError(LookupError):
+    """A question was closed by the agent that asked it, so no answer is coming.
+
+    A `LookupError`, as for a question not there to wait on: code catching
+    `TimeoutError` for a person who never answered does not take a close for one.
+    """
+
+    def __init__(self, question_id: str, reason: str) -> None:
+        super().__init__(f"question {question_id!r} was closed: {reason}")
+        #: The question closed, and why, as :meth:`Actor.close_question` was told.
+        self.question_id = question_id
+        self.reason = reason
+
+
 class UnnamedModelError(KeyError):
     """A model key the agent's ``models`` does not declare."""
 
@@ -515,6 +543,31 @@ def born_stopped() -> Iterator[None]:
         _BORN_STOPPED.reset(token)
 
 
+def _check_asking(
+    options: Sequence[str], *, free_text: bool, label: object, takes_words: bool
+) -> None:
+    """Refuse what cannot be asked together: words with options or a label, or where none reach.
+
+    Without ``free_text`` a question needs options. Raised before anything is
+    recorded or sent.
+    """
+    if not free_text:
+        if not options:
+            raise OptionsError.none()
+        return
+    if options:
+        raise OptionsError.free_text_with_options()
+    if label is not None:
+        raise LabelError.free_text()
+    if not takes_words:
+        raise OptionsError.free_text_on_node()
+
+
+def _free_text_flag(question: Question) -> dict[str, Any]:
+    """What a question's chat message carries to say it is answered in words: nothing, or that."""
+    return {"free_text": True} if question.free_text else {}
+
+
 class Actor(ABC):
     """Base Actor class. All agents inherit from this.
     Actors are fully async and communicate only through messages.
@@ -582,6 +635,11 @@ class Actor(ABC):
         #: claimed it. The empty string is what the rest of the framework means
         #: by local — see main's `is_target_local`.
         self._node: str = ""
+        #: Whether a person's answer in words can reach this actor, so it may ask
+        #: for one (`ask_operator(free_text=True)`). Here the server hands it
+        #: over in this process; on a node the runner sets it, true only while
+        #: the node enforces main's signature on the topic the answer comes by.
+        self._takes_words: bool = True
 
         #: The one broker connection this actor's subscriptions share, made on
         #: the first `subscribe`. None until then, so an actor that never
@@ -645,6 +703,9 @@ class Actor(ABC):
         self._answer_waiters: dict[str, tuple[asyncio.Future[str], int]] = {}
         #: Whether this actor already listens on its own answer topic.
         self._hearing_answers = False
+        #: The task sending each question still being sent, by question id: one
+        #: per question, so two asking at once send it once.
+        self._deliveries: dict[str, asyncio.Task[None]] = {}
         self._setup_default_handlers()
 
         # Background tasks
@@ -699,6 +760,11 @@ class Actor(ABC):
             self._hear_answers()
         if self.questions():
             await self._publish_questions()
+        # A question recorded but never sent, its sending cut short by a stop or
+        # a crash: sent now, or nobody would ever see it.
+        for question in still_open:
+            if not question.permission and not question.sent:
+                self._deliver(question)
         # Outside whatever turn started this actor: each message brings its own.
         self._tasks.append(asyncio.create_task(outside_any_turn(self._message_loop, self.name)))
         self._tasks.append(asyncio.create_task(outside_any_turn(self._heartbeat_loop, self.name)))
@@ -1342,6 +1408,17 @@ class Actor(ABC):
         """Broadcast to all registered actors."""
         if self._registry:
             await self._registry.broadcast(self.actor_id, msg_type, payload)
+
+    @property
+    def takes_words(self) -> bool:
+        """Whether this actor may ask a person for words, ``ask_operator(free_text=True)``.
+
+        True on main, where the server hands the answer over in this process;
+        on a node, only while the node enforces main's signature on the topic
+        the answer comes by. A program that will ask for words can check it
+        before it starts the work, rather than be refused at the question.
+        """
+        return self._takes_words
 
     @property
     def handling_seconds(self) -> float:
@@ -2126,12 +2203,14 @@ class Actor(ABC):
         self,
         text: str,
         *,
-        options: Sequence[str],
+        options: Sequence[str] = (),
         channel: str = DASHBOARD,
         user: str = "",
         timeout: float | None = None,
         label: Mapping[str, Any] | None = None,
         context: str = "",
+        id: str | None = None,
+        free_text: bool = False,
     ) -> str:
         """Ask the person ``text``, offer ``options``, and return the one they pick.
 
@@ -2162,18 +2241,42 @@ class Actor(ABC):
         answer will change. It is shown with the question in the dashboard's
         Inbox, and is not sent to chat channels.
 
+        ``id`` names the question, for an agent that asks again after a
+        restart and must not ask twice: when this agent's book already holds a
+        question by that id asking the same thing (the words, options, channel,
+        person, label and context), its answer is returned, or waited for while
+        it is open, and it is sent again only if its sending never finished.
+        Without it, the question gets an id of its own.
+
+        The question is in the book before it is sent, and sending it is a task
+        of its own, which goes on when the call that asked is cancelled. One
+        whose sending was cut short by a stop or a crash is sent when the agent
+        starts. So a question reaches the person at least once: twice, under
+        the same id, if the agent stops between sending it and recording that
+        it did.
+
+        ``free_text=True`` asks for words instead of a pick: no options, and the
+        person answers in the dashboard's Inbox with what they type, which is
+        returned trimmed, cleaned of control characters, redacted best-effort
+        and cut to :data:`~wactorz.core.questions.MAX_TEXT_CHARS`. On a chat
+        channel the question is sent with word that it is answered there. The
+        answer is taken only from the dashboard, handed over in this process,
+        never from the answer topic, which anything on the broker can write to;
+        main forwards it to an agent on a node over the node's signed control
+        topic, so one there can ask only while its node enforces that signature.
+
         Raises ``ValueError`` for no options, options or a channel the channels
-        cannot show, or a ``label`` that cannot be used -- before anything is
+        cannot show, a ``label`` that cannot be used, ``free_text`` with options
+        or a label or where :attr:`takes_words` is false, or an ``id`` that is
+        not one or names another question already asked
+        (:class:`~wactorz.core.questions.QuestionIdError`) -- before anything is
         sent.
         """
-        if not options:
-            raise OptionsError.none()
+        _check_asking(options, free_text=free_text, label=label, takes_words=self._takes_words)
         checked = check_options(options)
         spec = None if label is None else LabelSpec.parse(label, checked)
-        self._hear_answers()
-        question_id = await self.notify_user(text, options=options, channel=channel, user=user)
         question = Question(
-            id=question_id,
+            id=uuid.uuid4().hex if id is None else checked_id(id),
             text=str(text),
             options=checked,
             channel=check_channel(channel),
@@ -2181,8 +2284,25 @@ class Actor(ABC):
             asked_at=time.time(),
             label=None if spec is None else spec.to_dict(),
             context=context_text(context),
+            free_text=free_text,
+            max_chars=MAX_TEXT_CHARS if free_text else 0,
         )
-        await self._write_question(question)
+        question_id = question.id
+        # Looked up and recorded with no await between, so two calls naming one
+        # id make one question, and the second waits on the first's.
+        asked = self.questions().get(question_id)
+        if asked is not None:
+            if not same_question(asked, question):
+                raise QuestionIdError.taken(question_id)
+            self._hear_answers()
+            if asked.open and not asked.sent:
+                await asyncio.shield(self._deliver(asked))
+            return await self.wait_for_answer(question_id, timeout=timeout)
+        self._record_question(dataclasses.replace(question, sent=False))
+        self._hear_answers()
+        # Shielded: a caller cancelled now leaves the question to be sent all
+        # the same, so a later call naming it, or a restart, finds it shown.
+        await asyncio.shield(self._deliver(question))
         try:
             return await self.wait_for_answer(question_id, timeout=timeout)
         except TimeoutError:
@@ -2194,6 +2314,7 @@ class Actor(ABC):
             f"Still waiting for an answer (asked on {question.channel}): {text}",
             options=options,
             id=question_id,
+            **_free_text_flag(question),
         )
         await self._write_question(
             Question(**{**question.to_dict(), "options": question.options, "fallen_back": True})
@@ -2236,7 +2357,9 @@ class Actor(ABC):
         )
 
     async def wait_for_answer(self, question_id: str, *, timeout: float | None = None) -> str:
-        """The option picked for the question ``question_id``, waiting up to ``timeout`` seconds.
+        """The answer to the question ``question_id``, waiting up to ``timeout`` seconds.
+
+        The option picked, or for a ``free_text`` question the words typed.
 
         Returns at once for a question already answered. ``LookupError`` for a
         question this actor never asked, ``asyncio.TimeoutError`` when the time
@@ -2245,6 +2368,8 @@ class Actor(ABC):
         question = self.questions().get(question_id)
         if question is None:
             raise NotFoundError.question(self.name, question_id)
+        if question.closed:
+            raise QuestionClosedError(question_id, question.answer or "")
         if question.answer is not None:
             return question.answer
         self._hear_answers()
@@ -2290,18 +2415,19 @@ class Actor(ABC):
         pick with :meth:`permission_answered`, and ends a wait with no pick by
         :meth:`close_permission`.
         """
-        question_id = await self.notify_user(text, options=options)
-        await self._write_question(
-            Question(
-                id=question_id,
-                text=str(text),
-                options=check_options(options),
-                channel=DASHBOARD,
-                asked_at=time.time(),
-                permission=True,
-            )
+        # In the book before it is sent, as every question is: an answer can only
+        # come once it is, and the book is what it is checked against.
+        question = Question(
+            id=uuid.uuid4().hex,
+            text=str(text),
+            options=check_options(options),
+            channel=DASHBOARD,
+            asked_at=time.time(),
+            permission=True,
         )
-        return question_id
+        await self._write_question(question)
+        await self.notify_user(text, options=options, id=question.id)
+        return question.id
 
     async def permission_answered(self, answer: Answer) -> None:
         """Record ``answer`` in the book, for a question still open."""
@@ -2312,17 +2438,66 @@ class Actor(ABC):
             )
 
     async def close_permission(self, question_id: str, option: str) -> None:
-        """End the question ``question_id`` with ``option``, in the book and on every dashboard."""
+        """End the permission ``question_id`` with ``option``, as :meth:`close_question` does."""
+        await self.close_question(question_id, option)
+
+    async def close_question(self, question_id: str, reason: str) -> bool:
+        """Close the open question ``question_id``, which no answer is wanted for any more.
+
+        For a question this actor asked, with :meth:`ask_operator` or
+        :meth:`ask_permission`: when what asked it has ended, say, and the
+        person should not answer into nothing. It is recorded in the book as
+        closed, with ``reason``, then every dashboard is told, which shows the
+        reason where the question was. A question that went to a chat channel
+        cannot be taken back there, so that chat is told it is no longer needed.
+
+        Whoever waits for its answer gets :class:`QuestionClosedError`, now or
+        on asking for it later; :meth:`on_operator_answer` is not called, and a
+        pick that comes after is ignored. Returns whether it was closed now:
+        False for a question already answered or closed, or never asked here.
+        """
+        question = self.questions().get(question_id)
+        if question is None or not question.open:
+            return False
+        why = closing_reason(reason)
+        await self._write_question(answered(question, why, CLOSED_INDEX, self.name))
+        # After the book: a dashboard shows a close only as the book has recorded it.
         closing = Answer(
             id=question_id,
             agent_id=self.actor_id,
-            option=option,
-            index=-1,
+            option=why,
+            index=CLOSED_INDEX,
             channel=self.name,
             timestamp=time.time(),
         )
-        await self.permission_answered(closing)
         await self._mqtt_publish(closing.topic, closing.to_payload(), qos=1)
+        waiting = self._answer_waiters.pop(question_id, None)
+        if waiting is not None and not waiting[0].done():
+            waiting[0].set_exception(QuestionClosedError(question_id, why))
+        if question.channel != DASHBOARD:
+            await self._say_no_longer_needed(question, why)
+        return True
+
+    async def _say_no_longer_needed(self, question: Question, reason: str) -> None:
+        """Tell the chat ``question`` went to that it is closed; a failure is logged, not raised.
+
+        The question is closed by then whatever this does: the chat is told as a
+        courtesy, so a person does not answer a question nobody waits for.
+        """
+        try:
+            await self.notify_user(
+                f"No longer needed ({reason}): {question.text}",
+                channel=question.channel,
+                user=question.user,
+            )
+        except Exception as exc:
+            logger.warning(
+                "[%s] could not tell %s that %r is closed: %s",
+                self.name,
+                question.channel,
+                question.id,
+                exc,
+            )
 
     async def on_operator_answer(self, question: Question, option: str) -> None:
         """Called with the person's pick when nothing awaits it.
@@ -2340,12 +2515,62 @@ class Actor(ABC):
             question.answer_channel,
         )
 
+    def _deliver(self, question: Question) -> asyncio.Task[None]:
+        """The task sending ``question`` to the person: one per question while it runs.
+
+        Kept with the actor's tasks, so a stop ends it; the question then stays
+        unsent in the book, and is sent when the agent starts again.
+        """
+        task = self._deliveries.get(question.id)
+        if task is None:
+            task = asyncio.create_task(self._send_question(question))
+            self._deliveries[question.id] = task
+            self._tasks.append(task)
+            task.add_done_callback(self._delivery_ended)
+        return task
+
+    def _delivery_ended(self, task: asyncio.Task[None]) -> None:
+        """Forget ``task`` once it has ended, sent or not."""
+        for question_id, running in list(self._deliveries.items()):
+            if running is task:
+                del self._deliveries[question_id]
+        if task in self._tasks:
+            self._tasks.remove(task)
+
+    async def _send_question(self, question: Question) -> None:
+        """Publish the book, send ``question``, then record that it was sent.
+
+        The book is in the dashboard's Inbox before the message goes, and the
+        question can be answered there meanwhile. One answered by then is not
+        sent: its message would arrive after the answer, and offer as open a
+        question already settled.
+        """
+        await self._publish_questions()
+        settled = self.questions().get(question.id)
+        if settled is None or not settled.open:
+            return
+        await self.notify_user(
+            question.text,
+            options=question.options,
+            channel=question.channel,
+            user=question.user,
+            id=question.id,
+            **_free_text_flag(question),
+        )
+        current = self.questions().get(question.id)
+        if current is not None and not current.sent:
+            await self._write_question(dataclasses.replace(current, sent=True))
+
     async def _write_question(self, question: Question) -> None:
         """Put ``question`` in the book, replacing its earlier record, and say so."""
+        self._record_question(question)
+        await self._publish_questions()
+
+    def _record_question(self, question: Question) -> None:
+        """Put ``question`` in the book, replacing its earlier record, without saying so yet."""
         book = self.questions()
         book[question.id] = question
         self.persist(QUESTIONS_KEY, book_of(book))
-        await self._publish_questions()
 
     async def _publish_questions(self) -> None:
         """Publish the book, retained, for whoever shows a person what is waiting.
@@ -2383,13 +2608,52 @@ class Actor(ABC):
                 "[%s] %r was already answered; ignoring %r", self.name, question.id, answer.option
             )
             return
-        settled = answered(question, answer.option, answer.index, answer.channel, answer.note)
-        await self._write_question(settled)
-        waiting = self._answer_waiters.pop(answer.id, None)
-        if waiting is not None and not waiting[0].done():
-            waiting[0].set_result(answer.option)
+        if answer.option not in question.options:
+            # Whatever may write this agent's answer topic may send anything; an
+            # answer is one of the options offered, or it answers nothing. A
+            # question asked for words offers none, so nothing here answers it:
+            # its words come from the dashboard alone (`take_free_text`).
+            logger.debug(
+                "[%s] %r is not an option of %r; ignored", self.name, answer.option, question.id
+            )
             return
-        await self.on_operator_answer(settled, answer.option)
+        index = question.options.index(answer.option)
+        await self._settle(answered(question, answer.option, index, answer.channel, answer.note))
+
+    async def take_free_text(self, answer: Answer) -> str | None:
+        """Take the words the dashboard took for a question asked with ``free_text``.
+
+        Handed over in this process by the web server, the one way such an
+        answer is taken; ``answer.option`` is the text, already cleaned
+        (`questions.typed_text`). It is recorded in the book, then published on
+        this agent's answer topic, so the other dashboards close the question,
+        then returned to whoever waits. Returns why it was not taken, or None.
+        """
+        question = self.questions().get(answer.id)
+        if question is None:
+            return "This agent asked no such question."
+        if not question.free_text:
+            return "This question is answered by picking one of its options."
+        if not question.open:
+            return "This question was already answered."
+        settled = answered(question, answer.option, None, answer.channel)
+        await self._write_question(settled)
+        # After the book: a dashboard shows an answer to such a question only as
+        # the book has recorded it.
+        await self._mqtt_publish(answer.topic, answer.to_payload(), qos=1)
+        await self._settle(settled, recorded=True)
+        return None
+
+    async def _settle(self, settled: Question, *, recorded: bool = False) -> None:
+        """Record ``settled`` unless it is, and hand its answer to whoever waits, or the hook."""
+        if not recorded:
+            await self._write_question(settled)
+        option = settled.answer or ""
+        waiting = self._answer_waiters.pop(settled.id, None)
+        if waiting is not None and not waiting[0].done():
+            waiting[0].set_result(option)
+            return
+        await self.on_operator_answer(settled, option)
 
     # ─── Status ───────────────────────────────────────────────────────────────
 

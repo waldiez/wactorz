@@ -19,6 +19,17 @@ _OLLAMA_TIMEOUT = aiohttp.ClientTimeout(total=600, sock_connect=10)
 _OLLAMA_STREAM_TIMEOUT = aiohttp.ClientTimeout(sock_connect=10, sock_read=120)
 
 
+def _think(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """``{"think": False}`` when the caller asked for no reasoning, else nothing.
+
+    Ollama's ``think`` switches a thinking model's reasoning on or off. Off is
+    accepted by a model that cannot think at all; on is refused by one ("does not
+    support thinking"), so only off is sent, and an unset effort leaves the model's
+    own default.
+    """
+    return {"think": False} if kwargs.get("reasoning_effort") == "none" else {}
+
+
 class OllamaProvider(LLMProvider):
     """Local LLM via Ollama."""
 
@@ -83,6 +94,7 @@ class OllamaProvider(LLMProvider):
             "messages": self._chat_messages(messages, system),
             "stream": False,
             **_ollama_options(kwargs),
+            **_think(kwargs),
         }
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -121,6 +133,7 @@ class OllamaProvider(LLMProvider):
             "stream": False,
             "tools": _openai_tools(tools),
             **_ollama_options(kwargs),
+            **_think(kwargs),
         }
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -170,6 +183,7 @@ class OllamaProvider(LLMProvider):
             "messages": self._chat_messages(messages, system),
             "stream": True,
             **_ollama_options(kwargs),
+            **_think(kwargs),
         }
         input_tokens = output_tokens = 0
         async with aiohttp.ClientSession() as session:

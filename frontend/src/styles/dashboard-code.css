@@ -1,0 +1,285 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+/* ── Code view (see ui/code/) ───────────────────────────────────────── */
+/* In a short window (400 % zoom) the columns keep room to be read and the view scrolls as a whole,
+   rather than squeezing them to nothing under the title. */
+.af-code {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.af-code-page-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--af-text);
+}
+.af-code-lead {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--af-text-soft);
+}
+.af-code-columns {
+  flex: 1 0 240px;
+  min-height: 240px;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 16px;
+}
+.af-code-side,
+.af-code-pane {
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+}
+.af-code-side {
+  align-self: start;
+}
+.af-code-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.af-code-side,
+.af-code-card {
+  border: 1px solid var(--af-line-faint);
+  border-radius: 10px;
+  background: var(--af-wash);
+  padding: 14px 16px;
+}
+.af-code-side-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.af-code-title,
+.af-code-card-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--af-text-dim);
+  margin-bottom: 10px;
+}
+.af-code-count,
+.af-code-note {
+  font-size: 12px;
+  color: var(--af-text-dim);
+}
+.af-code-filter {
+  width: 100%;
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-field-line);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--af-text);
+  margin-bottom: 10px;
+}
+.af-code-list,
+.af-code-versions {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.af-code-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--af-line-faint);
+  border-radius: 8px;
+  color: var(--af-text);
+  text-decoration: none;
+}
+.af-code-row:hover,
+.af-code-row.open {
+  border-color: var(--af-focus-line);
+  background: var(--af-focus-subtle);
+}
+.af-code-row-name,
+.af-code-agent {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.af-code-row-name {
+  font-size: 13px;
+}
+.af-code-agent {
+  font-size: 16px;
+  color: var(--af-text);
+}
+.af-code-row-version {
+  font-size: 11px;
+  color: var(--af-text-soft);
+}
+.af-code-row-line,
+.af-code-where,
+.af-code-pointer,
+.af-code-version-line {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--af-text-dim);
+}
+.af-code-description {
+  margin: 6px 0;
+  font-size: 13px;
+  color: var(--af-text-soft);
+}
+.af-code-back {
+  display: none;
+  font-size: 12px;
+  color: var(--af-info);
+  margin-bottom: 8px;
+}
+.af-code-program,
+.af-code-diff {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--af-line-faint);
+  background: var(--af-fill-faint);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--af-text);
+  white-space: pre;
+}
+.af-code-diff-line {
+  display: block;
+}
+.af-code-diff-line.added {
+  background: var(--af-success-subtle);
+  color: var(--af-success-strong);
+}
+.af-code-diff-line.removed {
+  background: var(--af-danger-subtle);
+  color: var(--af-danger-strong);
+}
+.af-code-version {
+  padding: 10px 12px;
+  border: 1px solid var(--af-line-faint);
+  border-radius: 8px;
+}
+.af-code-version.running {
+  border-color: var(--af-focus-line);
+}
+.af-code-version-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.af-code-version-number {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--af-text);
+}
+.af-code-version-error {
+  margin-top: 4px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: var(--af-danger-strong);
+  overflow-wrap: anywhere;
+}
+.af-code-outcome {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  color: var(--af-text-dim);
+}
+.af-code-outcome.running {
+  color: var(--af-info-strong);
+}
+.af-code-outcome.ran_cleanly {
+  color: var(--af-success-strong);
+}
+.af-code-outcome.failed {
+  color: var(--af-danger-strong);
+}
+.af-code-version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.af-code-compare,
+.af-code-deploy,
+.af-code-rollback {
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--af-field-line);
+  background: var(--af-fill-faint);
+  color: var(--af-text);
+  cursor: pointer;
+}
+.af-code-rollback {
+  margin-top: 10px;
+}
+.af-code-compare[aria-pressed="true"] {
+  border-color: var(--af-info);
+  background: var(--af-info-subtle);
+  color: var(--af-text-strong);
+}
+.af-code-deploy:disabled,
+.af-code-rollback:disabled {
+  color: var(--af-text-disabled);
+  cursor: default;
+}
+
+/* The choice a deploy asks for, inside the confirm dialog; the hint lines up with the words, not the box. */
+.af-code-keep {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--af-text);
+}
+/* The box and its words are one target, 24 px tall at least (WCAG 2.2's target size). */
+.af-code-keep-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.af-code-keep-choice input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.af-code-keep-hint {
+  margin: 2px 0 0 24px;
+  font-size: 12px;
+  color: var(--af-text-dim);
+}
+
+/* A phone shows the list or the agent open, not both. */
+@media (max-width: 760px) {
+  .af-code-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .af-code.has-open .af-code-side {
+    display: none;
+  }
+  .af-code:not(.has-open) .af-code-pane {
+    display: none;
+  }
+  /* A target of 24 px at least, as WCAG 2.2 asks of one with others close by. */
+  .af-code-back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+}

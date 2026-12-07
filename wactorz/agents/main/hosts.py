@@ -391,6 +391,52 @@ class StopStartHost(Protocol):
     ) -> bool: ...
 
 
+class CodeVersionsHost(Protocol):
+    """What keeping each agent's program versions, and deploying one, needs from the actor.
+
+    The histories are kept in the actor's own persistence, beside the spawn
+    registry whose entries they describe. A deploy rewrites one entry and puts
+    its program in place: a spawn that replaces the agent here, or one sent to
+    its node, followed by that node's desired state.
+    """
+
+    name: str
+    #: The agents running in this process: one of them is swapped onto a version in place.
+    _registry: Any
+
+    def persist(self, key: str, value: Any) -> None:
+        """Keep ``value`` under ``key`` in the actor's own state."""
+        ...
+
+    def recall(self, key: str, default: Any = ...) -> Any:
+        """What the actor's own state keeps under ``key``."""
+        ...
+
+    def _get_spawn_registry(self) -> SpawnRegistry: ...
+
+    def _save_to_spawn_registry(self, config: dict[str, Any]) -> None: ...
+
+    def _online_node_names(self) -> list[str]: ...
+
+    async def _spawn_from_config(
+        self, config: dict[str, Any], save: bool = ..., *, from_registry: bool = ...
+    ) -> Any: ...
+
+    async def _spawn_remote(
+        self,
+        config: dict[str, Any],
+        node: str,
+        save: bool,
+        *,
+        restoring: bool = ...,
+        kept: bool = ...,
+    ) -> bool: ...
+
+    async def _update_node_desired_state(
+        self, node: str, new_config: dict[str, Any] | None = ..., remove_name: str | None = ...
+    ) -> None: ...
+
+
 class CodeRefreshHost(ListenerHost, Protocol):
     """What filing a node's repaired program needs from the actor.
 
@@ -473,6 +519,10 @@ class NodeReaders(Protocol):
 
     def takes_bundles(self, node_name: str) -> bool:
         """Whether ``node_name`` builds a library agent from code sent with its spawn."""
+        ...
+
+    def why_no_words(self, node_name: str) -> str | None:
+        """Why a person's answer in words cannot go to ``node_name`` now; None when it can."""
         ...
 
 

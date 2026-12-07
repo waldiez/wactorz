@@ -177,7 +177,7 @@ class NodeAgent(NodeHosted, DynamicAgent):
         await self._publish_error(phase="handle_task", error=error, traceback_str=details)
         return {"error": str(error), "error_phase": "handle_task", "agent": self.name}
 
-    def _persist_fixed_code(self, fixed_code: str) -> Any:
+    def _persist_fixed_code(self, fixed_code: str, *, error: str | None = None) -> Any:
         """Keep a repair where everything that rebuilds this agent will see it.
 
         The base class writes it to main's spawn registry and to the
@@ -188,7 +188,7 @@ class NodeAgent(NodeHosted, DynamicAgent):
         back to main both read.
         """
         self._runner.remember_code(self.name, fixed_code)
-        return super()._persist_fixed_code(fixed_code)
+        return super()._persist_fixed_code(fixed_code, error=error)
 
     # ── Ending ────────────────────────────────────────────────────────────────
 

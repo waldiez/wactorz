@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import re
@@ -29,8 +30,10 @@ import uuid
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from ... import shipped_uploads
 from ...core.actor import ReplyError, ask_through
 from ...core.addresses import MAIN_NODE, Address, parse
+from ...core.blob_transfer import send_file, to_node_topic
 from ...core.mqtt import (
     SERVER_SESSION_EXPIRY_SECONDS,
     client_id,
@@ -269,18 +272,22 @@ class DelegationManager:
                 "[%s] delegate_task: %r not found locally or remotely", self.host.name, target_name
             )
             return None
-        refusal = self.host.nodes.refuses_tasks(remote_node)
+        refusal = self.host.nodes.refuses_tasks(remote_node) or self._uploads_refusal(
+            remote, remote_node
+        )
         if refusal:
             logger.warning(
                 "[%s] delegate_task: %r not sent: %s", self.host.name, target_name, refusal
             )
             return {"error": refusal}
+        remote, files = await self._with_uploads(remote)
 
         async with self._reply_topic(remote_node) as (reply_topic, future):
             await self.host._mqtt_publish(
                 self.host.task_topic_for(Address(target_name, remote_node)),
                 {**remote, "_reply_topic": reply_topic, "_remote_task": True},
             )
+            await self._send_uploads(files, remote_node)
             try:
                 return await asyncio.wait_for(asyncio.shield(future), timeout=timeout)
             except TimeoutError:
@@ -292,6 +299,40 @@ class DelegationManager:
                     timeout,
                 )
                 return None
+
+    def _uploads_refusal(self, task: dict[str, Any], node: str) -> str | None:
+        """Why ``task`` cannot go to ``node`` with the uploads it names, or None."""
+        if not shipped_uploads.named_ids(task):
+            return None
+        return self.host.nodes.refuses_uploads(node)
+
+    @staticmethod
+    async def _with_uploads(
+        task: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+        """``task`` with the uploads it names listed for a node, and that list by id.
+
+        The task as it was, and an empty list, when it names none held here.
+        """
+        named = shipped_uploads.named_ids(task)
+        files = await asyncio.to_thread(shipped_uploads.describe, named) if named else {}
+        if not files:
+            return task, {}
+        return {**task, shipped_uploads.TASK_KEY: files}, files
+
+    async def _send_uploads(self, files: dict[str, dict[str, Any]], node: str) -> None:
+        """Send ``node`` the bytes of each upload a task names, after the task.
+
+        On the node's blob topic, as a migration sends an agent's blobs: the
+        node holds the task until they arrive and match the hashes it names.
+        """
+        publish = functools.partial(self.host._mqtt_publish, qos=1)
+        for file_id, entry in files.items():
+            await send_file(
+                shipped_uploads.path_of(file_id),
+                to_node_topic(node, entry["sha256"]),
+                publish,
+            )
 
     async def delegate_to_installer(
         self, payload: dict[str, Any], timeout: float = 300.0

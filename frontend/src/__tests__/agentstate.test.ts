@@ -63,15 +63,15 @@ describe("messageableNames", () => {
 describe("stateColor / stateLabel", () => {
     it("treats an object state as failed (red)", () => {
         const failed = {} as unknown as AgentState;
-        expect(stateColor(failed)).toBe("#f87171");
+        expect(stateColor(failed)).toBe("var(--af-danger)");
         expect(stateLabel(failed)).toBe("failed");
     });
     it("maps known string states to colours", () => {
-        expect(stateColor("running" as AgentState)).toBe("#34d399");
-        expect(stateColor("initializing" as AgentState)).toBe("#60a5fa");
-        expect(stateColor("initializing" as AgentState)).toBe("#60a5fa");
-        expect(stateColor("stopped" as AgentState)).toBe("#4b5563");
-        expect(stateColor("???" as AgentState)).toBe("#34d399"); // default
+        expect(stateColor("running" as AgentState)).toBe("var(--af-success)");
+        expect(stateColor("initializing" as AgentState)).toBe("var(--af-info)");
+        expect(stateColor("initializing" as AgentState)).toBe("var(--af-info)");
+        expect(stateColor("stopped" as AgentState)).toBe("var(--af-neutral-solid)");
+        expect(stateColor("???" as AgentState)).toBe("var(--af-success)"); // default
     });
     it("returns the state string as its own label", () => {
         expect(stateLabel("running" as AgentState)).toBe("running");

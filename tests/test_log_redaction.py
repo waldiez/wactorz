@@ -435,6 +435,7 @@ PREFIXED_KEYS = [
     _token("sk-", "ant-api03-", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"),
     _token("sk-", "proj-", "AbCdEfGhIjKlMnOpQrStUvWxYz0123"),
     _token("gh", "p_", "abcdefghijklmnopqrstuvwxyz0123456789"),
+    _token("gh", "s_", "abcdefghijklmnopqrstuvwxyz0123456789"),
     _token("github", "_pat_", "11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz"),
     _token("xo", "xb-", "1234567890-", "abcdefghijklmn"),
 ]
@@ -462,6 +463,21 @@ class TestTokensWithNoKeyNameToFindThemBy:
     @pytest.mark.parametrize("key", PREFIXED_KEYS)
     def test_an_api_key_with_a_telling_prefix(self, key: str) -> None:
         assert redact(f"using {key} for this") == f"using {REDACTED} for this"
+
+    @pytest.mark.parametrize(
+        "header", ["eyJhbGciOiJSUzI1NiJ9", "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"]
+    )
+    def test_a_github_app_token_in_the_jwt_format_is_redacted_whole(self, header: str) -> None:
+        # Several hundred characters, with the dots, dashes and underscores of a
+        # JWT, past the length and the letters-and-digits of the classic format.
+        payload = "eyJpc3MiOiJhcHAiLCJzdWIiOiJpbnN0YWxsYXRpb24tMSJ9" + "_Ab-9" * 60
+        token = _token("gh", "s_", header, ".", payload, ".", "c2lnbmF0dXJl-_" * 20)
+        assert len(token) > 520
+
+        out = redact(f"Authorization: token {token}. Next request")
+
+        assert out == f"Authorization: token {REDACTED}. Next request"
+        assert not any(part in out for part in token.split(".")), "no part of it is left"
 
     @pytest.mark.parametrize(
         "text",
@@ -525,12 +541,16 @@ class TestNoCatastrophicBacktracking:
             pytest.param("{'api_key': '" + "x" * 20_000, id="dict-open"),
             pytest.param("Bearer " + "-" * 20_000, id="bearer"),
             pytest.param(" " * 20_000 + "password=x", id="leading-space"),
+            pytest.param("\n" * 100_000, id="blank-lines"),
+            pytest.param(" \n" * 50_000, id="blank-lines-indented"),
             pytest.param("/bot" + "1" * 20_000, id="telegram-id"),
             pytest.param("/bot123:" + "a" * 20_000, id="telegram-token"),
             pytest.param("eyJ" + "a" * 20_000 + ".eyJ" + "b" * 20_000, id="jwt-open"),
             pytest.param("eyJ." * 5_000, id="jwt-repeated"),
             pytest.param("sk-" * 7_000, id="sk-repeated"),
             pytest.param("ghp_" + "a" * 20_000, id="github"),
+            pytest.param("ghs_" + "a." * 10_000, id="github-app-dots"),
+            pytest.param("ghs_" * 5_000, id="github-app-repeated"),
         ],
     )
     def test_completes_promptly(self, hostile: str) -> None:
@@ -562,6 +582,15 @@ class TestDeployPositional:
 
     def test_the_word_deploy_in_prose_is_left_alone(self) -> None:
         assert scrub("can you /deploy something for me") == "can you /deploy something for me"
+
+    def test_an_indented_command_is_redacted(self) -> None:
+        assert scrub("\t  /deploy rpi 10.0.0.5 pi hunter2") == f"\t  /deploy rpi {REDACTED}"
+
+    def test_a_command_after_blank_lines_is_redacted(self) -> None:
+        out = scrub("\n\n  \n/deploy rpi 10.0.0.5 pi hunter2")
+
+        assert "hunter2" not in out
+        assert out.startswith("\n\n  \n/deploy rpi ")
 
     def test_only_the_offending_line_is_touched(self) -> None:
         out = scrub("hello\n/deploy rpi 10.0.0.5 pi hunter2\nbye")

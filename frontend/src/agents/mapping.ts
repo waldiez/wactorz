@@ -23,6 +23,7 @@ import type {
     QaFlagPayload,
     SpawnPayload,
 } from "../types/agent";
+import { CLOSED_INDEX } from "../types/agent";
 import type { StatePatchAgent, LogFeedItem } from "../types/ws";
 import type { FeedItem } from "../types/feed";
 import type { ChatHandler } from "../io/WSClient";
@@ -167,7 +168,13 @@ const FEED_MAPPERS: Record<string, (item: LogFeedItem, ctx: FeedCtx) => FeedItem
     }),
     answer: (item, { agentName, ts }) =>
         item.option
-            ? { type: "chat", label: `✓ ${item.option}`, agentName, timestamp: ts, role: "user" }
+            ? {
+                  type: "chat",
+                  label: answerLabel(item.option, item.index),
+                  agentName,
+                  timestamp: ts,
+                  role: "user",
+              }
             : null,
 };
 
@@ -320,11 +327,20 @@ export function chatFeedItem(msg: ChatMessage): FeedItem {
     };
 }
 
-/** Feed row for a person's answer to a question an agent asked. */
+/** How the feed names an answer: the pick, and where it was made when known, or that the
+ *  question's agent closed it and why. The same live and on a replay. */
+export function answerLabel(option: string, index?: number, channel?: string): string {
+    if (index === CLOSED_INDEX) {
+        return `closed: ${option}`;
+    }
+    return channel ? `✓ ${option} (${channel})` : `✓ ${option}`;
+}
+
+/** Feed row for a person's answer to a question an agent asked, or the agent closing it. */
 export function answerFeedItem(answer: AnswerPayload): FeedItem {
     return {
         type: "chat",
-        label: `✓ ${answer.option} (${answer.channel})`,
+        label: answerLabel(answer.option, answer.index, answer.channel),
         agentName: answer.agentId,
         timestamp: answer.timestampMs,
         role: "user",

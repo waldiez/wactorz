@@ -6,7 +6,9 @@ import { DEVICES_TAB } from "../../config/hiddenTabs";
 import type { SettingsSection } from "../../types/settings";
 import type { IconName } from "../shell/icons";
 import { BUILTIN_VIEWS, SETTINGS_VIEW, type View } from "../shell/types";
+import { appearanceSection } from "./appearance";
 import { avatarsSection } from "./avatars";
+import { noticesSection } from "./notices";
 import { SettingsView } from "./SettingsView";
 import { soundSection } from "./sound";
 import { tabsSection, type TabEntry } from "./tabs";
@@ -33,16 +35,18 @@ function tabEntries(extraViews: { key: View; label: string; icon: IconName }[]):
     ].map(({ key, label, icon }) => ({ key, label, icon }));
 }
 
-/** Settings as the dashboard has it: the spend limit first, where `#/settings` has always opened, then this browser's own. */
+/** Settings as the dashboard has it: each section lists itself under its heading (`SettingsView`). */
 export function dashboardSettings(host: DashboardSettingsHost): SettingsView {
     return new SettingsView([
-        host.budget,
+        appearanceSection(),
+        avatarsSection(),
         tabsSection({
             tabs: () => tabEntries(host.extraViews()),
             haConfigured: () => host.haConfigured(),
             changed: () => host.tabsChanged(),
         }),
-        avatarsSection(),
+        noticesSection(),
         soundSection(),
+        host.budget,
     ]);
 }

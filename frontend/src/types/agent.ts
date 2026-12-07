@@ -213,8 +213,13 @@ export interface ChatMessage {
     agentId?: string;
     /** A choice the agent offers; the person answers by picking one. */
     options?: string[];
-    /** The option picked, once the question is answered, on any channel. */
+    /** A question answered in words, in the Inbox, rather than by picking an option. */
+    freeText?: boolean;
+    /** The option picked, once the question is answered, on any channel; for one its
+     *  agent closed (`answerClosed`), why it closed. */
     answer?: string;
+    /** The agent closed the question rather than a person answering it. */
+    answerClosed?: true;
     /** A chat channel the message also went to ("telegram", "discord", "whatsapp"). */
     channel?: string;
     /** A name the person used fits more than one agent: the addresses to pick from. */
@@ -248,8 +253,10 @@ export interface LedgerQuestion {
     channel?: string;
     /** When it was asked, in Unix seconds. */
     asked_at?: number;
-    /** The option picked, once there is one. */
+    /** The option picked, once there is one; for a question its agent closed (`closed`), why. */
     answer?: string | null;
+    /** The agent that asked closed it rather than a person answering it. */
+    closed?: true;
     /** Where it was picked. */
     answer_channel?: string;
     /** What the person added to the pick, if anything. */
@@ -258,6 +265,10 @@ export interface LedgerQuestion {
     answered_at?: number;
     /** Why the agent says it asks, if it said. */
     context?: string;
+    /** A question answered in words rather than by picking one of its options. */
+    free_text?: boolean;
+    /** The longest answer in words it takes, as the server keeps it. */
+    max_chars?: number;
 }
 
 /** One agent's question book: every question it still keeps, open or answered. */
@@ -269,6 +280,10 @@ export interface QuestionBook {
 }
 
 /** A person's pick among the options an agent offered, from whichever channel showed them. */
+/** The `index` of an answer frame that closes a question rather than picks one of its
+ *  options: its `option` says why it closed (the server's `CLOSED_INDEX`). */
+export const CLOSED_INDEX = -1;
+
 export interface AnswerPayload {
     /** The id of the message answered. */
     id: string;

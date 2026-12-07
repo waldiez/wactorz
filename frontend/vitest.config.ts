@@ -7,7 +7,7 @@ import { defineConfig } from "vitest/config";
 // and functions share TARGET; branches trail (defensive guards + flag-gated
 // paths cover slower), so they keep a floor of their own.
 const TARGET = 98;
-const BRANCHES_FLOOR = 93;
+const BRANCHES_FLOOR = 94;
 
 export default defineConfig({
     // The test-id contract (testids.test.ts) reads the end-to-end harness, which
@@ -19,9 +19,11 @@ export default defineConfig({
         globals: true,
         include: ["src/**/*.test.ts"],
         setupFiles: ["src/__tests__/setup.ts"],
-        // CSS reaches a test empty unless named here; toastLayout.test.ts reads
-        // this stylesheet's rules, since happy-dom lays nothing out.
-        css: { include: [/src\/styles\/toast\.css/] },
+        // CSS reaches a test empty unless named here. Tests read the stylesheets'
+        // rules, since happy-dom lays nothing out: toastLayout.test.ts the toast's,
+        // colourTokens.test.ts every one (no colour outside the tokens), and
+        // forcedColors.test.ts the order app.css loads them in.
+        css: { include: [/src\/styles\/[\w-]+\.css/, /src\/app\.css/] },
         coverage: {
             provider: "v8",
             reporter: ["text", "lcov", "html"],

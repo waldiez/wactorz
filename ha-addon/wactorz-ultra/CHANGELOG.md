@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.1
+
+- Persistent Home Assistant actuators reconnect after an outage and resume MQTT-triggered automations. Failed or partial actions no longer count as completed.
+- Changing an add-on's MQTT namespace starts a session for that namespace, and the add-on recognizes manifests from other installs on the same broker.
+- Agents can ask for typed answers in the Inbox and resume named questions after a restart. Redeploy an edge node with `/deploy <node>` before using free-text questions there, with node signing enforced.
+- Chat threads open with agent introductions, and Settings → Avatars enables characters that show each agent's state. The dashboard and add-on have a new Wactorz mark.
+- OpenAI defaults to `gpt-5.4-mini` and Gemini to `gemini-3.5-flash-lite` when no model is set. Language-model cost tracking accounts for long prompts.
+- A Telegram or Discord login failure leaves the dashboard and other agents running.
+
 ## 0.8.0
 
 - Changed: **redeploy your edge nodes** after updating. Main and a node must run the same release series, so the add-on sends a node new agents or migrations only once it is deployed again with `/deploy <node>`. Each node needs Python 3.11 or later; the add-on itself already runs a newer Python and needs nothing.

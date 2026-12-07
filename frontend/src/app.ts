@@ -40,7 +40,7 @@ import { createHaFeedPusher, parseHaRawEvent } from "./ui/haFeed";
 import { DropZone } from "./ui/DropZone";
 import { CardDashboard } from "./ui/CardDashboard";
 import { uploadsEnabled } from "./ui/chat/uploads";
-import type { ChatMessage } from "./types/agent";
+import { CLOSED_INDEX, type ChatMessage } from "./types/agent";
 import type { FeedItem } from "./types/feed";
 import type { TTSConfig } from "./ext/tts";
 import {
@@ -68,6 +68,7 @@ import { ActorSync } from "./agents/actorSync";
 import { createDeletionGuard, tombstoneWiped, type DeletionGuard } from "./agents/deletionGuard";
 import { NodePresence } from "./agents/nodePresence";
 import { startRouter } from "./router";
+import { followTheme } from "./ui/shell/theme";
 import type { QuestionLedger } from "./io/openQuestions";
 import { STALE_MS } from "./agents/liveness";
 
@@ -273,7 +274,7 @@ function wireAgentChanges(app: AppWiring): void {
 
     // A question answered on any channel: the card closes on every open dashboard.
     app.router.on("answer", answer => {
-        emit("af-answered", { id: answer.id, option: answer.option });
+        emit("af-answered", { id: answer.id, option: answer.option, closed: answer.index === CLOSED_INDEX });
         toast.close(answer.id);
         app.pushFeed(answerFeedItem(answer));
     });
@@ -609,6 +610,7 @@ export function createApp(replaced: Partial<AppParts> = {}): App {
     const stopRouter = startRouter();
     const app = buildServices(parts, ws, router);
     wireAll(app);
+    const stopTheme = followTheme();
     const stopDucking = ambient.followSpeech();
     const stopMuting = ambient.followMute();
 
@@ -635,6 +637,7 @@ export function createApp(replaced: Partial<AppParts> = {}): App {
         app.listeners.off();
         running.stopVoice?.();
         running.stopPanels?.();
+        stopTheme();
         stopDucking();
         stopMuting();
         stopWatching();

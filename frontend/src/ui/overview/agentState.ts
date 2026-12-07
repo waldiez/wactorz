@@ -7,6 +7,7 @@
  */
 import type { AgentState } from "../../types/agent";
 import { IO_GATEWAY, MAIN_AGENT } from "../../agents/naming";
+import { token } from "../colour";
 
 /** System agents that exist but cannot be chatted with directly. */
 export const SYSTEM_AGENT_NAMES: Set<string> = new Set([
@@ -84,17 +85,17 @@ export function messageableNames<T extends { name: string; protected?: boolean }
 /** Accent colour for an agent state (object state = failed/red). */
 export function stateColor(state: AgentState): string {
     if (typeof state === "object") {
-        return "#f87171";
+        return token("danger");
     }
     switch (state as string) {
         case "running":
-            return "#34d399";
+            return token("success");
         case "initializing":
-            return "#60a5fa";
+            return token("info");
         case "stopped":
-            return "#4b5563";
+            return token("neutral-solid");
         default:
-            return "#34d399";
+            return token("success");
     }
 }
 

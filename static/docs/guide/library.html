@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Using Wactorz as a library — Wactorz</title>
   <meta name="description" content="Wactorz — Actor-model multi-agent AI framework"/>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Wactorz" />
+  <meta property="og:title" content="Using Wactorz as a library — Wactorz" />
+  <meta property="og:description" content="Spawn, coordinate and monitor AI agents at runtime. Python · MQTT." />
+  <meta property="og:image" content="https://waldiez.io/images/wactorz/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Wactorz mark beside its name and what it does" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="https://waldiez.io/images/wactorz/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="https://waldiez.github.io/media/images/wactorz/icon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
@@ -130,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group">
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -339,8 +349,8 @@ cannot follow the rule. A node from before this release takes no code from
 main, and is refused the move until it is deployed again.</p>
 <p>On the node the agent subscribes, publishes and persists as it does on main,
 answers tasks sent to it by name, and keeps its state under the node's state
-directory. It has no model there: <code>me.llm</code> is <code>None</code>, since a node makes no
-model calls.</p>
+directory. It has no model there: <code>me.llm</code> is <code>None</code>, and <code>me.llm_for(...)</code>
+raises <code>ProviderUnavailableError</code>, since a node makes no model calls.</p>
 <div class="highlight"><pre><span></span><code>/migrate imu-anomaly rpi-kitchen      # its code, packages and models go with it
 /migrate imu-anomaly local            # and back, with its state
 </code></pre></div>
@@ -680,7 +690,24 @@ its key is persisted rather than with every counter, and a migration carries it.
 <h2 id="spend-made-elsewhere">Spend made elsewhere</h2>
 <p>A call through <code>me.llm</code> is counted as it returns: tokens and cost on the
 agent's card, and against the cost limit, with nothing to write in the
-function. A model called another way, through LangChain, AG2 or an SDK
+function. A model other than the system's is counted the same way when it
+comes from <code>me.llm_for(provider, model)</code>, which answers just as <code>me.llm</code> does:</p>
+<div class="highlight"><pre><span></span><code><span class="nd">@wactorz</span><span class="o">.</span><span class="n">agent</span><span class="p">(</span><span class="n">subscribes</span><span class="o">=</span><span class="s2">"sensors/+/reading"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">classify</span><span class="p">(</span><span class="n">reading</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">me</span><span class="p">:</span> <span class="n">wactorz</span><span class="o">.</span><span class="n">FunctionAgent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+    <span class="n">small</span> <span class="o">=</span> <span class="n">me</span><span class="o">.</span><span class="n">llm_for</span><span class="p">(</span><span class="s2">"anthropic"</span><span class="p">,</span> <span class="s2">"claude-haiku-5-5"</span><span class="p">)</span>  <span class="c1"># the system stays on its own model</span>
+    <span class="n">label</span><span class="p">,</span> <span class="n">_usage</span> <span class="o">=</span> <span class="k">await</span> <span class="n">small</span><span class="o">.</span><span class="n">complete</span><span class="p">([{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">reading</span><span class="p">)}])</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"label"</span><span class="p">:</span> <span class="n">label</span><span class="p">}</span>
+</code></pre></div>
+
+<p>Its key and endpoint are the ones the system reads for that provider
+(<code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code> and <code>OPENAI_URL</code>, <code>GEMINI_API_KEY</code>,
+<code>NIM_API_KEY</code>, <code>OLLAMA_URL</code>); the call names neither. <code>LLM_API_KEY</code> belongs to
+the system's own provider and is used only when that is the one asked for.
+Each provider and model is built once per agent, on the first call. One that
+cannot be built here, for want of a key or of its extra, raises
+<code>ProviderUnavailableError</code> with the reason, rather than answering on the
+system's model at another price.</p>
+<p>A model called another way, through LangChain, AG2 or an SDK
 directly, is invisible until the agent says what it spent:</p>
 <div class="highlight"><pre><span></span><code><span class="n">me</span><span class="o">.</span><span class="n">record_llm_cost</span><span class="p">(</span><span class="mf">0.0012</span><span class="p">,</span> <span class="n">input_tokens</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">output_tokens</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="s2">"gpt-4o-mini"</span><span class="p">)</span>
 </code></pre></div>
@@ -688,19 +715,25 @@ directly, is invisible until the agent says what it spent:</p>
 <p>That joins the agent's card and the process-wide total the cost limit is
 checked against. Two helpers do it for the common cases:</p>
 <ul>
-<li><code>wactorz.core.integrations.langchain.CostCallback(me, prices={...})</code> is a LangChain
+<li><code>wactorz.core.integrations.langchain.CostCallback(me)</code> is a LangChain
   callback handler: pass it in a chain's or a graph's <code>config</code>, and every
-  model call is reported with its tokens. LangChain reports tokens, not money,
-  so <code>prices</code> maps a model name to dollars per million input and output
-  tokens; an unpriced model is counted at no cost.</li>
-<li><code>wactorz.core.integrations.ag2.record_reply(me, reply, prices={...})</code> reads
-  AG2's usage report for a reply, tokens by model, prices them and reports
-  them. <code>model_config(me)</code> in the same module gives AG2's agents the model
-  the system runs on. AG2 1.x, <code>import ag2</code>, plus AG2's extra for the
-  provider (<code>pip install 'ag2[anthropic]'</code>, <code>'ag2[openai]'</code>), which carries
-  that provider's SDK at the version AG2 asks for. A price table is keyed by
-  model family and matches the resolved name a provider reports as a prefix.</li>
+  model call is reported with its tokens and its cost, priced as Wactorz
+  prices its own calls, a long-prompt tier included.</li>
+<li><code>wactorz.core.integrations.ag2.record_reply(me, reply)</code> reads AG2's usage
+  report for a reply, tokens by model, prices them and reports them. The
+  report sums a whole run, so each model is priced at its base rate: no one
+  request's prompt is known to decide a tier. <code>model_config(me)</code> in the same
+  module gives AG2's agents the model the system runs on. AG2 1.x, <code>import
+  ag2</code>, plus AG2's extra for the provider (<code>pip install 'ag2[anthropic]'</code>,
+  <code>'ag2[openai]'</code>), which carries that provider's SDK at the version AG2 asks
+  for.</li>
 </ul>
+<p>Wactorz's prices come from the LiteLLM catalogue, else a table of its own. For
+prices of yours, negotiated or self-hosted, both take <code>prices=</code>, dollars per
+million input and output tokens by model name (<code>{"gpt-5.4-mini": (0.75,
+4.50)}</code>), which wins for the models it names. A table is keyed by model family
+and matches the resolved name a provider reports as a prefix. A model priced
+nowhere is counted at no cost, its tokens still shown.</p>
 <h2 id="langgraph-langchain-and-ag2">LangGraph, LangChain and AG2</h2>
 <p>Wactorz does not compete with them. LangGraph and AG2 decide how an agent
 thinks: the graph, the prompts, the conversation. Wactorz keeps that running,
@@ -778,6 +811,46 @@ topic nothing in the pipeline publishes, and not named in <code>inputs</code>, r
 world without saying so. A pipeline declared at module level is found through
 <code>WACTORZ_PIPELINES=mypkg.flows:watch</code>, a <code>wactorz.pipelines</code> entry point (of a package named in <code>WACTORZ_EXTENSIONS</code>), or
 <code>wactorz.run(pipelines_=[watch])</code>.</p>
+<h2 id="on-a-schedule-of-your-own">On a schedule of your own</h2>
+<p>A pipeline's <code>schedule</code> is a scheduled agent ticking a topic. An agent that
+acts on a schedule itself, a run per tick, waits for the ticks with
+<code>wactorz.schedules</code> instead, in a task it owns:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">wactorz.schedules</span><span class="w"> </span><span class="kn">import</span> <span class="n">ticks</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">NightlyReport</span><span class="p">(</span><span class="n">wactorz</span><span class="o">.</span><span class="n">Actor</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">on_start</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">run_detached</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_nightly</span><span class="p">(),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"nightly"</span><span class="p">)</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_nightly</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">schedule</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"daily"</span><span class="p">,</span> <span class="s2">"at"</span><span class="p">:</span> <span class="s2">"02:00"</span><span class="p">,</span> <span class="s2">"tz"</span><span class="p">:</span> <span class="s2">"Europe/Athens"</span><span class="p">}</span>
+        <span class="k">async</span> <span class="k">for</span> <span class="n">moment</span> <span class="ow">in</span> <span class="n">ticks</span><span class="p">(</span><span class="n">schedule</span><span class="p">,</span> <span class="n">last</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_last</span><span class="p">()):</span>
+            <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">publish</span><span class="p">(</span><span class="s2">"reports/nightly"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"at"</span><span class="p">:</span> <span class="n">moment</span><span class="o">.</span><span class="n">isoformat</span><span class="p">()})</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="s2">"last_run"</span><span class="p">,</span> <span class="n">moment</span><span class="o">.</span><span class="n">isoformat</span><span class="p">())</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_last</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">saved</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">recall</span><span class="p">(</span><span class="s2">"last_run"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromisoformat</span><span class="p">(</span><span class="n">saved</span><span class="p">)</span> <span class="k">if</span> <span class="n">saved</span> <span class="k">else</span> <span class="kc">None</span>
+</code></pre></div>
+
+<p>The spec is the one a pipeline takes. <code>ticks</code> checks it first and raises
+<code>ScheduleError</code> for one that cannot run, then sleeps to each fire and yields
+its moment, in the schedule's zone. <code>last</code>, the previous fire saved before a
+restart, is what an interval counts from; a recurring schedule never makes up
+a fire missed while it was down, and a <code>once</code> ends after its one tick.
+<code>run_detached</code> makes the task the actor's, so stopping the actor stops it.</p>
+<p>Two calls go with it, for a schedule checked or shown before it runs:</p>
+<ul>
+<li><code>check_schedule(spec, *, timezone=None)</code> raises <code>ScheduleError</code> saying what
+  cannot run, a cron expression included.</li>
+<li><code>next_fire(spec, now, last=None, *, timezone=None)</code> gives the next fire after
+  <code>now</code>, or <code>None</code> for a <code>once</code> that is done.</li>
+</ul>
+<p>A zone is the spec's <code>tz</code>, else <code>timezone</code>, else the system's. A name that is
+not a zone is not refused: a warning names the zone used in its place, and the
+schedule runs at that zone's hours. Check the name yourself first if a mistyped
+one should be an error.</p>
 <h2 id="from-chat">From chat</h2>
 <p>A registered agent is a building block for main and the planner, with nothing
 more to declare than the decorator already says.</p>
@@ -1055,10 +1128,16 @@ NotFoundError</code> does. The message always says what went wrong.</p>
 <td>a rule that cannot run as written</td>
 </tr>
 <tr>
+<td><code>wactorz.schedules.check_schedule</code>, <code>wactorz.schedules.next_fire</code>, <code>wactorz.schedules.ticks</code></td>
+<td><code>ScheduleError</code></td>
+<td><code>ValueError</code></td>
+<td>a schedule that cannot run: not a dict, an unknown type, a field missing or malformed, a cron expression without the <code>cron</code> extra; for <code>next_fire</code> and <code>ticks</code>, a time with no zone. An unknown <code>tz</code> is not refused: it is logged, naming the zone used instead</td>
+</tr>
+<tr>
 <td><code>notify_user</code>, <code>ask_operator</code></td>
 <td><code>OptionsError</code></td>
 <td><code>ValueError</code></td>
-<td>options a chat channel cannot show, or a question with none</td>
+<td>options a chat channel cannot show, a question with none and no <code>free_text=True</code>, one asked for words that offers options too, or one asked for words on a node that does not enforce main's signature</td>
 </tr>
 <tr>
 <td><code>notify_user</code>, <code>ask_operator</code></td>
@@ -1074,6 +1153,12 @@ NotFoundError</code> does. The message always says what went wrong.</p>
 </tr>
 <tr>
 <td><code>ask_operator</code>, <code>wait_for_answer</code></td>
+<td><code>QuestionClosedError</code></td>
+<td><code>LookupError</code></td>
+<td>the question was closed by the agent that asked it (<code>close_question</code>), with <code>.reason</code>; not a <code>TimeoutError</code>, so code catching a person who never answered does not take a close for one</td>
+</tr>
+<tr>
+<td><code>ask_operator</code>, <code>wait_for_answer</code></td>
 <td><code>NoAnswerError</code></td>
 <td><code>asyncio.TimeoutError</code></td>
 <td>no answer within <code>timeout</code>; <code>ask_operator</code> waits once more on the dashboard first, for a question asked on a chat channel, and the question stays open</td>
@@ -1082,13 +1167,25 @@ NotFoundError</code> does. The message always says what went wrong.</p>
 <td><code>ask_operator</code></td>
 <td><code>LabelError</code></td>
 <td><code>ValueError</code></td>
-<td>a <code>label=</code> that cannot be used, before anything is sent</td>
+<td>a <code>label=</code> that cannot be used, or one on a question asked for words, before anything is sent</td>
+</tr>
+<tr>
+<td><code>ask_operator</code></td>
+<td><code>QuestionIdError</code></td>
+<td><code>ValueError</code></td>
+<td>an <code>id=</code> that is not printable text of up to 128 characters, or that names a question this agent already asked about something else, before anything is sent</td>
 </tr>
 <tr>
 <td><code>label</code></td>
 <td><code>LabelError</code></td>
 <td><code>ValueError</code></td>
 <td>a label that cannot be taken as written, or from an agent that cannot reach main's database</td>
+</tr>
+<tr>
+<td><code>FunctionAgent.llm_for</code></td>
+<td><code>ProviderUnavailableError</code></td>
+<td><code>ValueError</code></td>
+<td>a provider that cannot be built here: unknown, no model named, no key, its extra not installed, or on a node</td>
 </tr>
 <tr>
 <td><code>artifact_path</code>, <code>load_model</code></td>
@@ -1155,6 +1252,10 @@ it refuses in its reply in the same way.</p>
 <td>declare steps, a schedule and rules together</td>
 </tr>
 <tr>
+<td><code>wactorz.schedules</code>: <code>ticks</code>, <code>next_fire</code>, <code>check_schedule</code>, <code>ScheduleError</code></td>
+<td>an agent's own schedule: wait for each fire, work out the next, check a spec</td>
+</tr>
+<tr>
 <td><code>wactorz.run</code>, <code>wactorz.serve</code></td>
 <td>start the system from a script, or on a running loop</td>
 </tr>
@@ -1199,8 +1300,8 @@ it refuses in its reply in the same way.</p>
 <td>a message to the person on a chat channel, with a choice; the pick comes back on the agent's topic (see <em>Messages from an agent</em> in the interfaces guide)</td>
 </tr>
 <tr>
-<td><code>ask_operator(text, options=[...], channel=..., user=..., timeout=..., label=..., context=...)</code>, <code>wait_for_answer</code>, <code>open_questions</code>, <code>on_operator_answer</code></td>
-<td>the same, waiting for the pick; a question outlives a restart, and with <code>label=</code> its answer becomes a label</td>
+<td><code>ask_operator(text, options=[...], channel=..., user=..., timeout=..., label=..., context=..., id=..., free_text=...)</code>, <code>wait_for_answer</code>, <code>close_question</code>, <code>questions</code>, <code>open_questions</code>, <code>on_operator_answer</code></td>
+<td>the same, waiting for the pick, or with <code>free_text=True</code> for words typed in the Inbox; a question outlives a restart, with <code>id=</code> is never asked twice, and with <code>label=</code> its answer becomes a label; <code>takes_words</code> says whether <code>free_text=True</code> may be asked here</td>
 </tr>
 <tr>
 <td><code>label(source, value, start=..., end=...)</code></td>
@@ -1220,7 +1321,7 @@ it refuses in its reply in the same way.</p>
 </tr>
 <tr>
 <td><code>wactorz.FunctionAgent</code></td>
-<td>the actor behind a decorated function: <code>call</code>, <code>options</code>, <code>log</code></td>
+<td>the actor behind a decorated function: <code>call</code>, <code>options</code>, <code>log</code>, <code>llm</code>, <code>llm_for</code></td>
 </tr>
 <tr>
 <td><code>wactorz.RuleConfig</code>, <code>RuleCondition</code>, <code>RuleAction</code>, <code>wactorz.RuleAgent</code></td>

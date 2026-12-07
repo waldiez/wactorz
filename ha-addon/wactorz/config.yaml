@@ -1,5 +1,5 @@
 name: Wactorz
-version: "0.8.0"
+version: "0.8.1"
 slug: wactorz
 description: Actor-model multi-agent AI framework — spawn, coordinate and monitor AI agents at runtime.
 url: https://github.com/waldiez/wactorz
@@ -78,6 +78,13 @@ options:
   # real OpenAI API, or point to any compatible proxy/provider for communication
   # with it — e.g. a LiteLLM proxy, Groq, Together, vLLM, or LM Studio.
   openai_url: ""
+
+  # Amazon Bedrock (set llm_provider: bedrock, and llm_model to a Bedrock model
+  # id such as eu.anthropic.claude-haiku-5-5). The AWS region it is called in,
+  # and AWS credentials: a Bedrock API key as llm_api_key, or this key pair.
+  bedrock_region: ""
+  aws_access_key_id: ""
+  aws_secret_access_key: ""
 
   # The key for everything that does not come through the panel: a published
   # port 8000 or 8888, and other add-ons on the Home Assistant network. Leave it
@@ -204,13 +211,16 @@ options:
 
 schema:
   api_key: password?
-  llm_provider: list(anthropic|ollama|openai|gemini|nim)
+  llm_provider: list(anthropic|ollama|openai|gemini|nim|bedrock)
   llm_model: str
   llm_api_key: password?
   llm_cost_limit_usd: float
   llm_cost_limit_period: list(daily|weekly|monthly)
   ollama_url: url
   openai_url: str?
+  bedrock_region: str?
+  aws_access_key_id: str?
+  aws_secret_access_key: password?
   mqtt_host: str
   mqtt_port: port
   mqtt_username: str?

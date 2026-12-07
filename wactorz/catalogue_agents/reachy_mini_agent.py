@@ -204,15 +204,44 @@ async def _do(fn, *args: Any, **kwargs: Any) -> Any:
     return await loop.run_in_executor(None, lambda: fn(*args, **kwargs))
 
 
-async def _motor_io(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Keep ownership of the motors until an in-flight SDK call actually returns."""
-    worker = asyncio.create_task(_do(fn, *args, **kwargs))
+def _check_motion_generation(state: dict[str, Any], generation: int) -> None:
+    if state.get("_motion_generation", 0) != generation or state.get("_stopping"):
+        raise RuntimeError("motion was stopped")
+
+
+def _run_motor_call(
+    state: dict[str, Any],
+    generation: int,
+    fn: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> Any:
+    # Executor saturation can leave the call queued after the operator stops motion.
+    _check_motion_generation(state, generation)
+    return fn(*args, **kwargs)
+
+
+async def _motor_io(agent: AgentAPI, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Keep the motor lease through the last SDK call, including cancellation."""
+    state = agent.state
+    generation = state.get("_command_generation", state.get("_motion_generation", 0))
+    worker = asyncio.create_task(_do(_run_motor_call, state, generation, fn, args, kwargs))
     try:
-        return await asyncio.shield(worker)
+        result = await asyncio.shield(worker)
     except asyncio.CancelledError:
-        # Cancelling an asyncio future does not stop the executor thread.
-        await asyncio.gather(worker, return_exceptions=True)
+        # Repeated cancellation must not release the lease while a thread is still moving.
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not worker.cancelled():
+            worker.exception()
         raise
+    _check_motion_generation(state, generation)
+    return result
 
 
 # Pollen's conversation app applies these XVF3800 values before opening its
@@ -3501,6 +3530,7 @@ async def _wake_quietly(agent):
     mini = agent.state["mini"]
     create_head_pose = agent.state["create_head_pose"]
     await _motor_io(
+        agent,
         mini.goto_target,
         head=create_head_pose(),
         antennas=list(_REST_ANTENNAS_RAD),
@@ -3648,6 +3678,7 @@ async def _dispatch(agent, cmd, payload, return_result=False):
             if cmd != "reconnect" and agent.state.get("motion_link_error"):
                 raise RuntimeError("motor link unavailable during recovery")
             agent.state["_command_motion"] = True
+            agent.state["_command_generation"] = agent.state.get("_motion_generation", 0)
             owns_motion = True
         if cmd in _MEDIA_COMMANDS and agent.state.get("media_unavailable"):
             # Said before anything starts: a conversation opened here would
@@ -3742,6 +3773,8 @@ async def _dispatch(agent, cmd, payload, return_result=False):
         else:
             raise ValueError(f"unknown cmd: {cmd}")
 
+        if owns_motion:
+            _check_motion_generation(agent.state, agent.state["_command_generation"])
         ack = {"ok": True, "cmd": cmd, "duration_s": round(time.time() - started, 3)}
         if isinstance(result, dict):
             ack.update(result)
@@ -3790,6 +3823,7 @@ async def _dispatch(agent, cmd, payload, return_result=False):
             return err
     finally:
         if owns_motion:
+            agent.state.pop("_command_generation", None)
             agent.state["_command_motion"] = False
 
 
@@ -3834,7 +3868,7 @@ async def _ensure_motors_enabled(agent):
     if not callable(fn):
         return False
     try:
-        await _motor_io(fn)
+        await _motor_io(agent, fn)
         agent.state["motors_enabled"] = True
         return True
     except Exception as e:
@@ -3858,7 +3892,7 @@ async def _motors(agent, payload: dict[str, Any]) -> dict[str, Any]:
     fn = getattr(mini, "enable_motors" if on else "disable_motors", None)
     if not callable(fn):
         raise RuntimeError("SDK has no motor enable/disable")
-    await _motor_io(fn)
+    await _motor_io(agent, fn)
     agent.state["motors_enabled"] = on
     return {
         "motors_enabled": on,
@@ -3888,7 +3922,7 @@ async def _diag(agent, payload):
 
     # ---- Daemon status: the version is the key signal ----
     try:
-        st = await _motor_io(mini.client.get_status)
+        st = await _motor_io(agent, mini.client.get_status)
         info["daemon_version"] = getattr(st, "version", None)
         info["daemon_wlan_ip"] = getattr(st, "wlan_ip", None)
         info["daemon_no_media"] = getattr(st, "no_media", None)
@@ -3907,15 +3941,19 @@ async def _diag(agent, payload):
     try:
         await _ensure_motors_enabled(agent)
         create_head_pose = agent.state["create_head_pose"]
-        before = _positions(await _motor_io(mini.get_current_joint_positions))
-        await _motor_io(mini.goto_target, head=create_head_pose(yaw=15, degrees=True), duration=0.6)
+        before = _positions(await _motor_io(agent, mini.get_current_joint_positions))
+        await _motor_io(
+            agent, mini.goto_target, head=create_head_pose(yaw=15, degrees=True), duration=0.6
+        )
         await asyncio.sleep(0.9)
-        after = _positions(await _motor_io(mini.get_current_joint_positions))
+        after = _positions(await _motor_io(agent, mini.get_current_joint_positions))
         delta = max((abs(a - b) for a, b in zip(after, before, strict=False)), default=0.0)
         info["joint_delta_max_rad"] = round(delta, 4)
         info["moved"] = delta > 0.01
         # Re-centre.
-        await _motor_io(mini.goto_target, head=create_head_pose(yaw=0, degrees=True), duration=0.6)
+        await _motor_io(
+            agent, mini.goto_target, head=create_head_pose(yaw=0, degrees=True), duration=0.6
+        )
     except Exception as e:
         info["motion_test_error"] = str(e)
 
@@ -3962,6 +4000,7 @@ async def _sleep_impl(agent: AgentAPI) -> dict[str, Any]:
         try:
             # Head droops down slowly
             await _motor_io(
+                agent,
                 mini.goto_target,
                 head=create_head_pose(pitch=25, degrees=True),
                 antennas=np.deg2rad([-30, -30]),
@@ -4013,7 +4052,7 @@ async def _pose(agent, payload):
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _motor_io(mini.goto_target, **kw)
+            await _motor_io(agent, mini.goto_target, **kw)
             if by_degrees is not None:
                 agent.state["_facing_body_yaw_deg"] = by_degrees
         finally:
@@ -4060,7 +4099,7 @@ async def _antennas(agent, payload):
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _motor_io(mini.goto_target, **kw)
+            await _motor_io(agent, mini.goto_target, **kw)
         finally:
             agent.state["busy"] = False
     # angles is [right, left] by this point, in whatever unit the payload used.
@@ -4083,7 +4122,7 @@ async def _look_at(agent, payload):
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _motor_io(fn, x, y, z, duration=duration)
+            await _motor_io(agent, fn, x, y, z, duration=duration)
         finally:
             agent.state["busy"] = False
     # An IK aim leaves the head somewhere with no pose-space name, so life stops
@@ -4105,7 +4144,7 @@ async def _look_pixel(agent, payload) -> dict[str, dict[str, int]]:
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _motor_io(fn, u, v, duration=duration)
+            await _motor_io(agent, fn, u, v, duration=duration)
         finally:
             agent.state["busy"] = False
     return {"pixel": {"u": u, "v": v}}
@@ -4119,7 +4158,7 @@ async def _current_body_yaw_deg(agent) -> float:
     if not callable(getter):
         return fallback
     try:
-        positions = await _motor_io(getter)
+        positions = await _motor_io(agent, getter)
         head = positions[0] if isinstance(positions, (tuple, list)) and positions else None
         if head is not None and len(head):
             value = float(agent.state["np"].rad2deg(float(head[0])))
@@ -4151,7 +4190,7 @@ async def _face_body(agent, target_degrees, payload=None):
             goto_joints = getattr(mini, "goto_joint_positions", None)
             getter = getattr(mini, "get_current_joint_positions", None)
             if callable(goto_joints) and callable(getter):
-                positions = await _motor_io(getter)
+                positions = await _motor_io(agent, getter)
                 head = positions[0] if isinstance(positions, (tuple, list)) else None
                 joints = (
                     np.asarray(head, dtype=float).reshape(-1)
@@ -4163,6 +4202,7 @@ async def _face_body(agent, target_degrees, payload=None):
             if len(joints) >= 7:
                 joints[0] = float(np.deg2rad(target))
                 await _motor_io(
+                    agent,
                     goto_joints,
                     head_joint_positions=joints.tolist(),
                     duration=duration,
@@ -4172,6 +4212,7 @@ async def _face_body(agent, target_degrees, payload=None):
                 # interpolation. These may still redistribute some yaw.
                 create_head_pose = agent.state["create_head_pose"]
                 await _motor_io(
+                    agent,
                     mini.goto_target,
                     head=create_head_pose(yaw=target, degrees=True),
                     body_yaw=float(np.deg2rad(target)),
@@ -4321,6 +4362,7 @@ async def _gesture(agent, payload: dict[str, Any]) -> dict[str, Any]:
                 if generation != agent.state.get("_motion_generation", 0):
                     raise RuntimeError("motion was stopped")
                 await _motor_io(
+                    agent,
                     mini.goto_target,
                     head=create_head_pose(yaw=yaw, pitch=pitch, roll=roll, degrees=True),
                     antennas=np.deg2rad([right, left]),
@@ -4403,11 +4445,11 @@ async def _emotion_impl(agent: AgentAPI, payload: dict[str, Any]) -> dict[str, A
         raise ValueError("emotion requires {'name': '<clip-name>'}")
     mini = agent.state["mini"]
     initial_goto = float(payload.get("initial_goto_duration", 1.0))
-    clip = await _motor_io(moves.get, name)
+    clip = await _motor_io(agent, moves.get, name)
     async with agent.state["motion_lock"]:
         agent.state["busy"] = True
         try:
-            await _motor_io(mini.play_move, clip, initial_goto_duration=initial_goto)
+            await _motor_io(agent, mini.play_move, clip, initial_goto_duration=initial_goto)
         finally:
             agent.state["busy"] = False
     # A recorded clip ends wherever its last frame put him; nothing here can say
@@ -4442,7 +4484,7 @@ async def _set_pose(agent, payload):
         by = float(payload["body_yaw"])
         kw["body_yaw"] = float(np.deg2rad(by)) if payload.get("body_yaw_degrees", True) else by
     async with agent.state["motion_lock"]:
-        await _motor_io(mini.set_target, **kw)
+        await _motor_io(agent, mini.set_target, **kw)
     if any(k in payload for k in ("x", "y", "z", "roll", "pitch", "yaw")):
         _note_base_pose(
             agent,
@@ -5067,7 +5109,7 @@ async def _life_apply(agent, offsets, antenna_offsets):
         if lock.locked() or agent.state.get("_command_motion") or agent.state.get("_stopping"):
             return
         async with lock:
-            await _motor_io(setter, **kw)
+            await _motor_io(agent, setter, **kw)
     except Exception as exc:
         _note_motion_link_failure(agent, exc)
         raise
@@ -5264,6 +5306,7 @@ async def _play_attract_beat(agent, name):
                 ):
                     return False
                 await _motor_io(
+                    agent,
                     mini.goto_target,
                     head=create_head_pose(
                         yaw=yaw * scale, pitch=pitch * scale, roll=roll * scale, degrees=True
@@ -6378,18 +6421,24 @@ async def _wake_up(agent):
     """
     mini = agent.state["mini"]
     if not agent.state.get("media_unavailable"):
-        await _do(mini.wake_up)
+        await _motor_io(agent, mini.wake_up)
         return
     create_head_pose = agent.state["create_head_pose"]
-    await _do(
-        mini.goto_target, head=create_head_pose(), antennas=list(_REST_ANTENNAS_RAD), duration=2.0
+    await _motor_io(
+        agent,
+        mini.goto_target,
+        head=create_head_pose(),
+        antennas=list(_REST_ANTENNAS_RAD),
+        duration=2.0,
     )
     try:
         await _play_daemon_sound(agent, "wake_up.wav")
     except Exception as e:
         await agent.log(f"wake chime not played: {e}", level="warning")
-    await _do(mini.goto_target, head=create_head_pose(roll=20, degrees=True), duration=0.2)
-    await _do(mini.goto_target, head=create_head_pose(), duration=0.2)
+    await _motor_io(
+        agent, mini.goto_target, head=create_head_pose(roll=20, degrees=True), duration=0.2
+    )
+    await _motor_io(agent, mini.goto_target, head=create_head_pose(), duration=0.2)
 
 
 async def _play_daemon_sound(agent, sound):
@@ -7917,7 +7966,7 @@ async def _conversation_idle_antenna_target(agent, left, right):
     ):
         return
     async with lock:
-        await _do(fn, antennas=np.deg2rad([right, left]))
+        await _motor_io(agent, fn, antennas=np.deg2rad([right, left]))
 
 
 def _cancel_conversation_idle_motion(session):

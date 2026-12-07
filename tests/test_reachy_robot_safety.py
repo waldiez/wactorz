@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import numpy as np
+
 from wactorz.catalogue_agents.reachy_mini_agent import AGENT_CODE
 
 NS = {}
@@ -332,13 +334,39 @@ async def test_cancelled_motor_owner_keeps_lease_until_its_sdk_worker_finishes()
         entered.set()
         assert finish.wait(3)
 
-    task = asyncio.create_task(NS["_motor_io"](slow_sdk))
+    task = asyncio.create_task(NS["_motor_io"](FakeAgent(), slow_sdk))
     try:
         assert await asyncio.to_thread(entered.wait, 2)
-        task.cancel()
-        await asyncio.sleep(0)
-        assert not task.done()
+        for _ in range(2):
+            task.cancel()
+            await asyncio.sleep(0)
+            assert not task.done()
     finally:
         finish.set()
         await asyncio.gather(task, return_exceptions=True)
     assert task.cancelled()
+
+
+async def test_stop_during_heading_read_prevents_a_late_turn_target() -> None:
+    entered, finish = threading.Event(), threading.Event()
+
+    def positions() -> tuple[list[int], list[int]]:
+        entered.set()
+        assert finish.wait(3)
+        return [0] * 7, []
+
+    mini = types.SimpleNamespace(
+        get_current_joint_positions=positions, goto_joint_positions=mock.Mock()
+    )
+    agent = FakeAgent(mini)
+    agent.state.update(motion_lock=asyncio.Lock(), np=np)
+    task = asyncio.create_task(NS["_dispatch"](agent, "turn", {"angle": 25}, True))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        with mock.patch.dict(NS, {"_stop_audio": mock.AsyncMock()}):
+            assert (await NS["_dispatch"](agent, "stop", {}, True))["ok"]
+    finally:
+        finish.set()
+    result = await asyncio.wait_for(task, 2)
+    assert not result["ok"] and "stopped" in result["error"]
+    mini.goto_joint_positions.assert_not_called()

@@ -65,44 +65,17 @@ Where Wactorz runs decides what Reachy can do:
 
 | Wactorz runs on… | What works |
 |---|---|
-| Windows or macOS | Everything. The robot SDK brings the media libraries it needs. |
-| Linux | Movement and speech, after the preparation in [Linux](#linux). Listening, conversation and the camera also need GStreamer's WebRTC plugin, which Linux distributions do not package. |
-| Docker, or the Home Assistant add-on | **Not supported yet.** Their images cannot install the robot SDK. |
+| Windows x64 | SDK and mock-daemon workflows verified with Python 3.13. |
+| Linux | The Ultra image includes the SDK and media plugin. Native installs need the same GStreamer elements. |
+| macOS | Upstream provides media dependencies. Native validation is pending. |
+| Home Assistant Ultra | Named robot host and masked Deepgram options. Supervisor and real-robot validation are pending. |
 
 To restart Wactorz, which a first install asks for once, stop it with `Ctrl+C` and start
 it again.
 
 ### Linux
 
-The robot SDK compiles part of itself on Linux, so install the build tools and GStreamer
-first. On Debian or Ubuntu:
-
-```bash
-sudo apt install python3-venv python3-dev build-essential pkg-config \
-  libcairo2-dev libgirepository1.0-dev \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-  gstreamer1.0-nice gstreamer1.0-libav \
-  gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gst-plugins-bad-1.0
-```
-
-Run Wactorz with **Python 3.11 to 3.13**. The SDK needs a version of PyGObject that
-does not work on Python 3.14, which is the default on Ubuntu 26.04; there, create the
-virtual environment with an older Python and with pip in it, for example:
-
-```bash
-uv venv --seed -p 3.13 venv
-venv/bin/pip install 'wactorz[anthropic,reachy]'
-```
-
-Without `--seed` the environment has no pip; install with `uv pip install` instead, and
-Wactorz uses `uv` for any later installs as long as it is on the `PATH` of the shell that
-starts Wactorz.
-
-Wactorz then connects without Reachy's camera and microphone, and says so. Movement and
-speech work; listening, conversation and the camera stay off until GStreamer's WebRTC
-plugin (gst-plugins-rs) is installed, which means building it from source.
-
-This was tested on Ubuntu 26.04 with Python 3.13 and a Reachy Mini Wireless.
+Use Python 3.13. Follow the [Linux installation and media check](https://github.com/waldiez/wactorz/blob/dev/docs/reachy/installation.md#linux) or the [Ultra container instructions](https://github.com/waldiez/wactorz/blob/dev/docs/reachy/installation.md#docker-and-home-assistant).
 
 ## Quick start
 
@@ -141,8 +114,7 @@ In the dashboard chat, send:
 ```
 
 **Installed with the `reachy` extra:** the chat answers "reachy-mini spawned and running".
-Go on to step 3. The first start takes up to a minute longer while the robot SDK downloads
-Reachy's gesture library, once.
+Go on to step 3. Built-in gestures work without a gesture download.
 
 **Installed without it:** Wactorz installs Reachy's packages first. This is what you will
 see in chat:
@@ -163,8 +135,7 @@ see in chat:
      names each package and pip's error. Fix the cause it names, usually the network, then
      send `@catalog spawn reachy-mini` again. Packages that did install are kept.
 
-Later spawns and restarts skip the install. The first start after it takes up to a
-minute longer while the robot SDK downloads Reachy's gesture library, once.
+Later spawns and restarts skip the install. To cache recorded moves, request `list emotions` once while online.
 
 ### 3. Check the connection
 
@@ -201,11 +172,7 @@ a speech recognition service. The default is Deepgram, a hosted service; voice a
 sent to it.
 
 1. Sign up at [console.deepgram.com](https://console.deepgram.com) and create an API key.
-2. Put it in the `.env` file Wactorz reads, then restart Wactorz:
-
-   ```dotenv
-   DEEPGRAM_API_KEY=your-key-here
-   ```
+2. Set `DEEPGRAM_API_KEY` privately in the Wactorz environment, or use the masked `deepgram_api_key` setting in Home Assistant Ultra. Restart Wactorz.
 
 3. Try one question, then a conversation:
 
@@ -242,7 +209,7 @@ To keep audio on your own computer instead, use the local recognizer described i
 | Reachy talks but does not move | Close the Reachy Mini control app, then send `@reachy-mini reconnect`. |
 | Reachy's voice is quiet | Install ffmpeg, see [make Reachy's voice louder](#optional-make-reachys-voice-louder-with-ffmpeg), or say `presenter mode`. |
 | Voice input says `DEEPGRAM_API_KEY` is required | Do [step 5](#5-optional-talk-to-reachy). |
-| "Reachy is connected without its camera and microphone…" | Expected on Linux: movement and speech work. See [Linux](#linux). |
+| "Reachy is connected without its camera and microphone…" | Install the missing media plugin. Movement and daemon speech are available. See [Linux](#linux). |
 | The Wactorz log shows `ERROR … No Reachy Mini Audio USB device found!` at startup | Harmless on Reachy Mini Wireless: the robot SDK first looks for the Lite's USB audio. |
 | Reachy stops talking in the middle of a sentence | Check the Wactorz log at that moment for `Reachy motor link is down`, and report it with the lines around it. |
 
@@ -493,8 +460,10 @@ topic: custom/reachy/cmd/ask_voice
 payload: {"duration": 5}
 ~~~
 
-`ask_voice` remains one-shot. There is deliberately no always-on microphone or wake
-word.
+`ask_voice` records one turn. For optional local keyword activation, install the
+`reachy-wake` extra, configure speech recognition and type `enable hey reachy`.
+Say “Hey Reachy”, pause, and give one command. Use `disable hey reachy` to disarm.
+The detector is off by default.
 The default backend is hosted Deepgram Nova-3. It needs an API key, see
 [step 5](#5-optional-talk-to-reachy). `ask_voice` uploads one bounded WAV clip; conversation mode streams Reachy's
 WebRTC microphone as mono PCM while the user speaks:
@@ -502,7 +471,6 @@ WebRTC microphone as mono PCM while the user speaks:
 ~~~bash
 # Hosted default
 pip install 'deepgram-sdk>=3,<4'
-DEEPGRAM_API_KEY=...
 REACHY_STT_BACKEND=deepgram
 REACHY_STT_MODEL=nova-3
 

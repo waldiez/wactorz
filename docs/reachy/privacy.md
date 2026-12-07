@@ -5,12 +5,12 @@ page says plainly what is recorded, where it goes, and what is kept. It describe
 software's behaviour; it is not a legal assessment, and it does not make any deployment
 compliant with GDPR or any other regulation by itself.
 
-## The microphone is off unless asked
+## When the microphone is active
 
-- Reachy never listens on its own. There is **no wake word** and no always-on recording.
-- The microphone records only during:
+- Wake-word listening is off by default. When enabled, PocketSphinx continuously checks local microphone frames for the configured phrase and discards them. A match opens one voice turn for the configured speech recognizer. Playback and manual recording suspend the detector.
+- Audio for speech recognition or a requested recording is captured during:
   - `listen` / `listen and ask Wactorz`: one bounded clip (5 seconds by default, at most 30);
-  - a conversation started with `start conversation`, until it ends;
+  - a conversation started with `start conversation`, or one turn after an enabled wake phrase;
   - the optional interruption check during a conversation started "with interruption".
 - `doa` reads the direction a sound came from without recording.
 

@@ -64,6 +64,19 @@ and says what is missing instead of listening.
 The dashboard microphone is outside this robot integration. Use Reachy's own
 microphone commands or type in chat. No general `/api/stt` endpoint is added.
 
+### Local wake phrase
+
+Install the `reachy-wake` extra alongside `reachy`. For a locked clone, add
+`--extra reachy-wake` to the usual sync command. Ultra includes both.
+Set `REACHY_WAKE_WORD=on` to arm on connection or type `enable hey reachy`.
+Use `disable hey reachy` to disarm. The default is off.
+`REACHY_WAKE_PHRASE` accepts one to six words from the bundled English
+dictionary, including Reachy. A microphone and a configured command recognizer
+are required. The wake detector runs offline. Say “Hey Reachy”, pause, then
+give one command. Silence closes the resulting turn after eight seconds.
+`health` reports whether the detector is armed. The MQTT command equivalents
+are `wake_word_start` and `wake_word_stop`. Manual push-to-talk remains available.
+
 ### Conversation tuning
 
 Passed as fields of `{"cmd": "conversation_start", ...}`. Defaults suit a quiet room.

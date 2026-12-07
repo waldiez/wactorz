@@ -217,45 +217,27 @@ package approval flow, then restart if requested. Saved runtime state is retaine
 </thead>
 <tbody>
 <tr>
-<td>Windows or macOS</td>
-<td>Everything. The robot SDK brings the media libraries it needs.</td>
+<td>Windows x64</td>
+<td>SDK and mock-daemon workflows verified with Python 3.13.</td>
 </tr>
 <tr>
 <td>Linux</td>
-<td>Movement and speech, after the preparation in <a href="#linux">Linux</a>. Listening, conversation and the camera also need GStreamer's WebRTC plugin, which Linux distributions do not package.</td>
+<td>The Ultra image includes the SDK and media plugin. Native installs need the same GStreamer elements.</td>
 </tr>
 <tr>
-<td>Docker, or the Home Assistant add-on</td>
-<td><strong>Not supported yet.</strong> Their images cannot install the robot SDK.</td>
+<td>macOS</td>
+<td>Upstream provides media dependencies. Native validation is pending.</td>
+</tr>
+<tr>
+<td>Home Assistant Ultra</td>
+<td>Named robot host and masked Deepgram options. Supervisor and real-robot validation are pending.</td>
 </tr>
 </tbody>
 </table>
 <p>To restart Wactorz, which a first install asks for once, stop it with <code>Ctrl+C</code> and start
 it again.</p>
 <h3 id="linux">Linux</h3>
-<p>The robot SDK compiles part of itself on Linux, so install the build tools and GStreamer
-first. On Debian or Ubuntu:</p>
-<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>python3-venv<span class="w"> </span>python3-dev<span class="w"> </span>build-essential<span class="w"> </span>pkg-config<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>libcairo2-dev<span class="w"> </span>libgirepository1.0-dev<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>gstreamer1.0-plugins-base<span class="w"> </span>gstreamer1.0-plugins-good<span class="w"> </span>gstreamer1.0-plugins-bad<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>gstreamer1.0-nice<span class="w"> </span>gstreamer1.0-libav<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>gir1.2-gstreamer-1.0<span class="w"> </span>gir1.2-gst-plugins-base-1.0<span class="w"> </span>gir1.2-gst-plugins-bad-1.0
-</code></pre></div>
-
-<p>Run Wactorz with <strong>Python 3.11 to 3.13</strong>. The SDK needs a version of PyGObject that
-does not work on Python 3.14, which is the default on Ubuntu 26.04; there, create the
-virtual environment with an older Python and with pip in it, for example:</p>
-<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>venv<span class="w"> </span>--seed<span class="w"> </span>-p<span class="w"> </span><span class="m">3</span>.13<span class="w"> </span>venv
-venv/bin/pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'wactorz[anthropic,reachy]'</span>
-</code></pre></div>
-
-<p>Without <code>--seed</code> the environment has no pip; install with <code>uv pip install</code> instead, and
-Wactorz uses <code>uv</code> for any later installs as long as it is on the <code>PATH</code> of the shell that
-starts Wactorz.</p>
-<p>Wactorz then connects without Reachy's camera and microphone, and says so. Movement and
-speech work; listening, conversation and the camera stay off until GStreamer's WebRTC
-plugin (gst-plugins-rs) is installed, which means building it from source.</p>
-<p>This was tested on Ubuntu 26.04 with Python 3.13 and a Reachy Mini Wireless.</p>
+<p>Use Python 3.13. Follow the <a href="https://github.com/waldiez/wactorz/blob/dev/docs/reachy/installation.md#linux">Linux installation and media check</a> or the <a href="https://github.com/waldiez/wactorz/blob/dev/docs/reachy/installation.md#docker-and-home-assistant">Ultra container instructions</a>.</p>
 <h2 id="quick-start">Quick start</h2>
 <p>This path gets the robot moving from the Wactorz dashboard. Start with text commands;
 voice comes last and is optional.</p>
@@ -284,8 +266,7 @@ voice comes last and is optional.</p>
 </code></pre></div>
 
 <p><strong>Installed with the <code>reachy</code> extra:</strong> the chat answers "reachy-mini spawned and running".
-Go on to step 3. The first start takes up to a minute longer while the robot SDK downloads
-Reachy's gesture library, once.</p>
+Go on to step 3. Built-in gestures work without a gesture download.</p>
 <p><strong>Installed without it:</strong> Wactorz installs Reachy's packages first. This is what you will
 see in chat:</p>
 <ol>
@@ -305,8 +286,7 @@ see in chat:</p>
      names each package and pip's error. Fix the cause it names, usually the network, then
      send <code>@catalog spawn reachy-mini</code> again. Packages that did install are kept.</li>
 </ol>
-<p>Later spawns and restarts skip the install. The first start after it takes up to a
-minute longer while the robot SDK downloads Reachy's gesture library, once.</p>
+<p>Later spawns and restarts skip the install. To cache recorded moves, request <code>list emotions</code> once while online.</p>
 <h3 id="3-check-the-connection">3. Check the connection</h3>
 <p>Send:</p>
 <div class="highlight"><pre><span></span><code>@reachy-mini health
@@ -332,12 +312,12 @@ a speech recognition service. The default is Deepgram, a hosted service; voice a
 sent to it.</p>
 <ol>
 <li>Sign up at <a href="https://console.deepgram.com">console.deepgram.com</a> and create an API key.</li>
-<li>Put it in the <code>.env</code> file Wactorz reads, then restart Wactorz:</li>
-</ol>
-<p><code>dotenv
-   DEEPGRAM_API_KEY=your-key-here</code></p>
-<ol>
-<li>Try one question, then a conversation:</li>
+<li>
+<p>Set <code>DEEPGRAM_API_KEY</code> privately in the Wactorz environment, or use the masked <code>deepgram_api_key</code> setting in Home Assistant Ultra. Restart Wactorz.</p>
+</li>
+<li>
+<p>Try one question, then a conversation:</p>
+</li>
 </ol>
 <p><code>text
    @reachy-mini listen and ask Wactorz
@@ -402,7 +382,7 @@ sent to it.</p>
 </tr>
 <tr>
 <td>"Reachy is connected without its camera and microphone…"</td>
-<td>Expected on Linux: movement and speech work. See <a href="#linux">Linux</a>.</td>
+<td>Install the missing media plugin. Movement and daemon speech are available. See <a href="#linux">Linux</a>.</td>
 </tr>
 <tr>
 <td>The Wactorz log shows <code>ERROR … No Reachy Mini Audio USB device found!</code> at startup</td>
@@ -621,14 +601,15 @@ returns the answer to chat, and speaks it through Reachy:</p>
 <span class="err">payload</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"duration"</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">}</span>
 </code></pre></div>
 
-<p><code>ask_voice</code> remains one-shot. There is deliberately no always-on microphone or wake
-word.
+<p><code>ask_voice</code> records one turn. For optional local keyword activation, install the
+<code>reachy-wake</code> extra, configure speech recognition and type <code>enable hey reachy</code>.
+Say “Hey Reachy”, pause, and give one command. Use <code>disable hey reachy</code> to disarm.
+The detector is off by default.
 The default backend is hosted Deepgram Nova-3. It needs an API key, see
 <a href="#5-optional-talk-to-reachy">step 5</a>. <code>ask_voice</code> uploads one bounded WAV clip; conversation mode streams Reachy's
 WebRTC microphone as mono PCM while the user speaks:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Hosted default</span>
 pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'deepgram-sdk&gt;=3,&lt;4'</span>
-<span class="nv">DEEPGRAM_API_KEY</span><span class="o">=</span>...
 <span class="nv">REACHY_STT_BACKEND</span><span class="o">=</span>deepgram
 <span class="nv">REACHY_STT_MODEL</span><span class="o">=</span>nova-3
 

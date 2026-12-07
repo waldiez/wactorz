@@ -12,7 +12,7 @@ Help works even when the robot is disconnected.
 
 1. **Fixed phrases** run immediately without a language model: `wake up`, `nod`,
    `look left`, `take a photo`, `stop talking`, `start conversation`, and the others below.
-2. **Other robot or home requests** ("look up slowly and wiggle your antennas") are turned
+2. **Other robot or home requests** ("do a happy gesture") are turned
    into robot commands by the language model.
 3. **Everything else** (conversation, weather, Home Assistant questions) goes to Wactorz's
    main agent. Reachy speaks its answer and the full text appears in the chat.
@@ -37,8 +37,9 @@ flag cannot grant those capabilities.
 | `turn left` / `turn right 90 degrees` | The body rotates; 45 degrees unless you give an angle. |
 | `turn around`, `face me` | Turns to face away, and back. |
 | `nod`, `shake your head`, `dance`, `wiggle your antennas`, `look curious` | Built-in gestures. |
+| `nod and dance` / `turn right 25 degrees then nod` | Runs each supported step in order. An ambiguous or unsupported sequence asks for clarification before motion. |
 | `do a happy gesture`, `act sleepy` | Planned by the language model from smaller moves. |
-| `stop` | Stops speaking. The structured command `{"cmd": "stop"}` also holds the head where it is. |
+| `stop` | Stops a running foreground motion and speech. At rest it silences speech. The structured command `{"cmd": "stop"}` also holds the head where it is. |
 | `enable motors` / `go limp` | Motor power on, or off so the head can be posed by hand. |
 
 Head and body angles are limited in the code to the robot's safe range whatever is asked.
@@ -74,6 +75,8 @@ Reachy speaks English and Greek, choosing a suitable voice for the text. Emoji, 
 formatting are shown in the chat but not read aloud.
 
 ## Voice input
+
+**Wake phrase.** With the optional detector installed, type `enable hey reachy`. Say “Hey Reachy”, pause, and give one command. Use `disable hey reachy` to return to manual activation. See [configuration](configuration.md#local-wake-phrase) to change the phrase or enable it at startup.
 
 Voice input needs speech recognition set up (see
 [Getting started › step 8](getting-started.md#8-optional-talk-to-reachy-by-voice)).

@@ -11,7 +11,7 @@ commands into a terminal and editing a text file.
 | Item | Notes |
 | --- | --- |
 | A Reachy Mini | **Wireless** (Wi-Fi) or **Lite** (USB). Charged or plugged in. |
-| A computer to run Wactorz | **Windows or macOS** for every feature. Linux works for movement and speech; see [Installation › Linux](installation.md#linux) for what is missing there. |
+| A computer to run Wactorz | Windows or a Linux host with the media dependencies. See [platform evidence](installation.md#platform-evidence) for macOS and container validation. |
 | Python 3.11 to 3.13 | 3.13 is what the robot SDK is tested with. On Linux, 3.14 does not work yet. |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Installs the exact, tested versions of every package. |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | Only to run the message broker (Mosquitto) Wactorz needs. Any Mosquitto 2.x broker works instead. |
@@ -19,15 +19,14 @@ commands into a terminal and editing a text file.
 | Internet access | Reachy's voice is synthesized by an online service (Microsoft Edge text-to-speech). |
 | *(Optional)* A [Deepgram](https://console.deepgram.com) API key | Only to talk **to** Reachy by voice. A fully local alternative exists. |
 
-> **Not supported:** running Reachy from the Wactorz Docker image or the Home Assistant
-> add-on. Run Wactorz directly on the computer, as below.
+> For a container or add-on deployment, see [Docker and Home Assistant](installation.md#docker-and-home-assistant).
 
 ## 1. Install Wactorz with Reachy's packages
 
 ```bash
 git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
-uv sync --locked --extra anthropic --extra reachy
+uv sync --python 3.13 --locked --extra anthropic --extra reachy
 ```
 
 Replace `anthropic` with `openai`, `google` or `nim` if you use that provider; Ollama needs
@@ -113,8 +112,7 @@ In the dashboard chat, send:
 @catalog spawn reachy-mini
 ```
 
-The reply should be **"reachy-mini spawned and running"**. The very first start takes up
-to a minute longer while the robot SDK downloads Reachy's library of recorded gestures.
+The reply should be **"reachy-mini spawned and running"**. Basic gestures are built in. Request `list emotions` once while online to cache the optional recorded moves.
 
 Check the link:
 
@@ -152,11 +150,7 @@ keep audio on your computer instead, see
 [Configuration › Speech recognition](configuration.md#speech-recognition).
 
 1. Create an API key at [console.deepgram.com](https://console.deepgram.com).
-2. Add it to `.env`:
-
-   ```dotenv
-   DEEPGRAM_API_KEY=your-deepgram-key
-   ```
+2. Set `DEEPGRAM_API_KEY` privately in the Wactorz environment.
 
 3. Restart Wactorz (`Ctrl+C` in its terminal, then `uv run --no-sync wactorz` again).
    Reachy comes back by itself.

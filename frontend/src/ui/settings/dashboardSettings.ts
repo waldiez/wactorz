@@ -35,18 +35,18 @@ function tabEntries(extraViews: { key: View; label: string; icon: IconName }[]):
     ].map(({ key, label, icon }) => ({ key, label, icon }));
 }
 
-/** Settings as the dashboard has it: the spend limit first, where `#/settings` has always opened, then this browser's own. */
+/** Settings as the dashboard has it: each section lists itself under its heading (`SettingsView`). */
 export function dashboardSettings(host: DashboardSettingsHost): SettingsView {
     return new SettingsView([
-        host.budget,
+        appearanceSection(),
+        avatarsSection(),
         tabsSection({
             tabs: () => tabEntries(host.extraViews()),
             haConfigured: () => host.haConfigured(),
             changed: () => host.tabsChanged(),
         }),
-        appearanceSection(),
-        avatarsSection(),
         noticesSection(),
         soundSection(),
+        host.budget,
     ]);
 }

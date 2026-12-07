@@ -149,7 +149,7 @@ describe("CardDashboard and the address", () => {
 
         open();
 
-        expect(byRole(document, "region", "Budget")).toBeTruthy();
+        expect(byRole(document, "region", "Theme")).toBeTruthy();
         // An extension's section may register after the address was read; it opens then.
         expect(changes.at(-1)).toEqual({ view: "settings", path: ["nowhere"] });
     });

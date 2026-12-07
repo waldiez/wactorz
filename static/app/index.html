@@ -56,7 +56,9 @@
       try {
         var theme = localStorage.getItem("wactorz.theme");
         if (theme === "system") {
-          theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+          theme = matchMedia("(prefers-color-scheme: light)").matches
+            ? localStorage.getItem("wactorz.theme.light") || "cloud"
+            : localStorage.getItem("wactorz.theme.dark") || "navy";
         }
         if (theme && /^[a-z-]+$/.test(theme)) {
           document.documentElement.dataset.theme = theme;
@@ -65,8 +67,8 @@
         /* no storage: the default theme */
       }
     </script>
-    <script type="module" crossorigin src="./assets/index-CjHOqQzZ.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CpUTk1MB.css">
+    <script type="module" crossorigin src="./assets/index-CzbumxRw.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-5UYO5bwv.css">
   </head>
   <body>
     <!-- CSP note: inline scripts are allowed only because the monitor server stamps

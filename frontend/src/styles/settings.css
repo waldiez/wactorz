@@ -304,6 +304,173 @@
   cursor: pointer;
 }
 
+/* A row whose control needs the width: it goes under the words, not beside them. */
+.af-setting-row-stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+.af-setting-row-stacked .af-setting-control {
+  display: block;
+  max-width: none;
+}
+
+/* ── Themes ─────────────────────────────────────────────────── */
+/* A tile per theme, drawn in that theme: its preview carries the theme's name in
+   data-theme, so every colour below is the previewed theme's token, never one
+   written here. The ring that marks the chosen tile is the page's own. */
+.af-theme-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+.af-theme-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 2px solid var(--af-line);
+  cursor: pointer;
+}
+.af-theme-tile:hover {
+  border-color: var(--af-line-strong);
+}
+.af-theme-tile:has(input:checked) {
+  border-color: var(--af-info-emphasis);
+}
+.af-theme-tile:has(input:focus-visible) {
+  outline: 2px solid var(--af-focus);
+  outline-offset: 2px;
+}
+.af-theme-tile input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.af-theme-name {
+  padding: 0 4px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--af-text);
+}
+.af-theme-preview {
+  display: flex;
+  height: 84px;
+  border-radius: 8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.af-theme-base {
+  display: flex;
+  flex: 1;
+}
+.af-theme-face {
+  display: flex;
+  flex: 1;
+  background: var(--af-bg);
+}
+.af-theme-side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 22px;
+  padding: 9px 5px;
+  box-sizing: border-box;
+  background: var(--af-surface-bar);
+  border-right: 1px solid var(--af-line);
+}
+.af-theme-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 8px;
+  min-width: 0;
+}
+.af-theme-bar {
+  display: block;
+  flex: 1;
+  height: 4px;
+  max-height: 4px;
+  border-radius: 2px;
+  background: var(--af-text-dim);
+}
+.af-theme-bar-strong {
+  flex: none;
+  width: 45%;
+  background: var(--af-text);
+}
+.af-theme-bar-accent {
+  flex: none;
+  background: var(--af-info-emphasis);
+}
+.af-theme-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 5px;
+  background: var(--af-card-from);
+  border: 1px solid var(--af-info-line);
+}
+.af-theme-chip {
+  flex: none;
+  width: 14px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--af-info-emphasis);
+}
+.af-theme-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.af-theme-dot-success {
+  background: var(--af-success-solid);
+}
+.af-theme-dot-warning {
+  background: var(--af-warning-solid);
+}
+.af-theme-dot-danger {
+  background: var(--af-danger-solid);
+}
+.af-theme-system-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.af-theme-system-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.af-theme-system-caption {
+  font-size: 11px;
+  color: var(--af-text-soft);
+}
+
+/* The list's headings: what its sections are about, the server's last. */
+.af-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.af-settings-group + .af-settings-group {
+  margin-top: 8px;
+}
+.af-settings-group-label {
+  padding: 6px 10px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--af-text-dim);
+}
+
 /* ── Budget ─────────────────────────────────────────────────── */
 .af-budget-spend {
   display: flex;
@@ -379,6 +546,13 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
     gap: 4px;
+  }
+  /* One row of links: the headings would take more room than they give. */
+  .af-settings-group {
+    display: contents;
+  }
+  .af-settings-group-label {
+    display: none;
   }
   .af-settings-link {
     justify-content: center;

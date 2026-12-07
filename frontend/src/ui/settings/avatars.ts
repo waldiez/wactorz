@@ -162,6 +162,7 @@ export function avatarsSection(): SettingsSection {
         label: "Avatars",
         line: "On or off, where they show, the disc, the state",
         scope: "browser",
+        group: "appearance",
         icon: "smile",
         build(): HTMLElement {
             const prefs = loadAvatarPrefs();

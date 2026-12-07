@@ -109,7 +109,7 @@ export interface AppEventMap {
     "af-mute-changed": { muted: boolean };
     /** A choice in Settings → Sound changed: what shows the sound's state draws it again. */
     "af-sound-changed": void;
-    /** The theme chosen in Settings → Appearance changed: the page is drawn in it again. */
+    /** The theme chosen in Settings → Theme changed: the page is drawn in it again. */
     "af-theme-changed": void;
 }
 

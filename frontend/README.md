@@ -137,7 +137,7 @@ below mirrors it); add new events to that map so dispatch and handlers stay type
 | `af-register-settings` | an extension → CardDashboard (Settings)                        | a `SettingsSection` (`types/settings.ts`), at `#/settings/<key>`       |
 | `af-mute-changed`      | soundMute → AmbientManager, TTS, CardDashboard (the speaker)   | `{ muted }`                                                            |
 | `af-sound-changed`     | Settings → Sound → CardDashboard (the speaker)                 | _(none)_                                                               |
-| `af-theme-changed`     | Settings → Appearance → the theme follower (`ui/shell/theme`)  | _(none)_                                                               |
+| `af-theme-changed`     | Settings → Theme → the theme follower (`ui/shell/theme`)       | _(none)_                                                               |
 | `tts-voices-loaded`    | TTSManager → Settings → Sound                                  | `{ voices }`                                                           |
 | `tts-audio-start`      | TTSManager → AmbientManager                                    | _(none)_                                                               |
 | `tts-audio-end`        | TTSManager → AmbientManager                                    | _(none)_                                                               |

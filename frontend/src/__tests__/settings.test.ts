@@ -49,6 +49,39 @@ describe("SettingsView", () => {
         expect(view.build().textContent).toContain("tabs content");
     });
 
+    it("lists sections under their headings, in the headings' order, the server's last", () => {
+        const view = new SettingsView([
+            section("budget", { group: "server", scope: "server" }),
+            section("sound", { group: "behaviour" }),
+            section("extra"),
+            section("theme", { group: "appearance" }),
+        ]);
+        const nav = byRole(view.build(), "navigation", "Settings sections");
+
+        const groups = allByRole(nav, "group");
+        expect(
+            groups.map(
+                g => g.querySelector(`[id="${g.getAttribute("aria-labelledby") ?? ""}"]`)?.textContent,
+            ),
+        ).toEqual(["Appearance", "Behaviour", "More", "Server"]);
+        expect(groups.map(g => allByRole(g, "link").map(a => a.getAttribute("href")))).toEqual([
+            ["#/settings/theme"],
+            ["#/settings/sound"],
+            ["#/settings/extra"],
+            ["#/settings/budget"],
+        ]);
+    });
+
+    it("opens the first section listed, not the first handed in, and draws no heading with nothing under it", () => {
+        const view = new SettingsView([
+            section("budget", { group: "server" }),
+            section("theme", { group: "appearance" }),
+        ]);
+        const root = view.build();
+        expect(root.textContent).toContain("theme content");
+        expect(allByRole(root, "group")).toHaveLength(2);
+    });
+
     it("opens a section asked for before it registered, once it does", () => {
         const view = new SettingsView([section("tabs")]);
         view.show("avatars");

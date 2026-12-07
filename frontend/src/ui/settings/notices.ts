@@ -19,6 +19,7 @@ export function noticesSection(): SettingsSection {
         label: "Notices",
         line: "How long a notice stays",
         scope: "browser",
+        group: "behaviour",
         icon: "bell",
         build(): HTMLElement {
             const choice = choiceGroup("notice-life", "How long a notice stays", LIVES, noticeLife(), value =>

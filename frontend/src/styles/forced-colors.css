@@ -70,6 +70,13 @@
     outline-offset: 2px;
   }
 
+  /* So is a chosen theme tile: filling it would hide its preview. */
+  .af-theme-tile:has(input:checked) {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
   /* A model's step, and the version that runs, are marked in green: the highlight colour instead. */
   .af-model-step.active,
   tr.active .af-model-role,

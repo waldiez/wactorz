@@ -69,16 +69,32 @@ def test_every_view_passes_axe(dashboard: browser.Dashboard) -> None:
     )
 
 
-def test_every_view_passes_axe_in_the_light_theme(dashboard: browser.Dashboard) -> None:
+# Every theme but the first, which the journey above runs in.
+OTHER_THEMES = (
+    "Graphite",
+    "Black",
+    "Contrast dark",
+    "Cloud",
+    "Porcelain",
+    "Paper",
+    "Contrast light",
+)
+
+
+def test_every_view_passes_axe_in_every_other_theme(dashboard: browser.Dashboard) -> None:
     # Colour contrast is where a theme can fail, and only a real browser judges it.
-    dashboard.choose_theme("Light")
+    # Every theme before failing, so one run reports them all.
+    found: dict[str, list[str]] = {}
     try:
-        found = {view: dashboard.show(view).accessibility_findings() for view in browser.VIEWS}
+        for theme in OTHER_THEMES:
+            dashboard.choose_theme(theme)
+            for view in browser.VIEWS:
+                found[f"{theme}, {view}"] = dashboard.show(view).accessibility_findings()
     finally:
-        dashboard.choose_theme("Dark")
+        dashboard.choose_theme("Navy")
 
     assert not any(found.values()), "\n".join(
-        f"{view}: {line}" for view, lines in found.items() for line in lines
+        f"{where}: {line}" for where, lines in found.items() for line in lines
     )
 
 

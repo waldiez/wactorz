@@ -16,6 +16,8 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { THEMES } from "../config/themePrefs";
+
 // `?raw` rather than node:fs, as the other source-reading tests do.
 const STYLES = import.meta.glob<string>("../styles/*.css", { query: "?raw", import: "default", eager: true });
 const MODULES = import.meta.glob<string>(["../**/*.ts", "!../__tests__/**", "!../ui/avatars/**"], {
@@ -63,20 +65,25 @@ function blockAt(opening: string): string {
     return start < 0 ? "" : base.slice(start, base.indexOf("}", start) + 1);
 }
 
-/** The `:root { … }` token block of base.css: the dark theme, and every token's first value. */
-function tokenBlock(): string {
-    return blockAt(":root {");
+/** The theme whose block is the first: `:root`'s, which every other block is laid over. */
+const ROOT_THEME = "navy";
+
+/** The block of the theme `name`, from its `[data-theme="…"]` selector through its closing brace. */
+function themeBlock(name: string): string {
+    return blockAt(`[data-theme="${name}"]`);
 }
 
-/** The names of the themes with a block of their own, `:root[data-theme="…"]`. */
+/** The first token block of base.css: the default theme, and every token's first value. */
+function tokenBlock(): string {
+    return themeBlock(ROOT_THEME);
+}
+
+/** The names of the themes with a block of their own, laid over the first. */
 function themeNames(): string[] {
     const base = STYLES["../styles/base.css"] ?? "";
-    return [...base.matchAll(/:root\[data-theme="([\w-]+)"\] \{/g)].map(m => m[1] ?? "");
-}
-
-/** The block of the theme `name`. */
-function themeBlock(name: string): string {
-    return blockAt(`:root[data-theme="${name}"] {`);
+    return [...base.matchAll(/^\[data-theme="([\w-]+)"\]/gm)]
+        .map(m => m[1] ?? "")
+        .filter(name => name !== ROOT_THEME);
 }
 
 /** Every token block: the dark one, then each theme's. */
@@ -190,8 +197,29 @@ describe("colours are tokens", () => {
         expect(missing).toEqual([]);
     });
 
-    it("there is a light theme beside the dark one", () => {
-        expect(themeNames()).toContain("light");
+    it("every theme Settings offers has a block, and every block is a theme Settings offers", () => {
+        expect(tokenBlock()).toMatch(/^\[data-theme="navy"\]/);
+        expect([ROOT_THEME, ...themeNames()].sort()).toEqual(THEMES.map(t => t.name).sort());
+    });
+
+    it("each block's colour-scheme is its theme's", () => {
+        for (const theme of THEMES) {
+            expect(themeBlock(theme.name), theme.name).toContain(`color-scheme: ${theme.scheme};`);
+        }
+    });
+
+    it("a dark theme's block also draws a header, and a light theme's header is drawn in a dark theme", () => {
+        for (const theme of THEMES) {
+            if (theme.scheme === "dark") {
+                const header =
+                    theme.name === ROOT_THEME
+                        ? "[data-header] .af-header"
+                        : `[data-header="${theme.name}"] .af-header`;
+                expect(themeBlock(theme.name), theme.name).toContain(header);
+            } else {
+                expect(THEMES.find(t => t.name === theme.header)?.scheme, theme.name).toBe("dark");
+            }
+        }
     });
 
     it("a theme sets only tokens the dark block defines, each once, and its colour-scheme", () => {
@@ -219,7 +247,7 @@ function valuesIn(block: string): [string, string][] {
 function tokenValues(theme: string): Map<string, string> {
     const raw = new Map([
         ...valuesIn(tokenBlock()),
-        ...(theme === "dark" ? [] : valuesIn(themeBlock(theme))),
+        ...(theme === ROOT_THEME ? [] : valuesIn(themeBlock(theme))),
     ]);
     const resolve = (value: string, depth = 0): string =>
         depth > 8
@@ -320,7 +348,31 @@ describe("colours used for what they are for", () => {
     });
 });
 
-describe.each(["dark", ...themeNames()])("colour contrast, %s theme", theme => {
+/** The tokens words are drawn in, each checked at 4.5:1. */
+const TEXT = [
+    "--af-text-hint",
+    "--af-text-strong",
+    "--af-text",
+    "--af-text-muted",
+    "--af-text-soft",
+    "--af-text-dim",
+    "--af-info",
+    "--af-info-strong",
+    "--af-info-pale",
+    "--af-success",
+    "--af-success-strong",
+    "--af-warning",
+    "--af-warning-strong",
+    "--af-caution",
+    "--af-danger",
+    "--af-danger-strong",
+    "--af-highlight",
+    "--af-highlight-strong",
+    "--af-focus",
+    "--af-neutral",
+];
+
+describe.each([ROOT_THEME, ...themeNames()])("colour contrast, %s theme", theme => {
     const tokens = tokenValues(theme);
     const colour = (name: string): Rgba => parse(tokens.get(name) ?? "");
     const bg = colour("--af-bg");
@@ -340,28 +392,6 @@ describe.each(["dark", ...themeNames()])("colour contrast, %s theme", theme => {
         "warning, on glass": over(colour("--af-warning-subtle"), glass),
         "danger, on glass": over(colour("--af-danger-subtle"), glass),
     };
-    const TEXT = [
-        "--af-text-hint",
-        "--af-text-strong",
-        "--af-text",
-        "--af-text-muted",
-        "--af-text-soft",
-        "--af-text-dim",
-        "--af-info",
-        "--af-info-strong",
-        "--af-info-pale",
-        "--af-success",
-        "--af-success-strong",
-        "--af-warning",
-        "--af-warning-strong",
-        "--af-caution",
-        "--af-danger",
-        "--af-danger-strong",
-        "--af-highlight",
-        "--af-highlight-strong",
-        "--af-focus",
-        "--af-neutral",
-    ];
 
     it.each(TEXT)("%s keeps 4.5:1 on every surface", name => {
         for (const [where, surface] of Object.entries(surfaces)) {
@@ -426,3 +456,22 @@ describe.each(["dark", ...themeNames()])("colour contrast, %s theme", theme => {
         expect(misplaced).toEqual([]);
     });
 });
+
+describe.each(THEMES.filter(t => t.scheme === "light").map(t => t.name))(
+    "a dark header over the %s theme",
+    theme => {
+        const header = THEMES.find(t => t.name === theme)?.header ?? "";
+        const page = tokenValues(theme);
+        const own = tokenValues(header);
+        const colour = (tokens: Map<string, string>, name: string): Rgba => parse(tokens.get(name) ?? "");
+        // The header's bar is laid over the light page, not over its own theme's background.
+        const bar = over(colour(own, "--af-surface-bar"), colour(page, "--af-bg"));
+
+        it.each(TEXT)("%s keeps 4.5:1 on the bar", name => {
+            expect(
+                contrast(over(colour(own, name), bar), bar),
+                `${name} in ${header}`,
+            ).toBeGreaterThanOrEqual(4.5);
+        });
+    },
+);

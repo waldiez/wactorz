@@ -1,4 +1,12 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/aarch64-base-debian:trixie
+FROM rust:1.92-trixie@sha256:f58923369ba295ae1f60bc49d03f2c955a5c93a0b7d49acfb2b2a65bebaf350d AS reachy-webrtc
+# hadolint ignore=DL3008
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
+    && rm -rf /var/lib/apt/lists/*
+COPY build-webrtc.sh /tmp/build-webrtc.sh
+RUN sh /tmp/build-webrtc.sh
+
 FROM $BUILD_FROM
 
 ENV PYTHONUNBUFFERED=1
@@ -13,12 +21,19 @@ ENV PIP_BREAK_SYSTEM_PACKAGES=1
 RUN apt-get update && apt-get -y upgrade --no-install-recommends \
     && apt-get install -y --no-install-recommends \
     curl git jq gcc linux-libc-dev libffi-dev libssl-dev python3-pip python3-dev python3-venv locales \
+    gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+    gstreamer1.0-nice gstreamer1.0-libav gstreamer1.0-alsa libportaudio2 ffmpeg \
+    gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gst-plugins-bad-1.0 \
     pkg-config libcairo2-dev libgirepository1.0-dev \
     mosquitto mosquitto-clients build-essential cmake libjpeg62-turbo-dev libpng-dev libopenblas-dev \
     libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 libxcb1 libx11-6 libgomp1 \
     && sed -i -e 's/# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
     && locale-gen en_US.UTF-8 \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+COPY --from=reachy-webrtc /opt/reachy/gst /opt/reachy/gst
+ENV GST_PLUGIN_PATH=/opt/reachy/gst
+RUN gst-inspect-1.0 webrtcsrc >/dev/null && gst-inspect-1.0 webrtcsink >/dev/null
 
 ENV LANG=en_US.UTF-8 \
     LANGUAGE=en_US.UTF-8 \
@@ -71,7 +86,7 @@ ARG BUILD_VERSION=local
 RUN test -n "${WACTORZ_REF}" \
     || { echo "WACTORZ_REF is required: the wactorz tag, branch or sha to install" >&2; exit 1; }
 RUN pip3 install --no-cache-dir \
-    "wactorz[all,ml] @ git+https://github.com/waldiez/wactorz.git@${WACTORZ_REF}" \
+    "wactorz[all,ml,reachy,reachy-wake] @ git+https://github.com/waldiez/wactorz.git@${WACTORZ_REF}" \
     && test "$(command -v wactorz)" = "$VIRTUAL_ENV/bin/wactorz" \
     && python3 -c "import wactorz" \
     && echo "wactorz addon ${BUILD_VERSION} (ref ${WACTORZ_REF}) installed"
@@ -87,3 +102,6 @@ COPY run.sh /run.sh
 RUN chmod +x /run.sh
 
 CMD ["/run.sh"]
+
+# License of the source-built GStreamer WebRTC plugin.
+COPY --from=reachy-webrtc /tmp/gst-plugins-rs/net/webrtc/LICENSE-MPL-2.0 /usr/share/doc/gst-plugin-webrtc/LICENSE

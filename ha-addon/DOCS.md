@@ -29,6 +29,8 @@ Actor-model multi-agent AI framework. Spawn, coordinate, and monitor AI agents t
 | `bedrock_region` | *(blank)* | The AWS region Amazon Bedrock is called in, such as `eu-central-1` (only used with Bedrock, and needed for it) |
 | `aws_access_key_id` | *(blank)* | An AWS access key's id, for Bedrock without a Bedrock API key. Set with `aws_secret_access_key`; one alone is not used |
 | `aws_secret_access_key` | *(blank)* | That access key's secret |
+| `reachy_robot_host` | *(blank)* | Ultra only. Robot daemon IP or DNS hostname. Enables network/WebRTC defaults for the Reachy catalogue agent. Spawn the agent to connect. |
+| `deepgram_api_key` | *(blank)* | Ultra only. Masked Deepgram credential for voice recognition. Enter it in the add-on settings and restart. |
 | `mqtt_host` | `core-mosquitto` | MQTT broker hostname — use `core-mosquitto` for the official Mosquitto addon |
 | `mqtt_port` | `1883` | MQTT broker port |
 | `mqtt_username` | *(blank)* | Broker username (optional). Leave blank for an anonymous broker; **required for the official Mosquitto addon** (it disables anonymous access). |

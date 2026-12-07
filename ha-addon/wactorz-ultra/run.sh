@@ -39,6 +39,19 @@ get_config_safe() {
 
 # --- Export Environment Variables ---
 
+# The Ultra schema supplies these options. Preserve environment configuration
+# when the Supervisor omits an option, including in the standard add-on.
+reachy_host=$(get_config_safe 'reachy_robot_host' '')
+if [ -n "$reachy_host" ]; then
+    export REACHY_ROBOT_HOST="$reachy_host"
+    export REACHY_CONNECTION_MODE=network
+    export REACHY_MEDIA_BACKEND=webrtc
+fi
+deepgram_key=$(get_config_safe 'deepgram_api_key' '')
+if [ -n "$deepgram_key" ]; then
+    export DEEPGRAM_API_KEY="$deepgram_key"
+fi
+
 # LLM Config
 LLM_PROVIDER=$(get_config_safe 'llm_provider' 'anthropic')
 export LLM_PROVIDER="${LLM_PROVIDER}"

@@ -202,7 +202,7 @@ broker-image = $(shell sed -n 's/^ *image: \(eclipse-mosquitto:.*\)$$/\1/p' comp
 
 # The shell scripts shellcheck reads. The add-ons' run.sh start with bashio's
 # shebang, which shellcheck cannot place, so they are named as bash.
-SHELL_SCRIPTS := docker-entrypoint.sh run.sh infra/prometheus/render-config.sh infra/alertmanager/render-config.sh scripts/image-smoke.sh scripts/test-broker.sh e2e/stack/node/start.sh
+SHELL_SCRIPTS := docker-entrypoint.sh run.sh infra/prometheus/render-config.sh infra/alertmanager/render-config.sh scripts/image-smoke.sh scripts/test-broker.sh scripts/reachy_media_check.sh ha-addon/wactorz-ultra/build-webrtc.sh e2e/stack/node/start.sh
 ADDON_SCRIPTS := ha-addon/wactorz/run.sh ha-addon/wactorz-ultra/run.sh
 
 # The docker calls below name paths inside containers (`-w /src`, the docker

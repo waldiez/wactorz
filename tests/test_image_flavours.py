@@ -100,7 +100,18 @@ class TestTheDockerfile:
         assert ultra is not None
 
         assert default.group(1).split() == ["--extra", "all"]
-        assert ultra.group(1).split() == ["--extra", "all", "--extra", "ml", "--extra", "vision"]
+        assert ultra.group(1).split() == [
+            "--extra",
+            "all",
+            "--extra",
+            "ml",
+            "--extra",
+            "vision",
+            "--extra",
+            "reachy",
+            "--extra",
+            "reachy-wake",
+        ]
 
     def test_the_image_says_which_it_is(self) -> None:
         # The smoke test asks, to know whether to look for the extra packages.

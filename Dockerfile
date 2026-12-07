@@ -6,9 +6,15 @@
 # those, or a package an agent installs later, cannot be imported or built.
 ARG FLAVOUR=default
 
-# uv, at build time only: it turns uv.lock into the list the install below
-# checks every package against, and is never copied into the image. Pinned by
-# digest like the base. CI installs the uv this line names (.github/actions/setup-uv).
+FROM rust:1.92-trixie@sha256:f58923369ba295ae1f60bc49d03f2c955a5c93a0b7d49acfb2b2a65bebaf350d AS reachy-webrtc
+# hadolint ignore=DL3008
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools \
+    && rm -rf /var/lib/apt/lists/*
+COPY ha-addon/wactorz-ultra/build-webrtc.sh /tmp/build-webrtc.sh
+RUN sh /tmp/build-webrtc.sh
+
+# uv exports the hash-locked requirements at build time only.
 FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
 # Each base is pinned by digest in a literal FROM line, so Dependabot proposes its
@@ -25,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # One Python release behind the default image: the Reachy Mini SDK needs a
-# PyGObject that does not build on a newer one.
+# PyGObject that imports pkgutil.get_loader, removed in Python 3.14.
 FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS base-ultra
 
 # Three kinds of package. What OpenCV and PyTorch load when they are imported
@@ -44,8 +50,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
     gstreamer1.0-nice gstreamer1.0-libav \
     gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gst-plugins-bad-1.0 \
-    ffmpeg \
+    ffmpeg gstreamer1.0-tools libportaudio2 gstreamer1.0-alsa \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=reachy-webrtc /opt/reachy/gst /opt/reachy/gst
+ENV GST_PLUGIN_PATH=/opt/reachy/gst
+RUN gst-inspect-1.0 webrtcsrc >/dev/null && gst-inspect-1.0 webrtcsink >/dev/null
+
+COPY --from=reachy-webrtc /tmp/gst-plugins-rs/net/webrtc/LICENSE-MPL-2.0 /usr/share/doc/gst-plugin-webrtc/LICENSE
 
 # hadolint ignore=DL3006
 FROM base-${FLAVOUR} AS app
@@ -79,7 +91,7 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     case "$FLAVOUR" in \
         default) extras="--extra all"; indexes="" ;; \
-        ultra) extras="--extra all --extra ml --extra vision"; \
+        ultra) extras="--extra all --extra ml --extra vision --extra reachy --extra reachy-wake"; \
                indexes="--extra-index-url https://download.pytorch.org/whl/cpu" ;; \
         *) echo "FLAVOUR is '$FLAVOUR': it is 'default' or 'ultra'" >&2; exit 1 ;; \
     esac \

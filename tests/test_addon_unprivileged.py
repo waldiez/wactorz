@@ -109,7 +109,7 @@ def test_the_ultra_images_virtualenv_is_built_by_the_user_that_writes_to_it() ->
     back_to_root = dockerfile.index(f"USER {ROOT_IDS}")
 
     assert as_user < dockerfile.index('python3 -m venv "$VIRTUAL_ENV"') < back_to_root
-    assert as_user < dockerfile.index("wactorz[all,ml] @ git+") < back_to_root
+    assert as_user < dockerfile.index("wactorz[all,ml,reachy,reachy-wake] @ git+") < back_to_root
     assert "chown -R" not in dockerfile
 
 

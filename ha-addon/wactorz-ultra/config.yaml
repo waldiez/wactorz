@@ -64,6 +64,8 @@ map:
 
 # ── User-configurable options ──────────────────────────────────────────────────
 options:
+  reachy_robot_host: ""
+  deepgram_api_key: ""
 
   # LLM backend
   llm_provider: anthropic
@@ -210,6 +212,8 @@ options:
 
 
 schema:
+  reachy_robot_host: str?
+  deepgram_api_key: password?
   api_key: password?
   llm_provider: list(anthropic|ollama|openai|gemini|nim|bedrock)
   llm_model: str

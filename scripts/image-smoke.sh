@@ -156,7 +156,11 @@ import gi
 gi.require_version(\"Gst\", \"1.0\")
 from gi.repository import Gst
 Gst.init(None)
-assert Gst.ElementFactory.find(\"videotestsrc\") is not None
+from reachy_mini import ReachyMini
+from wactorz.catalogue_agents.reachy_wake import WakeDetector
+for name in (\"videotestsrc\", \"webrtcsrc\", \"webrtcsink\"):
+    assert Gst.ElementFactory.find(name) is not None, name
+assert WakeDetector(\"hey reachy\").phrase == \"hey reachy\"
 print(\"gstreamer\", Gst.version_string())
 "' || fail "the ultra image cannot build PyGObject or reach GStreamer through it"
 echo "smoke: PyGObject builds and reaches GStreamer"

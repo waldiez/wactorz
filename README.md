@@ -200,6 +200,7 @@ with every hosted provider, or you can use its provider-specific variable.
 | OpenAI | `openai` | `gpt-5.4-mini` | `OPENAI_API_KEY` |
 | Google Gemini | `gemini` | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
 | NVIDIA NIM | `nim` | `meta/llama-3.3-70b-instruct` | `NIM_API_KEY` |
+| Amazon Bedrock | `bedrock` | `global.amazon.ergo-1.0` | No key; AWS credentials and `BEDROCK_REGION` |
 | Ollama | `ollama` | `llama3` | No key; configure `OLLAMA_URL` |
 
 Wactorz logs the resolved provider and model at startup. Advanced setups can

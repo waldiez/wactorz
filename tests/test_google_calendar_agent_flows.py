@@ -257,6 +257,111 @@ class TestServing:
         assert [tool for tool, _ in client.calls] == ["list_events", "create_event"]
         assert client.calls[-1][1]["summary"] == "Gym"
 
+    async def test_a_bare_title_names_an_event_held_for_its_title(self, tmp_path: Path) -> None:
+        agent, client = _agent(tmp_path)
+        held = {
+            "operation": "create_event",
+            "start": "2026-11-20T18:00:00+00:00",
+            "end": "2026-11-20T19:00:00+00:00",
+        }
+        assert (await agent._process(held))["result"] == "What should I call the event?"
+
+        await agent._process({"text": "Gym"})
+
+        assert client.calls == [
+            (
+                "create_event",
+                {"summary": "Gym", "startTime": held["start"], "endTime": held["end"]},
+            )
+        ]
+        assert agent._pending_create == {}
+
+    async def test_a_models_create_event_is_completed_from_the_held_event(
+        self, tmp_path: Path
+    ) -> None:
+        agent, client = _agent(tmp_path, llm=_Llm('{"action": "create_event", "summary": "Gym"}'))
+        held = {
+            "operation": "create_event",
+            "start": "2026-11-20T18:00:00+00:00",
+            "end": "2026-11-20T19:00:00+00:00",
+        }
+        await agent._process(held)
+
+        answer = await agent._process({"text": "Gym"})
+
+        assert "missing" not in answer
+        assert client.calls == [
+            (
+                "create_event",
+                {"summary": "Gym", "startTime": held["start"], "endTime": held["end"]},
+            )
+        ]
+
+    async def test_the_models_placeholder_title_does_not_replace_a_held_one(
+        self, tmp_path: Path
+    ) -> None:
+        # The model is told to call an untitled event "New event"; given the
+        # times alone, that is what it answers, and the held title must win.
+        agent, client = _agent(
+            tmp_path,
+            llm=_Llm(
+                '{"action": "create_event", "summary": "Gym", "start": "", "end": ""}',
+                '{"action": "create_event", "summary": "New event", "start": "s", "end": "e"}',
+            ),
+        )
+        await agent._process({"text": "add an event called Gym"})
+
+        await agent._process({"text": "tomorrow 6pm to 7pm"})
+
+        assert client.calls == [
+            ("create_event", {"summary": "Gym", "startTime": "s", "endTime": "e"})
+        ]
+
+    async def test_a_title_in_the_words_beats_the_models_placeholder(self, tmp_path: Path) -> None:
+        agent, client = _agent(
+            tmp_path,
+            llm=_Llm(
+                '{"action": "create_event", "summary": "New event", "start": "s", "end": "e"}'
+            ),
+        )
+
+        await agent._process({"text": "add an event called Gym 6pm to 7pm"})
+
+        assert client.calls[-1][1]["summary"] == "Gym"
+
+    async def test_a_model_reading_the_title_as_a_listing_still_names_the_event(
+        self, tmp_path: Path
+    ) -> None:
+        agent, client = _agent(tmp_path, llm=_Llm('{"action": "today"}'))
+        await agent._process({"operation": "create_event", "start": "s", "end": "e"})
+
+        await agent._process({"text": "Team standup"})
+
+        assert client.calls == [
+            ("create_event", {"summary": "Team standup", "startTime": "s", "endTime": "e"})
+        ]
+
+    @pytest.mark.parametrize(
+        "request_text",
+        [
+            "what's on today?",
+            "show my calendar",
+            "delete event id abc123",
+            "tomorrow's events please",
+        ],
+    )
+    async def test_another_request_is_not_taken_for_the_title(
+        self, tmp_path: Path, request_text: str
+    ) -> None:
+        agent, client = _agent(tmp_path)
+        await agent._process({"operation": "create_event", "start": "s", "end": "e"})
+
+        await agent._process({"text": request_text})
+
+        assert "create_event" not in [tool for tool, _ in client.calls]
+        held = agent._pending_create
+        assert (held.get("start"), held.get("end"), held.get("summary")) == ("s", "e", None)
+
     @pytest.mark.parametrize(
         ("payload", "message"),
         [

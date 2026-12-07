@@ -17,18 +17,29 @@
 # real glob. Skip the WSL bash.exe shim in System32: it runs inside a WSL
 # distro, not against this checkout.
 ifeq ($(OS),Windows_NT)
-  # $(firstword) splits on whitespace, which mangles a path containing a
+  # Make splits every value on whitespace, which mangles a path containing a
   # literal space (e.g. "Program Files") — so candidates are assigned as
   # plain text once $(wildcard) confirms they exist, never extracted from
-  # a wildcard/firstword result.
-  ifneq ($(wildcard C:/Program*Files/Git/bin/bash.exe),)
-    GIT_BASH := C:/Program Files/Git/bin/bash.exe
-  else ifneq ($(wildcard C:/Program*Files*(x86)/Git/bin/bash.exe),)
-    GIT_BASH := C:/Program Files (x86)/Git/bin/bash.exe
-  else
-    WHERE_BASH := $(filter-out %/System32/bash.exe,$(subst \,/,$(shell where bash 2>NUL)))
-    ifneq ($(WHERE_BASH),)
-      GIT_BASH := $(firstword $(WHERE_BASH))
+  # a wildcard/firstword result. GIT_BASH set on the command line or in the
+  # environment skips the search, for a bash.exe it cannot find.
+  ifeq ($(GIT_BASH),)
+    ifneq ($(wildcard C:/Program*Files/Git/bin/bash.exe),)
+      GIT_BASH := C:/Program Files/Git/bin/bash.exe
+    else ifneq ($(wildcard C:/Program*Files*(x86)/Git/bin/bash.exe),)
+      GIT_BASH := C:/Program Files (x86)/Git/bin/bash.exe
+    else
+      # `where` prints one path per line, but $(shell) joins the lines with
+      # spaces. When every word ends in /bash.exe, no path held a space and
+      # the first word is a whole path; otherwise one was split, and taking
+      # a word would point SHELL at a fragment of it.
+      WHERE_BASH := $(filter-out %/System32/bash.exe,$(subst \,/,$(shell where bash 2>NUL)))
+      ifneq ($(WHERE_BASH),)
+        ifeq ($(filter-out %/bash.exe,$(WHERE_BASH)),)
+          GIT_BASH := $(firstword $(WHERE_BASH))
+        else
+          $(warning bash.exe is in a folder whose path has a space; run make GIT_BASH="<path to Git's bin/bash.exe>", or set GIT_BASH in the environment)
+        endif
+      endif
     endif
   endif
   ifneq ($(GIT_BASH),)
@@ -130,7 +141,8 @@ build-frontend: ## Build Vite frontend and sync to installed package
 	INST="$$INST/wactorz/static/app"; \
 	if [ -d "$$INST" ] && [ "$$INST" != "$(CURDIR)/static/app" ]; then \
 	  echo "Syncing static/app → $$INST"; \
-	  cp -r static/app/ "$$INST/"; \
+	  rm -rf "$${INST:?}"/*; \
+	  cp -r static/app/. "$$INST/"; \
 	fi
 
 typecheck: typecheck-py typecheck-frontend ## Type-check everything (Python + frontend)
@@ -297,8 +309,21 @@ shell-%: ## Open a shell in a running container, e.g. make shell-wactorz-python
 
 # ── Misc ────────────────────────────────────────────────────────────────────
 
-clean: ## Remove frontend dist
-	rm -rf $(FRONTEND_DIR)/dist
+# Removes what a build, a test run or a lint pass makes again, and nothing a
+# person made or configured: .venv, node_modules, .env, state/ and the broker
+# folder stay. Vite builds into static/app, which is committed and bundled
+# into the wheel, so that folder is put back as committed rather than deleted.
+# Folders left empty once their __pycache__ goes are the remains of modules
+# that no longer exist; Python would still import them as namespace packages.
+PY_TREES := wactorz tests e2e scripts examples
+clean: e2e-clean ## Remove build output, caches and coverage; restore the committed static/app
+	git checkout -- static/app
+	git clean -fdq -- static/app
+	rm -rf dist build site static/docs/api *.egg-info \
+	  coverage frontend/coverage .coverage .coverage.* \
+	  .pytest_cache e2e/.pytest_cache .ruff_cache frontend/.eslintcache
+	find $(PY_TREES) -type d -name __pycache__ -prune -exec rm -rf {} +
+	find $(PY_TREES) -type d -empty -delete
 
 install: install-py install-frontend ## Install everything (Python + frontend)
 

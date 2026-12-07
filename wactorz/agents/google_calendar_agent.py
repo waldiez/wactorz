@@ -21,11 +21,15 @@ from .llm_agent import LLMAgent, LLMProvider
 logger: logging.Logger = logging.getLogger(__name__)
 
 
-CALENDAR_PARSE_PROMPT = """You convert a user calendar request into JSON only.
+#: The title an event is given when nobody named it: by the model, told so below,
+#: and by the agent for a request in words.
+UNTITLED = "New event"
+
+CALENDAR_PARSE_PROMPT = f"""You convert a user calendar request into JSON only.
 
 Return exactly one JSON object with:
 - action: one of status, list_events, today, tomorrow, week, create_event, delete_event
-- summary: event title for create_event. If the user did not name it, use "New event".
+- summary: event title for create_event. If the user did not name it, use "{UNTITLED}".
 - start: ISO-8601 datetime with timezone for create_event, or empty string
 - end: ISO-8601 datetime with timezone for create_event, or empty string
 - location: optional event location
@@ -34,7 +38,7 @@ Return exactly one JSON object with:
 - count: integer max event count
 
 If the user asks to see calendar events, use today/tomorrow/week/list_events.
-If creating an event and a title is missing, use "New event".
+If creating an event and a title is missing, use "{UNTITLED}".
 If start or end is missing, still choose create_event and leave the missing
 field empty so the caller can ask a follow-up.
 Use the live date/time context from the system prompt to resolve relative dates.
@@ -161,7 +165,7 @@ class GoogleCalendarAgent(LLMAgent):
                 ).strip()
                 end = str(action_payload.get("end") or action_payload.get("endTime") or "").strip()
                 if not summary and not (payload.get("operation") or payload.get("action")):
-                    summary = "New event"
+                    summary = UNTITLED
                 if not summary or not start or not end:
                     self._pending_create = {
                         key: value
@@ -249,7 +253,11 @@ class GoogleCalendarAgent(LLMAgent):
                 data = json.loads(_extract_json(response))
                 if isinstance(data, dict):
                     if (data.get("action") or data.get("operation")) == "create_event":
-                        data = {**_parse_create_details(text), **data}
+                        parsed = _parse_create_details(text)
+                        # A title read from "called ..." beats the one for an event nobody named.
+                        if data.get("summary") == UNTITLED and parsed.get("summary"):
+                            del data["summary"]
+                        data = {**parsed, **data}
                     return data
             except Exception as exc:
                 logger.debug("[%s] Calendar parse via LLM failed: %s", self.name, exc)
@@ -266,17 +274,59 @@ class GoogleCalendarAgent(LLMAgent):
         supplies something an event is made of, a time or a title, and the
         request was read as a listing; anything else is a new request, and the
         held event stays held.
+
+        A title on its own carries no mark of being one ("Gym"), so while the
+        title is all the held event lacks, a short reply that does not read as
+        another request is the title. A model that reads the reply as an event
+        is answering the same question: what it leaves out, the held event gives,
+        and the title it gives an event nobody named does not replace one held.
         """
         if not self._pending_create:
             return action_payload
         action = action_payload.get("action") or action_payload.get("operation")
+        if action == "create_event":
+            given = {key: value for key, value in action_payload.items() if value}
+            if given.get("summary") == UNTITLED and self._pending_create.get("summary"):
+                del given["summary"]
+            return {**self._pending_create, **given, "action": "create_event"}
         if action not in _LISTING_ACTIONS:
             return action_payload
         parsed = _parse_create_details(text)
         if not any(parsed.get(part) for part in ("summary", "start", "end")):
-            return action_payload
+            if not (self._held_for_title_alone() and _reads_as_a_title(text)):
+                return action_payload
+            parsed = {"summary": text.strip(" .")}
         merged = {**self._pending_create, **parsed, "action": "create_event"}
         return {key: value for key, value in merged.items() if value}
+
+    def _held_for_title_alone(self) -> bool:
+        """Whether the held event has its times and lacks only a title."""
+        held = self._pending_create
+        has_start = held.get("start") or held.get("startTime")
+        has_end = held.get("end") or held.get("endTime")
+        return bool(has_start and has_end) and not held.get("summary")
+
+
+#: Words that make a short reply another request rather than a title: asking
+#: what is on, when, or to show, list, delete or explain something.
+_REQUEST_WORDS = re.compile(
+    r"\b(?:today|tomorrow|week|events?|calendar|agenda|schedule|upcoming|show|list|what|when|"
+    r"delete|remove|cancel|help)\b",
+    re.IGNORECASE,
+)
+
+#: A reply longer than this is a sentence, not a title.
+_TITLE_WORDS_AT_MOST = 8
+
+
+def _reads_as_a_title(text: str) -> bool:
+    """Whether ``text`` can be a title given on its own: short, no question, no request in it."""
+    words = text.split()
+    return (
+        0 < len(words) <= _TITLE_WORDS_AT_MOST
+        and "?" not in text
+        and not _REQUEST_WORDS.search(text)
+    )
 
 
 #: What a request is resolved to when it reads as "show me my events", or as

@@ -347,6 +347,8 @@ class FunctionAgent(Actor):
         #: How many inputs got a shadow pass, and how many were passed over.
         self.shadow_passes: int = 0
         self.shadow_skipped: int = 0
+        #: How many things a shadow pass would have sent or written, and did not.
+        self.shadow_withheld: int = 0
         #: The providers `llm_for` built, by provider and model, so each is built once.
         self._llms: dict[tuple[str, str], MeteredLLM] = {}
 
@@ -501,8 +503,15 @@ class FunctionAgent(Actor):
             self._shadow_loaded[key] = loaded
         else:
             self._shadow_loaded.pop(key, None)
+        replaced = self._shadow_artifacts.get(key)
         self._shadow_artifacts[key] = dict(entry)
         name = str(entry["name"])
+        if replaced is not None and not _same_version(replaced, entry):
+            # Another version was on trial: its trial ends here, and its
+            # outcome is read from the disk, so its last pairs go there now.
+            recorder = self._pairs.get(str(replaced["name"]))
+            if recorder is not None:
+                await recorder.flush()
         self._pairs.setdefault(name, PairRecorder(name))
         if self._pairs_flusher is None:
             self._pairs_flusher = self.run_detached(

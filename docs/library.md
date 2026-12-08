@@ -380,7 +380,10 @@ and its `metadata`: what was said of the version when it was added
 (`--meta k_sigma=5`), so a threshold or a calibration constant can live with
 the version it belongs to. A version's metadata does not change once stored;
 a different threshold is a new version, which a trial can then compare. On a
-shadow pass, `me.artifacts` is the version on trial's, metadata included.
+shadow pass, `me.artifacts` is the version on trial's, metadata included, and
+what the function would send or write for good is not done a second time:
+`me.notify_user`, `me.send`, `me.label` and `me.persist` do nothing there, and
+`me.ask_operator` raises, since a version on trial has no answer to wait for.
 
 ## Training a version
 

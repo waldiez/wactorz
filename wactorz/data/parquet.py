@@ -17,6 +17,7 @@ where it is used, not at the top of something that must load without it.
 import json
 import logging
 import os
+import threading
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -200,6 +201,54 @@ def arrived_in(
 def rows_arrived_in(root: Path, source: str, start: float, end: float) -> list[dict[str, Any]]:
     """`arrived_in` as a list of rows, each a dict: for a caller that works on rows, off the event loop."""
     return arrived_in(root, source, start, end).to_pylist()
+
+
+class ArrivedReader:
+    """The rows of ``source`` that arrived from ``start`` on, for a reader that comes back.
+
+    `rows_arrived_in` reads every file of the window each time it is asked. A
+    shadow trial is asked at every check for as long as it runs, so this keeps
+    what it has read: a file is never written again once it is closed, so each
+    is read once, and a later `read` opens only the files written since. When a
+    file it read is gone (retention let it go), it starts over, so that it
+    answers as a fresh read would.
+    """
+
+    def __init__(self, root: Path, source: str, start: float) -> None:
+        self.root = root
+        self.source = source
+        self.start = start
+        self._seen: set[Path] = set()
+        self._rows: list[dict[str, Any]] = []
+        self._version = 0
+        self._lock = threading.Lock()
+
+    def read(self, end: float) -> tuple[int, list[dict[str, Any]]]:
+        """The rows that arrived in ``[start, end)``, oldest event time first, and what they are a read of.
+
+        The number changes whenever the rows kept do, so the same number and
+        the same count of rows are the same rows: what was worked out from
+        them still holds.
+        """
+        with self._lock:
+            paths = files_written_since(self.root, self.source, self.start)
+            if not self._seen.issubset(paths):
+                self._seen.clear()
+                self._rows = []
+                self._version += 1
+            new = [path for path in paths if path not in self._seen]
+            if new:
+                table = _read(new, None, column=ARRIVED, start=self.start, end=LAST_SECOND)
+                self._seen.update(new)
+                if table.num_rows:
+                    self._rows.extend(table.to_pylist())
+                    self._rows.sort(key=_event_time)
+                    self._version += 1
+            return self._version, [row for row in self._rows if row[ARRIVED] < end]
+
+
+def _event_time(row: Mapping[str, Any]) -> float:
+    return float(row[TS])
 
 
 def _read(

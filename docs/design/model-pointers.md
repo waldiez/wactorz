@@ -257,13 +257,19 @@ answered with the active version, the same function is called once more with a v
 of the actor that reads the shadow version: `load_model` and `artifact_path` give the
 version on trial, what it publishes goes out under `shadow/` in front of the function's
 own topic, and `persist` does nothing, so a trial never writes the agent's state. The
+view lets through only what it names: what the function reads (`options`, `llm`,
+`recall`, the name) is the actor's own; what it would send or write for good
+(`notify_user`, `send`, `broadcast`, `label`) is counted and left undone, so the
+served function's side effects happen once per input; anything else (`ask_operator`,
+`spawn`, a call added to the actor later) is refused, and the pair carries the error. The
 two answers, with the input's hash, the event time, both versions and both latencies,
 are one pair, kept as Parquet under `shadow/<model>` in the data layout
 (`data-storage.md`). A pass is skipped, never queued, while the previous one is still
 running, so a trial never slows what is served; the agent counts what it skipped.
 Tasks are answered with the active version only: a task has one reply and one asker.
 
-The trial starts when the pointer is set and ends when it is cleared or promoted, and
+The trial starts when the pointer is set and ends when it is cleared, promoted or moved
+to another version (whose own trial starts then), and
 main does both in the agents that serve the model, as it hands every pointer change to
 the hot swap. When it ends, main reads the pairs back, compares them (agreement, the
 scores' difference, latencies, and precision and recall against the labels of a source

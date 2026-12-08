@@ -12,6 +12,7 @@ ends, and writes the outcome; the routes show the comparison and the outcomes.
 """
 
 import asyncio
+import dataclasses
 import json
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -31,7 +32,7 @@ from wactorz.agents.main.shadow_serving import ShadowServing
 from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.core import models
 from wactorz.core.actor import ActorState
-from wactorz.core.artifacts import ArtifactStore, pinned
+from wactorz.core.artifacts import ArtifactError, ArtifactStore, pinned
 from wactorz.core.judgement import declared
 from wactorz.core.labels import Labels
 from wactorz.core.paths import resolve_state_dir
@@ -46,8 +47,9 @@ from wactorz.core.shadow_trial import (
     record_outcome,
     series,
 )
-from wactorz.data import data_root
+from wactorz.data import data_root, parquet
 from wactorz.data.parquet import Writer, frame
+from wactorz.monitoring import model_metrics
 from wactorz.web import api_models, runtime
 from wactorz.web.app import build_app
 
@@ -224,6 +226,23 @@ class TestTheShadowPass:
         assert agent._pairs == {}
         assert any("no longer trying imu:2" in p.get("message", "") for _, p in published)
 
+    async def test_moving_the_shadow_to_another_version_writes_the_firsts_pairs(
+        self, agent: FunctionAgent, store: ArtifactStore, state: Path, tmp_path: Path
+    ) -> None:
+        """The first trial's outcome is read from the disk when the pointer moves on."""
+        weights = tmp_path / "imu-3.bin"
+        weights.write_bytes(b"imu weights 3")
+        third = store.add(weights, "imu", format_name="raw")
+        await agent._on_message({"x": 3, "ts": T0}, "sensors/imu/#")
+        await _settled(agent)
+        assert pairs_of(state) == []
+
+        entry = pinned(third)
+        await agent.swap_shadow("model", {**entry, "path": str(store.readable_path(entry))})
+
+        assert [pair["shadow_version"] for pair in pairs_of(state)] == [2]
+        assert agent.shadow["model"]["version"] == 3
+
     async def test_a_shadow_that_will_not_load_leaves_the_trial_as_it_was(
         self, agent: FunctionAgent, store: ArtifactStore
     ) -> None:
@@ -388,6 +407,83 @@ class TestWhatTheShadowSees:
         assert await agent.load_model("model") == b"imu weights 1"
         assert view.name == agent.name
         assert view.options is agent.options
+
+    async def test_what_the_served_pass_sends_or_writes_is_withheld_from_the_shadow_pass(
+        self, agent: FunctionAgent, published: list[tuple[str, Any]], state: Path
+    ) -> None:
+        """A served function with side effects has them once per input, not once more from the trial."""
+        sent: list[Any] = []
+        labelled: list[Any] = []
+
+        async def send(target: str, msg_type: Any, payload: Any = None) -> bool:
+            sent.append((target, payload))
+            return True
+
+        async def label(source: str, value: str, **kwargs: Any) -> None:
+            labelled.append((source, value))
+
+        agent.send = send  # type: ignore[method-assign]
+        agent.label = label  # type: ignore[method-assign,assignment]
+
+        async def alarm(reading: dict[str, Any], me: Any) -> dict[str, Any]:
+            await me.notify_user(f"x is {reading['x']}")
+            await me.send("pager", "task", {"x": reading["x"]})
+            await me.broadcast("task", {"x": reading["x"]})
+            await me.label("left-wrist", "fault", start=reading["ts"])
+            me.persist("seen", reading["x"])
+            return {"score": float(reading["x"])}
+
+        agent.spec = dataclasses.replace(agent.spec, fn=alarm)
+
+        await agent._on_message({"x": 3, "ts": T0}, "sensors/imu/#")
+        await _settled(agent)
+
+        chat = [payload["content"] for topic, payload in published if topic.endswith("/chat")]
+        assert chat == ["x is 3"]
+        assert sent == [("pager", {"x": 3})] and labelled == [("left-wrist", "fault")]
+        assert agent.shadow_passes == 1 and agent.shadow_withheld == 5
+        await agent.on_stop()
+        (pair,) = pairs_of(state)
+        assert pair["shadow_error"] is None and pair["shadow_output"] == pair["active_output"]
+
+    @pytest.mark.parametrize(
+        "name",
+        ["ask_operator", "ask", "spawn", "subscribe", "stop", "close_question", "_mqtt_publish"],
+    )
+    async def test_the_view_refuses_what_it_is_not_told_it_may_use(
+        self, agent: FunctionAgent, name: str
+    ) -> None:
+        """An allow-list: what the actor can do is refused unless the view names it."""
+        assert hasattr(agent, name)
+        view = agent_side.ShadowView(agent)
+
+        with pytest.raises(agent_side.ShadowPassError, match=name):
+            getattr(view, name)
+
+    def test_every_call_the_view_lets_through_is_one_the_actor_has(
+        self, agent: FunctionAgent
+    ) -> None:
+        assert [name for name in sorted(agent_side.READS) if not hasattr(agent, name)] == []
+
+    async def test_a_function_that_asks_on_the_shadow_pass_is_a_pair_with_the_error(
+        self, agent: FunctionAgent, published: list[tuple[str, Any]], state: Path
+    ) -> None:
+        async def asks(reading: dict[str, Any], me: Any) -> dict[str, Any]:
+            if isinstance(me, agent_side.ShadowView):
+                await me.ask_operator("Is this a fault?", options=["Yes", "No"])
+            return {"score": 1.0}
+
+        agent.spec = dataclasses.replace(agent.spec, fn=asks)
+
+        await agent._on_message({"x": 3, "ts": T0}, "sensors/imu/#")
+        await _settled(agent)
+        await agent.on_stop()
+
+        (pair,) = pairs_of(state)
+        assert pair["shadow_error"].startswith(
+            "ShadowPassError: a shadow pass cannot use 'ask_operator'"
+        )
+        assert [t for t, _ in published if t.endswith("/chat")] == []
 
     def test_an_input_hashes_the_same_whatever_its_key_order(self) -> None:
         assert agent_side.input_sha256({"a": 1, "b": 2}) == agent_side.input_sha256(
@@ -572,6 +668,139 @@ class TestMainStartsAndEndsTheTrial:
         assert (outcome["pairs"], outcome["agreement"]) == (4, 0.75)
         assert (outcome["since"], outcome["until"]) == (was.moved_at, later)
         assert outcome["score"]["difference_mean"] == 0.5
+
+    async def test_moving_the_pointer_to_another_version_ends_the_first_trial(
+        self,
+        later: float,
+        host: _Host,
+        serving: _Serving,
+        trials: ShadowServing,
+        store: ArtifactStore,
+        graph: Provenance,
+        state: Path,
+        tmp_path: Path,
+    ) -> None:
+        was = store.pointer("imu", "shadow")
+        assert was is not None
+        _pairs(state, was.moved_at, 4)
+        weights = tmp_path / "imu-3.bin"
+        weights.write_bytes(b"imu weights 3")
+        store.add(weights, "imu", format_name="raw")
+        # Ten seconds on: the first trial's four pairs arrived before, the second's two after.
+        now = dataclasses.replace(
+            store.move("shadow", "imu:3", by="dashboard"), moved_at=was.moved_at + 10
+        )
+        _pairs(state, now.moved_at, 2)
+        model_metrics.record_trial("imu", {"agreement": 0.5})
+
+        await trials.follow([("imu", "shadow", now, was)])
+
+        assert [(key, entry and entry["version"]) for key, entry in serving.swaps] == [("model", 3)]
+        assert host.feed() == ["the trial of imu:2 ended (cleared): 4 pair(s), agreed on 75%"]
+        (outcome,) = outcomes_of(graph, "imu")
+        assert (outcome["ended"], outcome["shadow_version"], outcome["active_version"]) == (
+            CLEARED,
+            2,
+            1,
+        )
+        assert (outcome["since"], outcome["until"]) == (was.moved_at, now.moved_at)
+        assert outcome["pairs"] == 4
+        assert next(iter(model_metrics.AGREEMENT.collect())).samples == []
+
+    async def test_a_pointer_heard_again_where_it_stands_ends_nothing(
+        self,
+        host: _Host,
+        serving: _Serving,
+        trials: ShadowServing,
+        store: ArtifactStore,
+        graph: Provenance,
+    ) -> None:
+        now = store.pointer("imu", "shadow")
+
+        await trials.follow([("imu", "shadow", now, now)])
+
+        assert host.feed() == [] and outcomes_of(graph, "imu") == []
+
+    async def test_a_version_that_cannot_be_tried_still_ends_the_trial_before_it(
+        self,
+        later: float,
+        host: _Host,
+        serving: _Serving,
+        trials: ShadowServing,
+        store: ArtifactStore,
+        graph: Provenance,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        was = store.pointer("imu", "shadow")
+        assert was is not None
+        now = dataclasses.replace(was, version=3, moved_at=was.moved_at + 10)
+
+        async def gone(self: ShadowServing, name: str) -> dict[str, Any]:
+            raise ArtifactError("imu:3 is gone")
+
+        monkeypatch.setattr(ShadowServing, "_shadow_entry", gone)
+
+        await trials.follow([("imu", "shadow", now, was)])
+
+        assert serving.swaps == [("model", None)]
+        assert host.feed()[0] == "imu:shadow cannot be tried: imu:3 is gone"
+        assert [o["shadow_version"] for o in outcomes_of(graph, "imu")] == [2]
+
+    async def test_a_check_reads_each_file_of_pairs_once_and_judges_only_what_changed(
+        self,
+        trials: ShadowServing,
+        store: ArtifactStore,
+        db: WactorzDB,
+        state: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        shadow = store.pointer("imu", "shadow")
+        assert shadow is not None
+        opened: list[Path] = []
+        judged: list[int] = []
+        read, compared = parquet._read, main_side.compare
+
+        def reading(paths: Any, *args: Any, **kwargs: Any) -> Any:
+            opened.extend(paths)
+            return read(paths, *args, **kwargs)
+
+        def comparing(rows: Any, **kwargs: Any) -> dict[str, Any]:
+            judged.append(len(rows))
+            return compared(rows, **kwargs)
+
+        monkeypatch.setattr(parquet, "_read", reading)
+        monkeypatch.setattr(main_side, "compare", comparing)
+        _pairs(state, shadow.moved_at, 4)
+        now = shadow.moved_at + 100
+
+        await trials.check_policies(now=now)
+        await trials.check_policies(now=now + 60)
+        assert (len(opened), judged) == (1, [4])
+
+        _pairs(state, shadow.moved_at + 10, 2)
+        await trials.check_policies(now=now + 120)
+        assert (len(opened), len(set(opened)), judged) == (2, 2, [4, 6])
+
+        # A label, or what the version is judged on, changes what the same pairs show.
+        store.judge("imu:2", declared(positive=["fault"], by="cli"))
+        await trials.check_policies(now=now + 180)
+        Labels(db).write(source="left-wrist", start=shadow.moved_at, value="fault", actor="op")
+        await trials.check_policies(now=now + 240)
+        await trials.check_policies(now=now + 300)
+        assert (len(opened), judged) == (2, [4, 6, 6, 6])
+
+    def test_the_store_is_built_once_for_a_state_directory(
+        self,
+        trials: ShadowServing,
+        store: ArtifactStore,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        first = trials.store
+        assert trials.store is first
+
+        monkeypatch.setattr(main_side, "resolve_state_dir", lambda: str(tmp_path / "elsewhere"))
+        assert trials.store is not first
 
     async def test_the_outcome_counts_pairs_that_arrived_in_the_trial_whatever_their_event_time(
         self,

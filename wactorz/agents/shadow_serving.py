@@ -10,9 +10,14 @@ state or its topics. Each input makes one pair, kept as Parquet under
 ``shadow/<model>`` in the data layout (``docs/design/data-storage.md``), which
 the comparison at the end of the trial reads (`wactorz.core.shadow_trial`).
 
-The view is a stand-in for the actor, not a copy: everything it does not
-redefine reaches the actor itself, so `options`, `llm`, `recall` and the name
-are the real ones.
+The view is a stand-in for the actor, not a copy, and it lets through only
+what is named here. What the function reads is the actor's own: `options`,
+`llm`, `recall`, the name (`READS`). What it would send or write for good
+(`notify_user`, `send`, `broadcast`, `label`, `persist`) is counted and left
+undone, so the served function's side effects happen once per input, from the
+served pass. Anything else, `ask_operator` and `spawn` among it, is refused
+with `ShadowPassError`: a call added to the actor later is refused until it is
+placed in one of the lists, never let through by default.
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ import hashlib
 import json
 import logging
 import time
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -112,11 +118,50 @@ def pair_row(
     }
 
 
+#: What a shadow pass may reach on the actor as it is: what a function reads,
+#: and the calls that neither send nor write anything of the agent's.
+READS = frozenset(
+    {
+        "name",
+        "actor_id",
+        "description",
+        "capabilities",
+        "spec",
+        "options",
+        "llm",
+        "llm_for",
+        "record_llm_cost",
+        "recall",
+        "recall_bytes",
+        "state_dir",
+        "window",
+        "questions",
+        "open_questions",
+        "declared_models",
+        "shadow",
+    }
+)
+
+
+class ShadowPassError(AttributeError):
+    """A shadow pass reached for something of the actor's that a trial may not use."""
+
+    @classmethod
+    def refused(cls, name: str) -> ShadowPassError:
+        """The error for ``name``, which is neither read nor withheld on a shadow pass."""
+        return cls(
+            f"a shadow pass cannot use {name!r}: a version on trial reads the agent, "
+            "and does not act for it"
+        )
+
+
 class ShadowView:
     """The actor as the function sees it on the shadow pass; see the module docstring."""
 
     def __init__(self, actor: FunctionAgent) -> None:
         self._actor = actor
+        #: What this pass would have sent or written, by the name of the call.
+        self.withheld: list[str] = []
 
     @property
     def artifacts(self) -> dict[str, dict[str, Any]]:
@@ -140,18 +185,47 @@ class ShadowView:
         """
         await self._actor.publish(shadow_topic(topic), payload, **kwargs)
 
-    def persist(self, key: str, value: Any) -> None:
-        """Nothing: a trial does not write the agent's memory."""
-
-    def persist_bytes(self, key: str, data: bytes) -> None:
-        """Nothing, as `persist`."""
-
     async def log(self, message: str, level: str = "info") -> None:
         """Log ``message``, marked as from the shadow pass."""
         await self._actor.log(f"[shadow] {message}", level)
 
+    # ── What the served pass already did: counted, and left undone ────────
+
+    def _withhold(self, what: str) -> None:
+        self.withheld.append(what)
+        self._actor.shadow_withheld += 1
+        logger.debug("[%s] the shadow pass's %s() was withheld", self._actor.name, what)
+
+    def persist(self, key: str, value: Any) -> None:
+        """Nothing: a trial does not write the agent's memory."""
+        self._withhold("persist")
+
+    def persist_bytes(self, key: str, data: bytes) -> None:
+        """Nothing, as `persist`."""
+        self._withhold("persist_bytes")
+
+    async def notify_user(self, text: str, **kwargs: Any) -> str:
+        """Nothing is said to the person: the served pass said it. An id no message has."""
+        self._withhold("notify_user")
+        return uuid.uuid4().hex
+
+    async def send(self, target_id: str, msg_type: Any, payload: Any = None) -> bool:
+        """Nothing is sent to the other agent; True, as for a message taken."""
+        self._withhold("send")
+        return True
+
+    async def broadcast(self, msg_type: Any, payload: Any = None) -> None:
+        """Nothing is sent to the other agents."""
+        self._withhold("broadcast")
+
+    async def label(self, source: str, value: str, **kwargs: Any) -> None:
+        """No label is written: a version on trial is judged against the labels, and makes none."""
+        self._withhold("label")
+
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._actor, name)
+        if name in READS:
+            return getattr(self._actor, name)
+        raise ShadowPassError.refused(name)
 
 
 class PairRecorder:

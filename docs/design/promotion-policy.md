@@ -61,8 +61,17 @@ the model, with the figures, the policy as it stood and the verdict, and:
 
 A trial that does not meet the policy is left running; nothing clears it,
 since the next day's labels may change the verdict. When the terms were met
-and are no longer, the decision stands and a new one records the change. A
-version the operator promotes by hand before the policy is met is still a
+and are no longer, the decision stands and a new one records the change.
+
+The decision is written when the verdict changes; what it calls for is done at
+every check until it is done. A promotion the store refused is tried again at
+the next check, and said on the feed once for each reason. The question has an
+id made from the trial, the policy and the words the trial first met it in, so
+main asking again after a restart is given the answer to the question it asked
+before, or waits on it, and the operator is not asked twice; an answer whose
+move did not go through is carried out at a later check without asking again.
+
+A version the operator promotes by hand before the policy is met is still a
 promotion: the policy says when main may act, not when a person may.
 
 ### The train step's margin is not this
@@ -102,8 +111,8 @@ the move to `active`.
   move as `policy` (`wactorz/agents/main/shadow_serving.py`), and the Models
   tab's trial card showing each term met or short. One thing to know: a
   decision is written when the verdict changes, not at every check, and a
-  verdict already decided in an earlier run of main is neither asked nor
-  promoted again.
+  verdict already decided in an earlier run of main is not said again; what
+  it calls for is still done, if the shadow is still on trial.
 - **1.9, the controller**, reads the same policy and the same decisions, and
   may ask for a promotion earlier than the cadence with a decision of its own.
 - **1.12, the review**, finds the promotions that followed from a label

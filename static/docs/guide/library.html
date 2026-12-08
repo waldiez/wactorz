@@ -565,7 +565,10 @@ and its <code>metadata</code>: what was said of the version when it was added
 (<code>--meta k_sigma=5</code>), so a threshold or a calibration constant can live with
 the version it belongs to. A version's metadata does not change once stored;
 a different threshold is a new version, which a trial can then compare. On a
-shadow pass, <code>me.artifacts</code> is the version on trial's, metadata included.</p>
+shadow pass, <code>me.artifacts</code> is the version on trial's, metadata included, and
+what the function would send or write for good is not done a second time:
+<code>me.notify_user</code>, <code>me.send</code>, <code>me.label</code> and <code>me.persist</code> do nothing there, and
+<code>me.ask_operator</code> raises, since a version on trial has no answer to wait for.</p>
 <h2 id="training-a-version">Training a version</h2>
 <p>A version can be trained inside the loop rather than by a script you run: the
 <code>trainer</code> library agent, or <code>wactorz-train</code> from a terminal, runs a <em>recipe</em>

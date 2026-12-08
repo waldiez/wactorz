@@ -460,6 +460,57 @@ class TestWhatTheShadowSees:
         with pytest.raises(agent_side.ShadowPassError, match=name):
             getattr(view, name)
 
+    async def test_what_a_subclass_adds_is_its_own_and_the_shadow_pass_reads_it(
+        self, store: ArtifactStore, tmp_path: Path, published: list[tuple[str, Any]], state: Path
+    ) -> None:
+        """A library agent keeps its state on itself, some of it set before the actor's own."""
+
+        async def score(reading: dict[str, Any], me: Any) -> dict[str, Any]:
+            version = int(me.artifacts["model"]["version"])
+            me.seen[version] = me.seen.get(version, 0) + 1
+            return {"score": me.scaled(reading["x"]), "source": me.source}
+
+        class Scorer(FunctionAgent):
+            LABEL = "scorer"
+
+            def __init__(self, **options: Any) -> None:
+                self.source = "left-wrist"
+                self.seen: dict[int, int] = {}
+                spec = spec_of(detect)
+                assert spec is not None
+                super().__init__(dataclasses.replace(spec, fn=score), **options)
+                self.gain = 2.0
+
+            def scaled(self, x: float) -> float:
+                return float(x) * self.gain
+
+            async def notify_user(self, text: str, **kwargs: Any) -> str:
+                return await super().notify_user(text, **kwargs)
+
+        agent = Scorer(persistence_dir=str(tmp_path / "agents"))
+        agent.state = ActorState.RUNNING
+        await agent._resolve_models()
+        await agent._resolve_shadows()
+        view = agent_side.ShadowView(agent)
+
+        await agent._on_message({"x": 3, "ts": T0}, "sensors/imu/#")
+        await _settled(agent)
+        await agent.on_stop()
+
+        (pair,) = pairs_of(state)
+        assert pair["shadow_error"] is None and pair["shadow_output"] == pair["active_output"]
+        assert agent.seen == {1: 1, 2: 1}
+        assert (view.LABEL, view.gain, view.source) == ("scorer", 2.0, "left-wrist")
+        # What the actor has stays the view's to answer for, overridden or not.
+        await view.notify_user("x")
+        assert view.withheld == ["notify_user"]
+        assert [t for t, _ in published if t.endswith("/chat")] == []
+        for name in ("spawn", "state", "_tasks", "_seen"):
+            with pytest.raises(agent_side.ShadowPassError):
+                getattr(view, name)
+        with pytest.raises(AttributeError, match="nothing_by_this_name"):
+            _ = view.nothing_by_this_name
+
     def test_every_call_the_view_lets_through_is_one_the_actor_has(
         self, agent: FunctionAgent
     ) -> None:

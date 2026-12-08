@@ -59,7 +59,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import AsyncIterator, Callable, Iterable
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from wactorz.agents.dynamic.api import AgentAPI
 
@@ -174,16 +174,101 @@ _STOPWORDS = {
 # ══════════════════════════════════════════════════════════════════════════════
 
 
+_LAST_MANUAL = "last_manual"
+# The record travels in the agent's JSON migration state. Leave room for other keys.
+_MAX_SAVED_MANUAL_BYTES = 1024 * 1024
+
+
+class _Manual(TypedDict):
+    manual_device: str
+    manual_url: str
+    manual_pages: int
+    manual_text: str
+
+
+def _read_manual(value: Any) -> _Manual | None:
+    if not isinstance(value, dict):
+        return None
+    device = value.get("manual_device")
+    url = value.get("manual_url")
+    pages = value.get("manual_pages")
+    text = value.get("manual_text")
+    if (
+        isinstance(device, str)
+        and device
+        and isinstance(url, str)
+        and url
+        and isinstance(pages, int)
+        and pages > 0
+        and isinstance(text, str)
+        and text
+    ):
+        return {
+            "manual_device": device,
+            "manual_url": url,
+            "manual_pages": pages,
+            "manual_text": text,
+        }
+    return None
+
+
+def _set_active_manual(agent: AgentAPI, manual: _Manual | None) -> None:
+    agent.state.update(
+        manual
+        or {"manual_device": None, "manual_url": None, "manual_pages": 0, "manual_text": None}
+    )
+
+
+def _manual_lock(agent: AgentAPI) -> asyncio.Lock:
+    return agent.state.setdefault("manual_write_lock", asyncio.Lock())
+
+
+async def _restore_manual(agent: AgentAPI) -> None:
+    if "manual_text" in agent.state:
+        return
+    async with _manual_lock(agent):
+        if "manual_text" not in agent.state:
+            saved = await asyncio.to_thread(agent.recall, _LAST_MANUAL)
+            _set_active_manual(agent, _read_manual(saved))
+
+
+def _persist_manual(agent: AgentAPI, manual: _Manual | None) -> None:
+    if manual is not None and len(json.dumps(manual)) > _MAX_SAVED_MANUAL_BYTES:
+        logger.info("Manual for %s exceeds the saved manual limit", manual["manual_device"])
+        manual = None
+    agent.persist(_LAST_MANUAL, manual)
+
+
+def _cached_manual_result(
+    agent: AgentAPI, device: str, explicit_url: str | None
+) -> dict[str, Any] | None:
+    if explicit_url:
+        return None
+    manual = _read_manual(agent.state)
+    if manual is not None and _cache_key(device) == _cache_key(manual["manual_device"]):
+        return _manual_loaded_result(manual)
+    return None
+
+
+def _manual_loaded_result(manual: _Manual) -> dict[str, Any]:
+    device, url = manual["manual_device"], manual["manual_url"]
+    pages, text = manual["manual_pages"], manual["manual_text"]
+    return {
+        "success": True,
+        "device": device,
+        "url": url,
+        "pages": pages,
+        "chars": len(text),
+        "preview": text[:300].replace("\n", " ").strip(),
+        "result": (
+            f"Manual loaded: {device}\n  URL:   {url}\n  Pages: {pages}\n  Chars: {len(text):,}"
+        ),
+    }
+
+
 async def setup(agent: AgentAPI) -> None:
-    """Start with no manual loaded and an empty cache of manual URLs, and say how to talk to the
-    agent.
-    """
-    agent.state.setdefault("manual_text", None)
-    agent.state.setdefault("manual_device", None)
-    agent.state.setdefault("manual_url", None)
-    agent.state.setdefault("manual_pages", 0)
-    # Cache: device-name → list of known-good PDF URLs. Kept for as long as the
-    # agent runs; agent.state is not persisted, so a restart starts it empty.
+    """Restore the last manual and say how to talk to the agent."""
+    await _restore_manual(agent)
     agent.state.setdefault("url_cache", {})
     await agent.log(
         "Manual agent ready. Talk to me in plain English — e.g. "
@@ -212,6 +297,8 @@ async def handle_task(agent: AgentAPI, payload: str | dict[str, Any]) -> dict[st
          payload = {"action": "ask", "question": "how do I descale?"}
          → handled directly, no LLM round-trip.
     """
+    await _restore_manual(agent)
+
     # ── Normalise payload to {text, action?, device?, question?, url?} ──────
     if isinstance(payload, str):
         try:
@@ -287,10 +374,12 @@ async def _dispatch_action(agent: AgentAPI, action: str, payload: dict[str, Any]
         return _status(agent)
 
     if action == "clear":
-        agent.state["manual_text"] = None
-        agent.state["manual_device"] = None
-        agent.state["manual_url"] = None
-        agent.state["manual_pages"] = 0
+        async with _manual_lock(agent):
+            # A download started earlier may still finish after this clear.
+            agent.state["manual_generation"] = agent.state.get("manual_generation", 0) + 1
+            await asyncio.to_thread(_persist_manual, agent, None)
+            _set_active_manual(agent, None)
+            agent.state["url_cache"] = {}
         return {"status": "cleared", "result": "Manual cleared."}
 
     return {
@@ -316,7 +405,7 @@ Tools:
                  → "Philips", "Cannon" → "Canon", "Sumsung" → "Samsung") and
                  use the canonical form. Drop conversational filler ("please",
                  "my", "the", "its a coffee machine"). Keep model numbers
-                 exactly as given.
+                 and variant suffixes exactly as given.
                  Example: "load the Phillips 2200 manual its a coffee machine"
                           → {"tool": "load_manual", "device": "Philips 2200"}
 
@@ -337,6 +426,7 @@ Tools:
                  Example: "forget it" → {"tool": "clear"}
 
 Disambiguation rules:
+  • If the user asks to load a manual, use load_manual even for the loaded device.
   • If a device model is mentioned AND no manual is loaded yet → load_manual.
   • If a device model is mentioned AND it MATCHES the loaded device → ask.
   • If a device model is mentioned AND it is DIFFERENT from the loaded
@@ -536,19 +626,27 @@ async def _load_manual_async(
     a node runs the same agent API main does -- but this program is also run by
     hand and pasted into older installs.
     """
+    cached = _cached_manual_result(agent, device, explicit_url)
+    if cached is not None:
+        return cached
     if hasattr(agent, "run_in_background"):
-        agent.run_in_background(_load_manual_bg(agent, device, explicit_url))
+        generation: int = agent.state.get("manual_generation", 0)
+        agent.run_in_background(_load_manual_bg(agent, device, explicit_url, generation))
         return _ack_load(device)
     return await _load_manual(agent, device, explicit_url=explicit_url)
 
 
-async def _load_manual_bg(agent: AgentAPI, device: str, explicit_url: str | None = None) -> None:
+async def _load_manual_bg(
+    agent: AgentAPI, device: str, explicit_url: str | None, generation: int
+) -> None:
     """Run the slow load, then notify the user with the outcome."""
     try:
-        result = await _load_manual(agent, device, explicit_url=explicit_url)
+        result = await _load_manual(agent, device, explicit_url, generation=generation)
     except Exception as e:
         await agent.log(f"Background manual load crashed: {e}")
         result = {"error": str(e)}
+    if generation != agent.state.get("manual_generation", 0):
+        return
     # Both success and failure returns carry a human-readable "result" string.
     message = result.get("result") or result.get("error") or "Manual load finished."
     if hasattr(agent, "notify_user"):
@@ -573,7 +671,11 @@ def _ack_load(device: str) -> dict[str, Any]:
 
 
 async def _load_manual(
-    agent: AgentAPI, device: str, explicit_url: str | None = None
+    agent: AgentAPI,
+    device: str,
+    explicit_url: str | None = None,
+    *,
+    generation: int | None = None,
 ) -> dict[str, Any]:
     """Try to load a manual for ``device``.
 
@@ -584,8 +686,10 @@ async def _load_manual(
 
     If an explicit URL is given, no retry is done — the caller has chosen.
     """
+    if generation is None:
+        generation = int(agent.state.get("manual_generation", 0))
     # ── Attempt 1 — as given ─────────────────────────────────────────────
-    result = await _load_manual_once(agent, device, explicit_url=explicit_url)
+    result = await _load_manual_once(agent, device, explicit_url, generation)
     if explicit_url or "error" not in result:
         return result
 
@@ -609,7 +713,7 @@ async def _load_manual(
             continue
         tried.add(v.lower().strip())
         await agent.log(f"Trying variant: {v!r}")
-        r2 = await _load_manual_once(agent, v)
+        r2 = await _load_manual_once(agent, v, None, generation)
         if "error" not in r2:
             # Success — but tag the result so the caller knows we corrected
             r2 = dict(r2)
@@ -675,25 +779,28 @@ async def _suggest_device_variants(agent: AgentAPI, device: str) -> list[str]:
 
 
 async def _load_manual_once(
-    agent: AgentAPI, device: str, explicit_url: str | None = None
+    agent: AgentAPI, device: str, explicit_url: str | None, generation: int
 ) -> dict[str, Any]:
+    cancelled = {"error": "Manual load cancelled because the manual was cleared."}
+    if generation != agent.state.get("manual_generation", 0):
+        return cancelled
+    cached = _cached_manual_result(agent, device, explicit_url)
+    if cached is not None:
+        return cached
+
     await agent.log(f"Searching for manual: {device}")
 
     loop = asyncio.get_event_loop()
+    cache_key = _cache_key(device)
+    url_cache = agent.state.get("url_cache") or {}
 
     # ── Explicit URL: skip search entirely (escape hatch) ───────────────
     if explicit_url:
         await agent.log(f"Using explicit URL (skipping search): {explicit_url}")
         candidates = [explicit_url]
-        cached_urls = []
-        cache_key = _cache_key(device)
-        url_cache = agent.state.get("url_cache") or {}
     else:
-        # ── Cache check: if we've successfully loaded this device before,
-        # try the remembered URL(s) first. Saves a full search round-trip and
-        # rescues us when search engines are rate-limiting.
-        cache_key = _cache_key(device)
-        url_cache = agent.state.get("url_cache") or {}
+        # Prefer remembered addresses to fresh candidates if the parsed manual
+        # for this model is no longer active.
         cached_urls = url_cache.get(cache_key, [])
         if cached_urls:
             await agent.log(f"Cache hit: {len(cached_urls)} remembered URL(s) for '{device}'")
@@ -743,32 +850,25 @@ async def _load_manual_once(
             await agent.log(f"[{i}/{len(candidates)}] No extractable text — next")
             continue
 
-        agent.state["manual_text"] = text
-        agent.state["manual_device"] = device
-        agent.state["manual_url"] = pdf_url
-        agent.state["manual_pages"] = pages
+        manual: _Manual = {
+            "manual_text": text,
+            "manual_device": device,
+            "manual_url": pdf_url,
+            "manual_pages": pages,
+        }
+        async with _manual_lock(agent):
+            if generation != agent.state.get("manual_generation", 0):
+                return cancelled
+            await asyncio.to_thread(_persist_manual, agent, manual)
+            _set_active_manual(agent, manual)
 
-        # Update cache: put winning URL at the front, keep up to 5 backups
-        existing = [u for u in (url_cache.get(cache_key) or []) if u != pdf_url]
-        url_cache[cache_key] = [pdf_url, *existing[:4]]
-        agent.state["url_cache"] = url_cache
+            # Keep the working address first, with up to four others for this model.
+            existing = [u for u in (url_cache.get(cache_key) or []) if u != pdf_url]
+            url_cache[cache_key] = [pdf_url, *existing[:4]]
+            agent.state["url_cache"] = url_cache
 
         await agent.log(f"✓ Manual loaded: {device} — {pages} pages, {len(text):,} chars")
-
-        return {
-            "success": True,
-            "device": device,
-            "url": pdf_url,
-            "pages": pages,
-            "chars": len(text),
-            "preview": text[:300].replace("\n", " ").strip(),
-            "result": (
-                f"Manual loaded: {device}\n"
-                f"  URL:   {pdf_url}\n"
-                f"  Pages: {pages}\n"
-                f"  Chars: {len(text):,}"
-            ),
-        }
+        return _manual_loaded_result(manual)
 
     await agent.alert(f"All {len(candidates)} candidates failed for: {device}", "warning")
     return {
@@ -1519,6 +1619,7 @@ def _extract_text(agent: AgentAPI, pdf_bytes: bytes) -> tuple[str, int]:
 
 async def _ask(agent: AgentAPI, question: str) -> dict[str, Any]:
     manual_text = agent.state.get("manual_text")
+    device = agent.state.get("manual_device")
     if not manual_text:
         return {
             "error": "No manual loaded yet.",
@@ -1536,7 +1637,7 @@ async def _ask(agent: AgentAPI, question: str) -> dict[str, Any]:
 
     prompt = (
         f"You are a helpful assistant. Answer the question below using ONLY the provided manual excerpt.\n\n"
-        f"Device: {agent.state.get('manual_device')}\n\n"
+        f"Device: {device}\n\n"
         f"Manual excerpt:\n{context[:6000]}\n\n"
         f"Question: {question}\n\n"
         f"Give a clear, step-by-step answer based on the manual. "
@@ -1580,7 +1681,7 @@ async def _ask(agent: AgentAPI, question: str) -> dict[str, Any]:
         }
 
     return {
-        "device": agent.state.get("manual_device"),
+        "device": device,
         "question": question,
         "answer": response,
         "result": response,  # so the chat panel renders the text directly
@@ -1616,21 +1717,8 @@ def _status(agent: AgentAPI) -> dict[str, Any]:
 
 
 def _cache_key(device: str) -> str:
-    """Normalise a device name into a cache key.
-
-    So that the LLM router's rephrasings still hit the same cache entry.
-
-    Examples:
-      "Philips 2200"       → "philips 2200"
-      "philips ep2200"     → "philips ep2200"
-      "Philips EP2200/10"  → "philips ep2200"
-      "  Philips  2200  "  → "philips 2200"
-    """
-    s = (device or "").lower().strip()
-    # Strip variant suffix after a slash ("EP2200/10" → "EP2200")
-    s = s.split("/")[0]
-    # Collapse internal whitespace
-    return re.sub(r"\s+", " ", s).strip()
+    """Match case and whitespace variations while preserving model suffixes."""
+    return " ".join(device.lower().split())
 
 
 def _keywords(text: str) -> list[str]:

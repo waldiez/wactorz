@@ -19,7 +19,13 @@ how do I start an eco cycle?
 what does error E18 mean?
 ```
 
-Load a manual first, then ask questions against it.
+Load a manual first, then ask questions against it. The agent restores the last
+manual after a restart and reuses it when asked to load the same model. It saves
+the extracted text and source information. If they exceed 1 MiB, the manual is
+available until the agent stops. Use `clear` to forget the manual or supply a `url` to
+load a particular document for the model.
+
+An agent spawned from an earlier recipe needs the updated program to enable this.
 
 ## Structured operations
 

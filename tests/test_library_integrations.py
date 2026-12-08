@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests.waiting import until
 from wactorz import config as config_module
 from wactorz.agents.function_agent import FunctionAgent, agent, spec_of
 from wactorz.agents.llm import cost as cost_module
@@ -204,7 +205,7 @@ class TestConcurrency:
         assert hub is not None
         for n in range(4):
             hub._bindings[0].offer({"n": n})
-        await asyncio.sleep(0.1)
+        await until(lambda: len(seen) == 4, "the one worker handling all four messages")
 
         assert seen == [0, 1, 2, 3] and most == 1
         await _stop(actor)
@@ -230,7 +231,7 @@ class TestConcurrency:
         assert binding.concurrency == 3 and len(binding.live_workers()) == 3
         for n in range(6):
             binding.offer({"n": n})
-        await asyncio.sleep(0.1)
+        await until(lambda: len(done) == 6, "the three workers handling all six messages")
 
         assert sorted(done) == [0, 1, 2, 3, 4, 5]
         assert most == 3, "three at once, never more"
@@ -294,7 +295,7 @@ class TestConcurrency:
         await actor.handle_message(task("b"))
         await asyncio.sleep(0)
         assert started == ["a", "b"], "both under way before either answered"
-        await asyncio.sleep(0.1)
+        await until(lambda: len(replies) == 2, "both tasks answered")
         assert sorted(r["done"] for r in replies) == ["a", "b"]
         assert actor.metrics.tasks_completed == 2
         await _stop(actor)

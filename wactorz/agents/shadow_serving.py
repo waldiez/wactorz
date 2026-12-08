@@ -15,9 +15,16 @@ what is named here. What the function reads is the actor's own: `options`,
 `llm`, `recall`, the name (`READS`). What it would send or write for good
 (`notify_user`, `send`, `broadcast`, `label`, `persist`) is counted and left
 undone, so the served function's side effects happen once per input, from the
-served pass. Anything else, `ask_operator` and `spawn` among it, is refused
-with `ShadowPassError`: a call added to the actor later is refused until it is
-placed in one of the lists, never let through by default.
+served pass. Anything else of the actor's, `ask_operator` and `spawn` among
+it, is refused with `ShadowPassError`: a call added to the actor later is
+refused until it is placed in one of the lists, never let through by default.
+
+What a subclass of `FunctionAgent` adds is not the actor's but its own: the
+state its function keeps on it (a detector's streams, its plan for each
+version) and the methods it wrote. Those reach the agent itself, as they did
+before the view named what it lets through, since the function was written
+with them and nothing here can know what they do. A subclass that keeps state
+there keys it by version, or accepts that both passes write it.
 """
 
 from __future__ import annotations
@@ -223,8 +230,15 @@ class ShadowView:
         self._withhold("label")
 
     def __getattr__(self, name: str) -> Any:
-        if name in READS:
-            return getattr(self._actor, name)
+        # A private name first, and without reading the actor: this is also
+        # what is asked for `_actor` itself before it is set.
+        if name.startswith("_"):
+            raise ShadowPassError.refused(name)
+        actor = self._actor
+        if name in READS or name not in actor._actor_attributes:
+            # Read as it is, or a subclass's own: an AttributeError for a name
+            # nothing has is the actor's to raise.
+            return getattr(actor, name)
         raise ShadowPassError.refused(name)
 
 

@@ -261,7 +261,9 @@ view lets through only what it names: what the function reads (`options`, `llm`,
 `recall`, the name) is the actor's own; what it would send or write for good
 (`notify_user`, `send`, `broadcast`, `label`) is counted and left undone, so the
 served function's side effects happen once per input; anything else (`ask_operator`,
-`spawn`, a call added to the actor later) is refused, and the pair carries the error. The
+`spawn`, a call added to the actor later) is refused, and the pair carries the error.
+What a subclass of `FunctionAgent` adds, its own state and methods, is not the actor's
+and reaches the agent itself. The
 two answers, with the input's hash, the event time, both versions and both latencies,
 are one pair, kept as Parquet under `shadow/<model>` in the data layout
 (`data-storage.md`). A pass is skipped, never queued, while the previous one is still

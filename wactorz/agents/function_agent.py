@@ -39,6 +39,7 @@ is served. Tasks are answered with the active version only.
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import json
 import logging
@@ -299,6 +300,12 @@ class MeteredLLM:
         return getattr(self._provider, name)
 
 
+@functools.cache
+def _class_attributes() -> frozenset[str]:
+    """Every name `FunctionAgent` has as a class, `Actor`'s among them."""
+    return frozenset(dir(FunctionAgent))
+
+
 class FunctionAgent(Actor):
     """The actor behind a decorated function; see :func:`agent`."""
 
@@ -314,6 +321,8 @@ class FunctionAgent(Actor):
         llm_provider: Any = None,
         options: dict[str, Any] | None = None,
     ) -> None:
+        # What a subclass set before calling here is its own, not the actor's.
+        before = frozenset(vars(self))
         super().__init__(
             actor_id=actor_id,
             name=name or spec.name,
@@ -351,6 +360,13 @@ class FunctionAgent(Actor):
         self.shadow_withheld: int = 0
         #: The providers `llm_for` built, by provider and model, so each is built once.
         self._llms: dict[tuple[str, str], MeteredLLM] = {}
+        #: Every name that is the actor's rather than a subclass's own: what
+        #: `Actor` and this class define, and what they set on the instance.
+        #: A shadow pass is refused these unless its view names them
+        #: (`wactorz.agents.shadow_serving`); what a subclass adds it may read.
+        self._actor_attributes: frozenset[str] = _class_attributes() | (
+            frozenset(vars(self)) - before
+        )
 
     def llm_for(self, provider: str, model: str) -> MeteredLLM:
         """A model other than the system's, metered like :attr:`llm`.

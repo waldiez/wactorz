@@ -16,14 +16,17 @@ event time held back by ``lateness_s`` (`wactorz.data.now_of`), so a replay
 is checked at its own moments and a live run at the wall clock less a
 minute; and the reference, what the served version learned from (its
 ``window`` metadata when the `train` step made it), else the window the
-agent was spawned with, else the window of the same length before the
-current one. Over them it runs PSI and KS on each feature column
+agent was spawned with (of the source the check reads, unless it names its
+own), else the window of the same length before the current one. A window
+that holds no rows measures nothing, and the agent says so once, on the feed
+and in a check's reply. Over them it runs PSI and KS on each feature column
 (``columns``, else every numeric one), and, when ``scores`` names a recorded
 source of the model's scores, the same on its ``score_column`` and ADWIN
 over the current window for the moment the scores changed
 (`wactorz.drift`).
 
-A test over its threshold on a column raises an episode, once: an
+One check runs at a time: a ``check`` task asked for while the scheduled one
+runs waits for it. A test over its threshold on a column raises an episode, once: an
 ``observation`` node about the model, a line on the feed, a message on
 ``models/<model>/drift`` with the observation's id, for a rule to fire the
 trainer on, and the drift gauges. The episode stays raised, the gauges
@@ -44,6 +47,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from ..config import DRIFT_CHECK_S
@@ -136,7 +140,11 @@ def _columns(value: Any) -> tuple[str, ...]:
 
 
 def _window_option(value: Any, source: str) -> Window | None:
-    """A reference window as a spawn option gives it: ``{"since": ..., "until": ...}``."""
+    """A reference window as a spawn option gives it: ``{"since": ..., "until": ...}``.
+
+    Its own ``source`` when it names one, else ``source``; with neither, the
+    source is left empty, for the check to fill with the one it reads.
+    """
     if not isinstance(value, Mapping):
         return None
     since, until = value.get("since"), value.get("until")
@@ -217,8 +225,15 @@ class DriftAgent(Actor):
             min_rows=int(_number(min_rows, Thresholds.min_rows)),
             bins=int(_number(bins, Thresholds.bins)),
         )
-        #: The episodes raised, by test and column, each with its observation's id.
-        self._raised: dict[tuple[str, str], str] = {}
+        #: The episodes raised, by `Reading.key` (test, column, source), each with its observation's id.
+        self._raised: dict[tuple[str, str, str], str] = {}
+        #: One check at a time, so two that overlap cannot both find an episode new.
+        self._checking = asyncio.Lock()
+        #: The windows said to hold no rows, by what each is to the check; said
+        #: once, and again only after rows were found there.
+        self._said_empty: set[tuple[str, str]] = set()
+        #: What the last check could not measure, and why.
+        self.notes: list[str] = []
         #: The version the episodes are against; a change starts them afresh.
         self._version: int | None = None
         #: Whether the episodes were read back from the graph since starting.
@@ -299,9 +314,10 @@ class DriftAgent(Actor):
         except DriftError as exc:
             await self._reply(target, task_id, {"error": str(exc)})
             return
-        await self._reply(
-            target, task_id, {"model": self.model, "readings": [r.to_dict() for r in readings]}
-        )
+        reply: dict[str, Any] = {"model": self.model, "readings": [r.to_dict() for r in readings]}
+        if self.notes:
+            reply["notes"] = list(self.notes)
+        await self._reply(target, task_id, reply)
 
     def status(self) -> dict[str, Any]:
         """What the agent watches, what the last check found, and which episodes are raised."""
@@ -314,9 +330,10 @@ class DriftAgent(Actor):
             "checked_at": self.checked_at,
             "thresholds": self.thresholds.to_dict(),
             "readings": [r.to_dict() for r in self.last],
+            "notes": list(self.notes),
             "raised": [
-                {"test": test, "column": column, "observation": node_id}
-                for (test, column), node_id in sorted(self._raised.items())
+                {"test": test, "column": column, "source": source, "observation": node_id}
+                for (test, column, source), node_id in sorted(self._raised.items())
             ],
         }
 
@@ -328,17 +345,27 @@ class DriftAgent(Actor):
         ``now`` is where the current window ends; unsaid, it is the source's
         own now, the newest event time recorded for it held back by
         ``lateness_s``, or the wall clock while nothing is recorded.
+
+        One check runs at a time: a second asked for meanwhile, by a task
+        while the scheduled one runs, waits and then runs, and finds the
+        episodes the first raised.
         """
         if self.on_node:
             raise DriftError.not_on_main()
         if not self.model:
             raise DriftError.no_model()
+        async with self._checking:
+            return await self._check(now)
+
+    async def _check(self, now: float | None) -> list[Reading]:
+        """One check, as `check` says; the caller holds the lock."""
         version, source, learned = await asyncio.to_thread(self._served)
         at = await asyncio.to_thread(self.now_of, source) if now is None else now
         reference = self._reference_for(source, learned, at)
         current = Window(source, at - self.window_s, at)
-        rows = await self._read(current)
-        base = await self._read(reference)
+        notes: list[str] = []
+        rows = await self._read_or_say(current, "the current window", notes)
+        base = await self._read_or_say(reference, "the reference window", notes)
         readings = check_features(
             base, rows, source=source, columns=self.columns or None, thresholds=self.thresholds
         )
@@ -347,13 +374,18 @@ class DriftAgent(Actor):
             score_reference = Window(self.scores, reference.since, reference.until)
             readings.extend(
                 check_scores(
-                    await self._read(score_reference),
-                    await self._read(score_window),
+                    await self._read_or_say(
+                        score_reference, "the reference window of the scores", notes
+                    ),
+                    await self._read_or_say(
+                        score_window, "the current window of the scores", notes
+                    ),
                     source=self.scores,
                     column=self.score_column,
                     thresholds=self.thresholds,
                 )
             )
+        self.notes = notes
         self.last = readings
         self.checked_at = at
         self.checks += 1
@@ -382,9 +414,15 @@ class DriftAgent(Actor):
         return version, source, learned
 
     def _reference_for(self, source: str, learned: Window | None, now: float) -> Window:
-        """The reference window: as spawned, else what the version learned from, else the window before."""
+        """The reference window: as spawned, else what the version learned from, else the window before.
+
+        A spawned window that names no source of its own, on an agent spawned
+        without one, is a window of ``source``, the one the check resolved.
+        """
         if self.reference is not None:
-            return self.reference
+            if self.reference.source:
+                return self.reference
+            return replace(self.reference, source=source)
         if learned is not None and learned.source == source:
             return learned
         return Window(source, now - 2 * self.window_s, now - self.window_s)
@@ -405,6 +443,32 @@ class DriftAgent(Actor):
             return parquet.frame(root, window.source, window.since, window.until).to_pylist()
 
         return await asyncio.to_thread(read)
+
+    async def _read_or_say(
+        self, window: Window, what: str, notes: list[str]
+    ) -> list[dict[str, Any]]:
+        """The rows of ``window``; when it holds none, a note of it, said on the feed once.
+
+        ``what`` is what the window is to the check. Nothing can be measured
+        against or over a window with no rows, and a check that finds nothing
+        looks the same as one that could not look, so it is said: in ``notes``
+        at every such check, and on the feed the first time, then again only
+        after rows were found there.
+        """
+        rows = await self._read(window)
+        said = (what, window.source)
+        if rows:
+            self._said_empty.discard(said)
+            return rows
+        note = (
+            f"{what} holds no rows: nothing is recorded for {window.source or 'no source'} "
+            f"from {window.since:.0f} to {window.until:.0f}, so nothing is measured on it"
+        )
+        notes.append(note)
+        if said not in self._said_empty:
+            self._said_empty.add(said)
+            await self.log(f"{self.model}: {note}", level="warning")
+        return rows
 
     async def _follow_episodes(
         self,

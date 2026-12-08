@@ -2,7 +2,7 @@
 """A drift alarm in the provenance graph: the ``observation`` node, and reading them back.
 
 An alarm is an episode: raised once, at the first check that crosses the
-threshold, keyed by the model, the test and the column, and written as one
+threshold, keyed by the model, the test, the column and its source, and written as one
 ``observation`` about the model with what was seen then. The id is the
 episode's, so a check that would write the same episode again writes
 nothing; the next episode of the same key is a new node. `alarms_of` is what
@@ -24,9 +24,19 @@ from .check import Reading, Window
 DRIFT = "drift"
 
 
-def observation_id(model: str, version: int, test: str, column: str, raised_at: float) -> str:
-    """The id of the episode of ``test`` on ``column`` of ``model``'s ``version``, raised at ``raised_at``."""
-    return stable_id(DRIFT, model, version, test, column, raised_at)
+def observation_id(
+    model: str, version: int, test: str, column: str, raised_at: float, source: str = ""
+) -> str:
+    """The id of the episode of ``test`` on ``column`` of ``model``'s ``version``, raised at ``raised_at``.
+
+    ``source`` is the source the column is of, so that two columns of one
+    name, one among the inputs and one among the scores, raised at the same
+    check are two observations. Unsaid, the id is the one given before
+    episodes carried their source.
+    """
+    if not source:
+        return stable_id(DRIFT, model, version, test, column, raised_at)
+    return stable_id(DRIFT, model, version, test, column, raised_at, source)
 
 
 def record_alarm(
@@ -55,7 +65,9 @@ def record_alarm(
             "window": window.to_dict(),
             "reference": reference.to_dict(),
         },
-        node_id=observation_id(model, version, reading.test, reading.column, at),
+        node_id=observation_id(
+            model, version, reading.test, reading.column, at, source=reading.source
+        ),
         recorded=at,
     )
 
@@ -76,20 +88,20 @@ def alarms_of(prov: Provenance, name: str, *, limit: int = 50) -> list[dict[str,
 
 def raised_episodes(
     prov: Provenance, name: str, *, version: int, since: float
-) -> dict[tuple[str, str], str]:
-    """The episodes of ``name``'s ``version`` whose window reaches past ``since``: the test and column of each, with its node.
+) -> dict[tuple[str, str, str], str]:
+    """The episodes of ``name``'s ``version`` whose window reaches past ``since``: the key of each (`Reading.key`: test, column, source), with its node.
 
     What the agent takes as still raised when it starts: an alarm on the
     version served, seen on a window that overlaps the one it will check
     next. One that settled meanwhile is raised again here and settles at the
     first check, which costs nothing but a line.
     """
-    found: dict[tuple[str, str], str] = {}
+    found: dict[tuple[str, str, str], str] = {}
     for node in prov.nodes(OBSERVATION, source=model_source(name), since=since, limit=None):
         payload = node.payload
         if payload.get("what") != DRIFT or payload.get("version") != version:
             continue
         test, column = str(payload.get("test") or ""), str(payload.get("column") or "")
         if test and column:
-            found[(test, column)] = node.id
+            found[(test, column, str(payload.get("source") or ""))] = node.id
     return found

@@ -41,7 +41,17 @@ in event time:
   window the agent was spawned with; else the window of the same length
   before the current one. The reference is pinned to the version served, so a
   promotion moves it and the figures start again from the new version's own
-  readings.
+  readings. A window given at spawn without a `source` of its own is a window
+  of the source the check reads, whether that was spawned or is the one the
+  served version names.
+
+A window that holds no rows measures nothing, and a check that measured
+nothing looks like one that found nothing. So the agent says it: once on the
+feed (and again only after rows were found there), and as `notes` in a
+`check` task's reply and in `status`.
+
+One check runs at a time. A `check` task that arrives while the scheduled
+check runs waits for it and then runs, and finds the episodes it raised.
 
 Over them it runs three tests, each chosen because it needs no assumption
 about how the readings are spread and no dependency beyond the standard
@@ -82,7 +92,9 @@ alarm is four things at once:
 ### Debounce: one shift is one alarm
 
 A shift that lasts a week would cross the threshold at every check for a
-week. So an alarm is an **episode**, keyed by model, test and column: it is
+week. So an alarm is an **episode**, keyed by model, test, column and the
+source the column is of (a check reads two, the inputs and the scores, and a
+feature may be named as the score column is): it is
 raised once, at the first check that crosses, and stays raised, with the
 gauge following the statistic, until a check finds the statistic back under
 the threshold, when it is said to have settled, on the feed only. The next

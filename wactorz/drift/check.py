@@ -88,9 +88,14 @@ class Reading:
     detail: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def key(self) -> tuple[str, str]:
-        """What an episode is keyed by: the test and the column."""
-        return (self.test, self.column)
+    def key(self) -> tuple[str, str, str]:
+        """What an episode is keyed by: the test, the column and the source the column is of.
+
+        The source is part of it because a check reads two: the model's
+        inputs and its scores. A feature named as the score column is, and
+        would otherwise share an episode with it.
+        """
+        return (self.test, self.column, self.source)
 
     def to_dict(self) -> dict[str, Any]:
         """This reading as a JSON-serialisable dict, one key per field."""

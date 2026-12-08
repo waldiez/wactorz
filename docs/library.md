@@ -475,7 +475,9 @@ which alarms at `D >= 0.1` with `p < 0.05`; and, when `scores` names a recorded
 source of the model's scores (its `score_column`, `score` unless said), the same
 on the scores and ADWIN over the current window, which says the moment the
 scores changed. Each test runs only when both windows hold `min_rows` (100).
-The thresholds are spawn options with these names.
+The thresholds are spawn options with these names. A `reference` given without
+a `source` is a window of the source the check reads; a window that holds no
+rows is said once on the feed and in the reply's `notes`.
 
 A test over its threshold on a column raises an episode, once: an `observation`
 node about the model, a line on the feed, a message on `models/<name>/drift`
@@ -483,8 +485,10 @@ with the observation's id, and the gauges `wactorz_model_drift{model,test,column
 and `wactorz_model_drift_alarm`. The episode stays raised, the gauges following,
 until a check finds the statistic back under its threshold; a promotion moves
 the reference to the new version and starts afresh; after a restart the episodes
-of the version served are read back from the graph. `GET /api/models/{name}/drift`
-lists the alarms, and `{"action": "check"}` as a task runs a check now.
+of the version served are read back from the graph. An episode is of a test on
+a column of a source, so an input named `score` and the model's scores are two.
+`GET /api/models/{name}/drift` lists the alarms, and `{"action": "check"}` as a
+task runs a check now, after the scheduled one if that is running.
 
 What follows from an alarm is a rule's, so the loop closes without a person: a
 rule on the topic sends the trainer a task with the window and split it names

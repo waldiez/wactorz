@@ -1890,9 +1890,9 @@ class TestFromTheReview:
         pairing = asyncio.create_task(agent._handle_cmd(FlicAgentCommand.PAIR, name="kitchen"))
         await watching.wait()
         listening = asyncio.create_task(agent._handle_cmd(FlicAgentCommand.LISTEN))
-        await asyncio.sleep(0.01)
+        waiting = "Waiting for 'pair' to finish, then doing 'listen'."
+        await until(lambda: said and said[-1] == waiting, "the user told 'listen' is queued")
 
-        assert said[-1] == "Waiting for 'pair' to finish, then doing 'listen'."
         assert not listening.done()
 
         release.set()

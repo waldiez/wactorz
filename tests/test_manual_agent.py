@@ -9,17 +9,23 @@ its functions -- `httpx`, `ddgs`, `fitz`, `pdfplumber` -- are stand-ins put in
 the network or waits.
 """
 
+import asyncio
 import sys
 import types
 import urllib.parse
 import urllib.request
 from collections.abc import Coroutine
-from typing import Any, ClassVar
+from pathlib import Path
+from typing import Any, ClassVar, NoReturn
 
 import httpx as real_httpx
 import pytest
 
 from tests.programs import program_namespace
+from wactorz.agents.dynamic.agent import DynamicAgent
+from wactorz.agents.dynamic.api import AgentAPI
+from wactorz.node.agent import NodeAgent
+from wactorz.node.runner import NodeRunner
 
 NS = program_namespace("manual_agent.py")
 
@@ -62,6 +68,13 @@ class _Agent:
         self.notified: list[str] = []
         self.background: list[Coroutine[Any, Any, Any]] = []
         self.fail_notify = False
+        self.saved: dict[str, Any] = {}
+
+    def persist(self, key: str, value: Any) -> None:
+        self.saved[key] = value
+
+    def recall(self, key: str) -> Any:
+        return self.saved.get(key)
 
     async def log(self, text: str) -> None:
         self.logs.append(text)
@@ -539,7 +552,7 @@ class TestLoading:
         assert result["success"] is True
         assert result["url"] == "https://a.example/good.pdf"
         assert result["pages"] == 30
-        assert agent.state["url_cache"] == {"philips ep2200": ["https://a.example/good.pdf"]}
+        assert agent.state["url_cache"] == {"philips ep2200/10": ["https://a.example/good.pdf"]}
 
     async def test_a_remembered_address_is_tried_first(self, search: list[str]) -> None:
         _found("https://fresh.example/m.pdf")
@@ -592,6 +605,141 @@ class TestLoading:
         )
 
         assert result["url"] == "https://given.example/m.pdf"
+
+
+class TestRememberingTheManual:
+    @pytest.mark.parametrize("on_node", [False, True], ids=["main", "node"])
+    async def test_a_fresh_agent_can_use_and_forget_its_last_manual(
+        self, tmp_path: Path, search: list[str], monkeypatch: pytest.MonkeyPatch, on_node: bool
+    ) -> None:
+        async def restart() -> tuple[DynamicAgent, AgentAPI]:
+            if on_node:
+                runner = NodeRunner("localhost", 1883, "manual-node", state_dir=str(tmp_path))
+                actor = NodeAgent({"name": "manual-agent"}, runner)
+            else:
+                actor = DynamicAgent(name="manual-agent", code="", persistence_dir=str(tmp_path))
+            await actor._load_persistent_state()
+            api = AgentAPI(actor)
+            await NS["setup"](api)
+            return actor, api
+
+        url = "https://a.example/m.pdf"
+        _found(url)
+        first_actor, first = await restart()
+        request = {"action": "load_manual", "device": "Philips EP2200/10"}
+        loaded = await NS["handle_task"](first, request)
+        assert loaded["success"] is True
+        failed = await NS["handle_task"](
+            first, {**request, "device": "Other 9000", "url": "https://a.example/missing.pdf"}
+        )
+        assert "error" in failed
+        await first_actor._save_persistent_state()
+
+        def unexpected(*_args: Any) -> NoReturn:
+            pytest.fail("A remembered manual must not search, download or parse again")
+
+        for name in ("_find_manual_candidates", "_download_pdf", "_extract_text"):
+            monkeypatch.setitem(NS, name, unexpected)
+
+        actor, resumed = await restart()
+        status = await NS["handle_task"](resumed, {"action": "status"})
+        assert (status["status"], status["device"], status["url"], status["pages"]) == (
+            "loaded",
+            "Philips EP2200/10",
+            url,
+            1,
+        )
+        llm = _Llm(
+            "Fill the tank.",
+            '{"tool": "load_manual", "device": "Philips EP2200/10"}',
+        )
+        monkeypatch.setattr(resumed, "llm", llm)
+        answer = await NS["handle_task"](
+            resumed, {"action": "ask", "question": "How do I descale?"}
+        )
+        assert answer["answer"] == "Fill the tank."
+        assert "Descaling: fill the tank." in llm.prompts[0]
+        assert await NS["handle_task"](resumed, request) == loaded
+        assert await NS["handle_task"](resumed, "load the Philips EP2200/10 manual again") == loaded
+
+        monkeypatch.setattr(resumed, "llm", None)
+        assert await NS["handle_task"](resumed, "load the manual for philips  ep2200/10") == loaded
+        assert (await NS["handle_task"](resumed, {"action": "clear"}))["status"] == "cleared"
+        await actor._save_persistent_state()
+        _, cleared = await restart()
+        assert (await NS["handle_task"](cleared, {"action": "status"}))["status"] == "idle"
+
+    async def test_clear_wins_over_a_load_already_in_progress(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        url = "https://a.example/m.pdf"
+        _found(url)
+        agent = await _ready()
+        started = asyncio.Event()
+        finish = asyncio.Event()
+
+        async def download(_agent: Any, _url: str) -> bytes:
+            started.set()
+            await finish.wait()
+            return PDF
+
+        monkeypatch.setitem(NS, "_download_pdf", download)
+        await NS["handle_task"](agent, "load the manual for Philips EP2200/10")
+        task = asyncio.create_task(agent.finish_background())
+        await started.wait()
+        await NS["handle_task"](agent, {"action": "clear"})
+        finish.set()
+        await task
+
+        assert not agent.notified
+        assert (await NS["handle_task"](agent, {"action": "status"}))["status"] == "idle"
+        assert agent.recall("last_manual") is None
+
+    @pytest.mark.parametrize("give_url", [False, True], ids=["other-variant", "explicit-url"])
+    async def test_a_different_variant_or_an_explicit_url_loads_a_fresh_manual(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch, give_url: bool
+    ) -> None:
+        first_url = "https://a.example/10.pdf"
+        second_url = "https://a.example/20.pdf"
+        _found(first_url)
+        agent = await _ready()
+        await NS["handle_task"](agent, {"action": "load_manual", "device": "Philips EP2200/10"})
+        search.clear()
+        _found(second_url)
+        request = {"action": "load_manual", "device": "Philips EP2200/20"}
+        if give_url:
+            request.update(device="Philips EP2200/10", url=second_url)
+
+            def unexpected_search(*_args: Any) -> NoReturn:
+                pytest.fail("An explicit address must skip search")
+
+            monkeypatch.setitem(NS, "_find_manual_candidates", unexpected_search)
+
+        result = await NS["handle_task"](agent, request)
+        assert result["url"] == second_url
+
+    async def test_an_oversized_manual_stays_available_until_restart(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _found("https://a.example/m.pdf")
+        agent = await _ready()
+        await NS["handle_task"](agent, {"action": "load_manual", "device": "First 100"})
+        assert agent.recall("last_manual") is not None
+
+        monkeypatch.setitem(NS, "_MAX_SAVED_MANUAL_BYTES", 200)
+        monkeypatch.setitem(NS, "_extract_text", lambda *_args: ("é" * 100, 1))
+        result = await NS["handle_task"](agent, {"action": "load_manual", "device": "Second 200"})
+
+        assert result["success"] is True
+        assert result["chars"] == 100
+        assert agent.recall("last_manual") is None
+
+    async def test_an_incomplete_record_is_ignored(self) -> None:
+        agent = _Agent()
+        agent.persist("last_manual", {"manual_device": "Philips EP2200/10"})
+        await NS["setup"](agent)
+
+        assert (await NS["handle_task"](agent, {"action": "status"}))["status"] == "idle"
 
 
 class TestRetryingWithBetterNames:
@@ -1034,7 +1182,7 @@ class TestHelpers:
         ("device", "key"),
         [
             ("Philips 2200", "philips 2200"),
-            ("Philips EP2200/10", "philips ep2200"),
+            ("Philips EP2200/10", "philips ep2200/10"),
             ("  A   B ", "a b"),
             ("", ""),
         ],

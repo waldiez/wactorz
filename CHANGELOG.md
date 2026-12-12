@@ -22,6 +22,7 @@ Wactorz 0.8.2 adds dashboard themes, version history and rollback for generated 
 - **Use Amazon Bedrock.** Select Bedrock as a model provider in Wactorz or either Home Assistant add-on. Model integrations handle unsupported reasoning settings and output limits more consistently.
 - **Run schedules and model checks reliably.** Interval schedules fire across long waits and clock changes. Drift checks avoid duplicate alerts, and shadow trials record outcomes and retry policy actions when needed.
 - **Keep work moving across agents and nodes.** Agents can close operator questions they no longer need, and agents on updated nodes can read chat attachments.
+- **Update the LangGraph extra.** It now uses LangGraph and LangChain Core releases that pull in MeteorJSON in place of orjson.
 
 ### Added
 
@@ -136,6 +137,10 @@ Wactorz 0.8.2 adds dashboard themes, version history and rollback for generated 
 - **A schedule's waits hold across a change to or from summer time.** An interval of an hour, across the night the clocks go back, waited two hours, and a wait was worked out from the wall clock rather than from the moments themselves. Both are now worked out in UTC.
 
 - **An interval schedule longer than five minutes fires.** A scheduled agent or pipeline on `{"type": "interval", "seconds": 900}` never fired when it had not fired before, nor after a restart that missed a fire: the agent wakes at least every five minutes to check the clock, and each wake counted the interval from that moment again, so the next fire stayed ahead of it. An interval now counts from its last fire, or from when the agent started; a fire missed while it was down is still not caught up, and the next one comes a whole interval after the start.
+
+### Security
+
+- The `langgraph` extra requires LangGraph 1.3.2 and LangChain Core 1.9.4 or newer. These versions require SDKs that have moved off orjson, removing the affected package from the resolved dependencies.
 
 ## [0.8.1] - 2026-11-28
 

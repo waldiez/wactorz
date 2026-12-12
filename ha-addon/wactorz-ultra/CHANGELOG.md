@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2
+
+- Choose light, dark, or high-contrast dashboard themes and follow your device's appearance. Keyboard navigation and layouts on small screens are easier to use.
+- Use Amazon Bedrock as the add-on's model provider with a Bedrock API key or AWS access keys.
+- Review, compare, and roll back generated agent code from the Code view. Agents can close questions they no longer need answered.
+- Redeploy edge nodes with `/deploy <node>` before sending chat attachments to agents on them.
+- Extension MQTT topics are isolated per Wactorz namespace. Use `WACTORZ_NODE_EXTENSION_TOPICS` to grant node access by extension on a broker Wactorz configures.
+- Fixed scheduled runs, drift alerts, and shadow trials. Safari can install the dashboard as a web app.
+
 ## 0.8.1
 
 - Persistent Home Assistant actuators reconnect after an outage and resume MQTT-triggered automations. Failed or partial actions no longer count as completed.

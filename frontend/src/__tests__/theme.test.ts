@@ -362,7 +362,11 @@ describe("Settings → Theme", () => {
 describe("the theme before the first paint", () => {
     /** The inline script in index.html that reads the theme. */
     function prePaintScript(): string {
-        const scripts = [...indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1] ?? "");
+        const page = new DOMParser().parseFromString(indexHtml, "text/html");
+        const scripts = Array.from(
+            page.querySelectorAll("script:not([src])"),
+            script => script.textContent ?? "",
+        );
         const found = scripts.find(s => s.includes("data") && s.includes(THEME_KEY));
         expect(found, "index.html reads the theme before the page is drawn").toBeDefined();
         return found ?? "";

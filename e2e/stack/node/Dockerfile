@@ -5,7 +5,7 @@
 # It has no systemd, so the deploy starts the node the way it does on a machine
 # without one. A deploy to a real machine, with a unit, is the journey marked
 # `real_node`.
-FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # Unpinned on purpose: a pinned Debian version stops resolving once a security
 # update replaces it.

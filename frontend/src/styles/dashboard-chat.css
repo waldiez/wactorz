@@ -15,7 +15,7 @@
   flex-direction: column;
   gap: 10px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+  scrollbar-color: var(--af-line) transparent;
 }
 .af-chat-empty {
   flex: 1;
@@ -24,13 +24,13 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
   text-align: center;
 }
 .af-chat-introduction {
   align-self: flex-start;
   padding: 12px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--af-line);
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
@@ -51,7 +51,7 @@
   gap: 6px;
 }
 .af-chat-choices a {
-  color: #8ab4ff;
+  color: var(--af-info-strong);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -64,25 +64,24 @@
   gap: 8px;
   padding: 8px 12px;
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid rgba(37, 99, 235, 0.15);
-  background: rgba(4, 8, 16, 0.9);
+  border-top: 1px solid var(--af-info-line);
+  background: var(--af-surface-bar);
   flex-shrink: 0;
 }
 .af-target-select {
   font-size: 12px;
   padding: 5px 8px;
   border-radius: 6px;
-  border: 1px solid rgba(37, 99, 235, 0.3);
-  background: rgba(13, 26, 56, 0.7);
-  color: #93c5fd;
+  border: 1px solid var(--af-field-line);
+  background: var(--af-surface);
+  color: var(--af-info-strong);
   cursor: pointer;
   flex-shrink: 0;
   max-width: 140px;
-  color-scheme: dark;
 }
 .af-target-select option {
-  background: #0d1a38;
-  color: #93c5fd;
+  background: var(--af-surface-raised);
+  color: var(--af-info-strong);
 }
 .af-iobar-input {
   /* Inside the column .af-input-wrap, `flex:1` resolves to flex-basis:0%, which
@@ -91,12 +90,12 @@
      textarea still fills the wrap width via the default align-items:stretch. */
   flex: 0 0 auto;
   width: 100%;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-field-line);
   border-radius: 8px;
   padding: 7px 12px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--af-text);
   outline: none;
   transition: border-color 0.15s;
   font-family: inherit;
@@ -105,11 +104,11 @@
   min-height: 34px;
   line-height: 1.4;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  scrollbar-color: var(--af-line) transparent;
 }
 .af-iobar-input:focus {
-  border-color: rgba(37, 99, 235, 0.55);
-  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--af-focus);
+  background: var(--af-fill);
 }
 .af-iobar-input.has-suggestion {
   background: transparent !important;
@@ -142,7 +141,7 @@
   overflow: hidden;
   white-space: pre-wrap;
   word-break: break-word;
-  color: rgba(147, 197, 253, 0.32);
+  color: var(--af-text-hint);
 }
 .af-input-hint {
   font-size: 10px;
@@ -162,15 +161,15 @@
   position: absolute;
   bottom: calc(100% + 6px);
   left: 0;
-  background: rgba(9, 18, 40, 0.97);
-  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: var(--af-surface-overlay);
+  border: 1px solid var(--af-info-line);
   border-radius: 10px;
   padding: 6px 8px;
   gap: 6px;
   flex-wrap: wrap;
   z-index: 200;
   max-width: 100%;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 24px var(--af-shadow);
 }
 .af-mention-panel.open {
   display: flex;
@@ -180,9 +179,9 @@
   border-radius: 20px;
   font-size: 11px;
   cursor: pointer;
-  border: 1px solid rgba(37, 99, 235, 0.3);
-  background: rgba(37, 99, 235, 0.1);
-  color: #93c5fd;
+  border: 1px solid var(--af-info-line);
+  background: var(--af-info-subtle);
+  color: var(--af-info-strong);
   transition:
     background 0.1s,
     border-color 0.1s;
@@ -190,9 +189,9 @@
 }
 .af-mention-chip:hover,
 .af-mention-chip.active {
-  background: rgba(37, 99, 235, 0.28);
-  border-color: #3b82f6;
-  color: #fff;
+  background: var(--af-info-muted);
+  border-color: var(--af-info-emphasis-hover);
+  color: var(--af-text-strong);
 }
 /* The `/` command list: one row per way to type a command, above the box. */
 .af-command-list {
@@ -205,10 +204,10 @@
   list-style: none;
   max-height: min(320px, 45vh);
   overflow-y: auto;
-  background: rgba(9, 18, 40, 0.97);
-  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: var(--af-surface-overlay);
+  border: 1px solid var(--af-info-line);
   border-radius: 10px;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 24px var(--af-shadow);
   z-index: 200;
 }
 .af-command-list[hidden] {
@@ -225,12 +224,12 @@
 }
 .af-command-option:hover,
 .af-command-option.active {
-  background: rgba(37, 99, 235, 0.28);
+  background: var(--af-info-muted);
 }
 .af-command-usage {
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 12px;
-  color: #fff;
+  color: var(--af-text-strong);
   white-space: nowrap;
 }
 .af-command-summary {
@@ -238,7 +237,7 @@
   color: var(--af-text-dim);
 }
 .af-command-option.active .af-command-summary {
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 .af-send-btn {
   width: 32px;
@@ -248,20 +247,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #2563eb;
+  background: var(--af-info-emphasis);
   border: none;
-  color: white;
+  color: var(--af-text-on-accent);
   cursor: pointer;
   transition:
     background 0.15s,
     transform 0.1s;
 }
 .af-send-btn:hover:not(:disabled) {
-  background: #3b82f6;
+  background: var(--af-info-emphasis-hover);
   transform: scale(1.05);
 }
 .af-send-btn:disabled {
-  background: rgba(37, 99, 235, 0.3);
+  background: var(--af-info-muted);
   cursor: not-allowed;
 }
 .af-stop-btn {
@@ -275,16 +274,16 @@
   /* Amber, not red: stopping a reply is interrupting something in progress and
      is undone by asking again, while every red control in the interface removes
      something that does not come back. */
-  background: #d97706;
+  background: var(--af-warning-emphasis);
   border: none;
-  color: white;
+  color: var(--af-text-on-accent);
   cursor: pointer;
   transition:
     background 0.15s,
     transform 0.1s;
 }
 .af-stop-btn:hover {
-  background: #f59e0b;
+  background: var(--af-warning-emphasis-hover);
   transform: scale(1.05);
 }
 @media (max-width: 1100px) {
@@ -304,8 +303,8 @@
   }
   40% {
     box-shadow:
-      0 0 20px #f43f5e88,
-      inset 0 0 20px #f43f5e22;
+      0 0 20px color-mix(in srgb, var(--af-critical) 53%, transparent),
+      inset 0 0 20px color-mix(in srgb, var(--af-critical) 13%, transparent);
   }
 }
 @keyframes cd-flash-warn {
@@ -315,8 +314,8 @@
   }
   40% {
     box-shadow:
-      0 0 20px #fb923c88,
-      inset 0 0 20px #fb923c22;
+      0 0 20px color-mix(in srgb, var(--af-caution) 53%, transparent),
+      inset 0 0 20px color-mix(in srgb, var(--af-caution) 13%, transparent);
   }
 }
 @keyframes cd-flash-chat {
@@ -326,8 +325,8 @@
   }
   40% {
     box-shadow:
-      0 0 16px #3dd68c66,
-      inset 0 0 12px #3dd68c18;
+      0 0 16px var(--af-success-line),
+      inset 0 0 12px var(--af-success-subtle);
   }
 }
 @keyframes cd-enter {

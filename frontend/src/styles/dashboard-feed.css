@@ -11,7 +11,7 @@
   gap: 3px;
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+  scrollbar-color: var(--af-line) transparent;
 }
 .af-feed-empty {
   color: var(--af-text-dim);
@@ -32,7 +32,7 @@
   align-items: center;
   gap: 8px 10px;
   padding: 9px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--af-line-faint);
 }
 .af-feed-item {
   display: flex;
@@ -54,26 +54,26 @@
   display: none;
 }
 .af-feed-item:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--af-fill);
 }
 .af-feed-heartbeat {
-  border-left-color: #22d3a0;
+  border-left-color: var(--af-success);
 }
 
 /* What the house and the machines did, as against an agent saying it is alive.
    Its own colour so a light coming on is not read as the steady noise the
    heartbeat filter exists to hide. */
 .af-feed-health {
-  border-left-color: #a78bfa;
+  border-left-color: var(--af-highlight);
 }
 .af-feed-spawn {
-  border-left-color: #60a5fa;
+  border-left-color: var(--af-info);
 }
 .af-feed-alert {
-  border-left-color: #f87171;
+  border-left-color: var(--af-danger);
 }
 .af-feed-chat {
-  border-left-color: #a78bfa;
+  border-left-color: var(--af-highlight);
 }
 .af-feed-icon {
   flex-shrink: 0;
@@ -81,24 +81,24 @@
   align-items: center;
   justify-content: center;
   width: 14px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--af-text-soft);
 }
 /* Tint the line-icon to match each event type's accent. */
 .af-feed-spawn .af-feed-icon {
-  color: #60a5fa;
+  color: var(--af-info);
 }
 .af-feed-heartbeat .af-feed-icon {
-  color: #22d3a0;
+  color: var(--af-success);
 }
 
 .af-feed-health .af-feed-icon {
-  color: #a78bfa;
+  color: var(--af-highlight);
 }
 .af-feed-alert .af-feed-icon {
-  color: #f87171;
+  color: var(--af-danger);
 }
 .af-feed-chat .af-feed-icon {
-  color: #a78bfa;
+  color: var(--af-highlight);
 }
 .af-feed-time {
   flex-shrink: 0;
@@ -108,19 +108,25 @@
 }
 .af-feed-agent {
   flex-shrink: 0;
-  color: #93c5fd;
+  color: var(--af-info-strong);
   font-weight: 600;
   min-width: 80px;
 }
 .af-feed-agent-user {
-  color: #6ee7b7;
+  color: var(--af-success);
 }
 /* A name or a turn that narrows the feed when clicked: text, not a button, to
-   look at, with an underline on hover to say it does something. */
+   look at, with an underline on hover to say it does something. Clear borders
+   above and below make it 24 px tall to a pointer (WCAG 2.2 target size), and
+   the negative margins keep the row as tall as its text; the background stops
+   at the borders, so a turn's chip looks no larger. */
 .af-feed-pick {
   padding: 0;
   border: 0;
+  border-block: 5px solid transparent;
+  margin-block: -5px;
   background: none;
+  background-clip: padding-box;
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -130,22 +136,24 @@
   text-decoration: underline;
 }
 .af-feed-agent.af-feed-pick {
-  color: #93c5fd;
+  color: var(--af-info-strong);
   font-weight: 600;
 }
 .af-feed-agent-chip {
   flex-shrink: 0;
-  color: #93c5fd;
+  color: var(--af-info-strong);
   font-size: 11px;
 }
 .af-feed-turn {
   flex-shrink: 0;
   padding: 0 6px;
-  border-radius: 8px;
+  /* Measured to the outer edge of the clear borders: 8 px across, 8 + 5 down,
+     so the chip inside them is rounded 8 px both ways. */
+  border-radius: 8px / 13px;
   font-family: "JetBrains Mono", monospace;
   font-size: 10px;
-  color: rgba(255, 255, 255, 0.6);
-  background: rgba(255, 255, 255, 0.06);
+  color: var(--af-text-soft);
+  background: var(--af-fill);
 }
 .af-feed-active {
   display: flex;
@@ -156,7 +164,7 @@
   display: none;
 }
 .af-feed-text {
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -164,7 +172,7 @@
 }
 /* The `@agent` routing token on the user's own rows — echoes the agent-name blue. */
 .af-feed-mention {
-  color: #93c5fd;
+  color: var(--af-info-strong);
   font-weight: 600;
 }
 
@@ -172,20 +180,20 @@
    Level is the visual axis for these rows the way type is for agent rows, so
    it reuses the same left border rather than competing with the type icons. */
 .af-feed-lvl-debug {
-  border-left-color: rgba(255, 255, 255, 0.25);
+  border-left-color: var(--af-line-strong);
 }
 .af-feed-lvl-info {
-  border-left-color: #38bdf8;
+  border-left-color: var(--af-focus);
 }
 .af-feed-lvl-warning {
-  border-left-color: #fbbf24;
+  border-left-color: var(--af-warning);
 }
 .af-feed-lvl-error {
-  border-left-color: #f87171;
+  border-left-color: var(--af-danger);
 }
 .af-feed-lvl-critical {
-  border-left-color: #f43f5e;
-  background: rgba(244, 63, 94, 0.08);
+  border-left-color: var(--af-critical);
+  background: var(--af-critical-subtle);
 }
 /* Monospace distinguishes log text from chat without a badge on every row. */
 .af-feed-log-text {
@@ -197,10 +205,15 @@
   /* The expanded <pre> is a flex child; wrapping puts it on its own line. */
   flex-wrap: wrap;
 }
+/* 24 px square to a pointer (WCAG 2.2 target size), and as wide as the empty
+   place below keeps for it; the negative margins keep the row as tall as its
+   text, and the arrow stays centred in the square. */
 .af-feed-toggle {
   flex-shrink: 0;
-  /* As wide as the empty place below keeps for it. */
-  width: 18px;
+  width: 24px;
+  height: 24px;
+  margin-block: -6px;
+  align-self: center;
   padding: 0;
   border: none;
   background: none;
@@ -224,7 +237,7 @@
 .af-feed-item:not(.af-feed-expandable)::after {
   content: "";
   flex-shrink: 0;
-  width: 18px;
+  width: 24px;
 }
 .af-feed-copy {
   margin-left: auto;
@@ -238,8 +251,8 @@
   max-height: 320px;
   overflow: auto;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.35);
-  color: rgba(255, 255, 255, 0.8);
+  background: var(--af-shade);
+  color: var(--af-text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
   line-height: 1.45;
@@ -277,25 +290,25 @@
   line-height: 1.45;
   box-sizing: border-box;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--af-field-line);
+  background: var(--af-fill-faint);
+  color: var(--af-text-muted);
   font-family: inherit;
   font-size: 12px;
   transition: background 0.12s;
 }
 .af-feed-select:hover,
 .af-feed-search:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: white;
+  background: var(--af-fill);
+  color: var(--af-text-strong);
 }
 /* ⚠ The dropdown list is drawn by the platform, not by the page, so it does
    not inherit the dark fill above — only the light text colour. Without an
    explicit pair here the options render white-on-white and the menu looks
    empty. */
 .af-feed-select option {
-  background: #0f172a;
-  color: rgba(255, 255, 255, 0.85);
+  background: var(--af-surface-raised);
+  color: var(--af-text);
 }
 .af-feed-search {
   width: 130px;
@@ -306,7 +319,7 @@
 .af-feed-search:focus,
 .af-feed-select:focus {
   border-color: var(--af-focus);
-  background: rgba(56, 189, 248, 0.08);
+  background: var(--af-focus-subtle);
 }
 /* A control the current source has no use for: still in place, visibly inert. */
 .af-feed-filter-off {

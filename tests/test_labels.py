@@ -25,6 +25,7 @@ from wactorz.core.labels import (
     vouch,
     vouched,
 )
+from wactorz.core.outbound import CLOSED_INDEX
 from wactorz.core.persistence import WactorzDB
 from wactorz.core.provenance import (
     ANSWERED_BY,
@@ -357,6 +358,17 @@ class TestAnswersBecomeLabels:
 
     def test_an_open_question_makes_nothing(self, labels: Labels) -> None:
         assert labels.from_answer(self.question(None), agent="hvac-watch") is None
+        assert labels.graph.nodes(QUESTION) == []
+
+    def test_a_question_closed_by_its_agent_makes_nothing_whatever_its_reason(
+        self, labels: Labels
+    ) -> None:
+        # The reason sits where an answer would, and here reads as an option: nobody
+        # answered, so no operator label may come of it.
+        closed = answered(self.question(None), "Maintenance", CLOSED_INDEX, "hvac-watch")
+
+        assert labels.from_answer(closed, agent="hvac-watch") is None
+        assert labels.query(SOURCE) == []
         assert labels.graph.nodes(QUESTION) == []
 
     def test_the_label_is_recorded_when_main_writes_it_not_when_the_node_says(

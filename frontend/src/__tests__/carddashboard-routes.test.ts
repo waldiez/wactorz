@@ -149,7 +149,7 @@ describe("CardDashboard and the address", () => {
 
         open();
 
-        expect(byRole(document, "region", "Budget")).toBeTruthy();
+        expect(byRole(document, "region", "Theme")).toBeTruthy();
         // An extension's section may register after the address was read; it opens then.
         expect(changes.at(-1)).toEqual({ view: "settings", path: ["nowhere"] });
     });
@@ -167,7 +167,7 @@ describe("CardDashboard and the address", () => {
         });
 
         expect(byRole(document, "region", "Avatars")).toBeTruthy();
-        expect(allByRole(byRole(document, "navigation", "Settings sections"), "link")).toHaveLength(4);
+        expect(allByRole(byRole(document, "navigation", "Settings sections"), "link")).toHaveLength(6);
     });
 
     it("takes a tab hidden in Settings out of the header at once, and it still opens by its address", () => {
@@ -189,7 +189,9 @@ describe("CardDashboard and the address", () => {
         history.replaceState(null, "", "#/settings/tabs");
         open();
         const views = () =>
-            allByRole(allByRole(document, "navigation", "Views")[0]!, "button").map(b => b.textContent);
+            allByRole(allByRole(document, "navigation", "Views")[0]!, "button")
+                .filter(b => !b.hidden)
+                .map(b => b.textContent);
         expect(views().slice(0, 2)).toEqual(["Overview", "Chat"]);
 
         byRole(document, "button", "Move Chat up").click();

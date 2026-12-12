@@ -191,7 +191,7 @@ describe("buildSparkline", () => {
         );
         expect(svg.getAttribute("aria-label")).toBe("cpu");
         expect(svg.querySelectorAll("path").length).toBe(1);
-        expect(svg.querySelector("path")?.getAttribute("stroke")).toBe(SERIES_COLORS[0]);
+        expect(svg.querySelector("path")?.style.stroke).toBe(SERIES_COLORS[0]);
     });
 
     it("draws nothing at all without a value, rather than a zero", () => {

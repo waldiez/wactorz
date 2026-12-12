@@ -21,13 +21,13 @@
 .af-wire-page-title {
   font-size: 20px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  color: var(--af-text);
 }
 .af-wire-subtitle,
 .af-wire-status {
   margin-top: 2px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-wire-chips {
   display: flex;
@@ -45,16 +45,19 @@
   cursor: pointer;
 }
 .af-wire-chip.field_mismatch {
-  color: #f87171;
+  color: var(--af-danger);
 }
 .af-wire-chip.unread {
-  color: #fbbf24;
+  color: var(--af-warning);
 }
 .af-wire-chip.no_producer {
-  color: #fb923c;
+  color: var(--af-caution);
 }
+/* Pressed, a chip fills with its own colour, so a filtered drawing says which
+   filter it is under. */
 .af-wire-chip[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .af-wire-toolbar {
@@ -63,7 +66,7 @@
   align-items: center;
   gap: 8px 20px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 /* One set of choices about one thing, named first: how it is grouped, what is shown. */
 .af-wire-segment {
@@ -73,7 +76,7 @@
 }
 .af-wire-segment + .af-wire-segment {
   padding-left: 20px;
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 1px solid var(--af-line);
 }
 .af-wire-segment .af-wire-toggle + .af-wire-toggle {
   margin-left: 10px;
@@ -84,7 +87,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 /* What can be done, apart from the choices, at the end of the row. */
 .af-wire-actions {
@@ -100,15 +103,15 @@
   font-size: 12px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--af-line);
+  background: var(--af-fill-faint);
+  color: var(--af-text);
   cursor: pointer;
 }
 .af-wire-segment-btn[aria-pressed="true"] {
-  border-color: #60a5fa;
-  background: rgba(96, 165, 250, 0.15);
-  color: #fff;
+  border-color: var(--af-info);
+  background: var(--af-info-subtle);
+  color: var(--af-text-strong);
 }
 .af-wire-btn:disabled {
   opacity: 0.6;
@@ -151,9 +154,9 @@
   min-width: 0;
   overflow: clip;
   touch-action: none;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--af-wash);
   cursor: grab;
 }
 .af-wire-frame.panning {
@@ -177,12 +180,12 @@
   align-items: center;
   gap: 2px;
   padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--af-line);
   border-radius: 10px;
-  background: #161b25;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  background: var(--af-node);
+  box-shadow: 0 4px 14px var(--af-shadow);
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 .af-wire-zoom-btn {
   min-width: 26px;
@@ -198,26 +201,27 @@
   cursor: pointer;
 }
 .af-wire-zoom-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--af-fill);
 }
 .af-wire-zoom-btn:disabled {
   opacity: 0.45;
   cursor: default;
 }
 .af-wire-zoom-btn.fit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   margin-left: 2px;
-  padding: 0 10px;
-  font-size: 12px;
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0 8px;
+  border-left: 1px solid var(--af-line);
   border-radius: 0 6px 6px 0;
 }
 .af-wire-zoom-btn.fit[aria-pressed="true"] {
-  color: #93c5fd;
+  color: var(--af-info-strong);
 }
 .af-wire-zoom-slider {
   width: 110px;
   margin: 0 2px;
-  accent-color: #60a5fa;
   cursor: pointer;
 }
 .af-wire-zoom-level {
@@ -234,29 +238,29 @@
 /* A line and the handles at its ends share one colour: what the line means. */
 .af-wire-line,
 .af-wire-handle {
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--af-neutral);
 }
 .af-wire-line.selected,
 .af-wire-line.near,
 .af-wire-handle.selected,
 .af-wire-handle.near {
-  color: #cbd5e1;
+  color: var(--af-text);
 }
 .af-wire-line.feeds,
 .af-wire-handle.feeds {
-  color: #38bdf8;
+  color: var(--af-focus);
 }
 .af-wire-line.asks,
 .af-wire-handle.asks {
-  color: #c4b5fd;
+  color: var(--af-highlight-strong);
 }
 .af-wire-line.shadow,
 .af-wire-handle.shadow {
-  color: #fbbf24;
+  color: var(--af-warning);
 }
 .af-wire-line.problem,
 .af-wire-handle.problem {
-  color: #f87171;
+  color: var(--af-danger);
 }
 .af-wire-line {
   fill: none;
@@ -287,10 +291,10 @@
 }
 .af-wire-handle.out {
   fill: currentColor;
-  stroke: #0b0e14;
+  stroke: var(--af-node-ring);
 }
 .af-wire-handle.in {
-  fill: #0b0e14;
+  fill: var(--af-node-ring);
   stroke: currentColor;
 }
 /* With a box chosen, the lines that are not its own step back. */
@@ -300,21 +304,21 @@
 }
 .af-wire-line-label {
   font-size: 11px;
-  fill: rgba(255, 255, 255, 0.8);
+  fill: var(--af-text-muted);
   /* A dark band behind the words, so a line or a box under them does not hide them. */
   paint-order: stroke;
-  stroke: #0b0e14;
+  stroke: var(--af-node-ring);
   stroke-width: 4px;
   stroke-linejoin: round;
 }
 .af-wire-line-label.problem {
-  fill: #fca5a5;
+  fill: var(--af-danger-strong);
 }
 .af-wire-lane {
   position: absolute;
   left: 8px;
   right: 8px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  border-top: 1px dashed var(--af-line);
 }
 .af-wire-lane-name {
   position: absolute;
@@ -324,7 +328,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 
 /* Exactly as tall as the layout made it: every line one row, cut short, never wrapped
@@ -335,13 +339,16 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 6px 10px;
+  /* No padding above or below: the layout sizes a box to its lines and 6px of room
+     either side, and centring keeps that room. Taller lines (a reader's own text
+     spacing) take it, rather than squeezing the lines and cutting their words. */
+  padding: 0 10px;
   overflow: hidden;
   text-align: left;
   font: inherit;
-  color: rgba(255, 255, 255, 0.92);
-  background: #161b25;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--af-text);
+  background: var(--af-node);
+  border: 1px solid var(--af-line);
   border-radius: 8px;
   cursor: grab;
   /* A drag on a touch screen moves the box, not the page. */
@@ -351,19 +358,19 @@
 .af-wire-node.dragging {
   cursor: grabbing;
   z-index: 1;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 6px 18px var(--af-shadow);
 }
 .af-wire-node:focus-visible {
   outline: 2px solid var(--af-focus);
   outline-offset: 2px;
 }
 .af-wire-node[aria-pressed="true"] {
-  border-color: #60a5fa;
-  box-shadow: 0 0 0 1px #60a5fa;
+  border-color: var(--af-info);
 }
 .af-wire-node-name,
 .af-wire-node-line {
   display: block;
+  flex-shrink: 0;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
@@ -377,11 +384,11 @@
 .af-wire-node-line {
   font-size: 11px;
   line-height: 16px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--af-text-muted);
 }
 .af-wire-node.topic {
   border-radius: 18px;
-  padding: 6px 14px;
+  padding: 0 14px;
 }
 .af-wire-node.topic .af-wire-node-name {
   font-family: "JetBrains Mono", monospace;
@@ -390,45 +397,50 @@
 }
 .af-wire-node.source {
   border-style: dashed;
-  border-color: #38bdf8;
+  border-color: var(--af-focus);
 }
 .af-wire-node.operator {
-  border-color: #c4b5fd;
-  background: #1d1830;
+  border-color: var(--af-highlight-strong);
+  background: var(--af-node-source);
 }
 .af-wire-node.shadow {
   border-style: dashed;
-  border-color: #fbbf24;
+  border-color: var(--af-warning);
 }
 .af-wire-node.warned {
-  border-color: #f87171;
+  border-color: var(--af-danger);
 }
 .af-wire-node.topic.warned .af-wire-node-line {
-  color: #fbbf24;
+  color: var(--af-warning);
 }
 .af-wire-node-line.problem {
-  color: #fca5a5;
+  color: var(--af-danger-strong);
 }
 /* With a box chosen, one it is not joined to steps back: dimmer words that can still be read, a fainter edge. */
 .af-wire-node.apart {
-  background: #11151d;
-  border-color: rgba(255, 255, 255, 0.08);
+  background: var(--af-node-ring);
+  border-color: var(--af-line-faint);
 }
 .af-wire-node.apart .af-wire-node-name,
 .af-wire-node.apart .af-wire-node-line {
   color: var(--af-text-dim);
 }
 .af-wire-node.apart.source {
-  border-color: rgba(56, 189, 248, 0.35);
+  border-color: var(--af-focus-line);
 }
 .af-wire-node.apart.operator {
-  border-color: rgba(196, 181, 253, 0.35);
+  border-color: var(--af-highlight-line);
 }
 .af-wire-node.apart.shadow {
-  border-color: rgba(251, 191, 36, 0.35);
+  border-color: var(--af-warning-line);
 }
 .af-wire-node.apart.warned {
-  border-color: rgba(248, 113, 113, 0.35);
+  border-color: var(--af-danger-line);
+}
+/* The chosen box is filled, after every kind's own fill, and its edge is left to a warning that
+   has one: the focus is a ring, and may be on another box, so the two never look alike. */
+.af-wire-node[aria-pressed="true"] {
+  background: var(--af-info-muted);
 }
 
 .af-wire-legend {
@@ -437,7 +449,7 @@
   gap: 6px 16px;
   list-style: none;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--af-text-muted);
 }
 .af-wire-legend-hint {
   margin-left: auto;
@@ -449,30 +461,30 @@
 }
 .af-wire-legend-key {
   width: 18px;
-  border-top: 2px solid rgba(148, 163, 184, 0.8);
+  border-top: 2px solid var(--af-neutral);
 }
 .af-wire-legend-item.shadow .af-wire-legend-key {
-  border-top: 2px dashed #fbbf24;
+  border-top: 2px dashed var(--af-warning);
 }
 .af-wire-legend-item.problem .af-wire-legend-key {
-  border-top-color: #f87171;
+  border-top-color: var(--af-danger);
 }
 .af-wire-legend-item.asks .af-wire-legend-key {
-  border-top-color: #c4b5fd;
+  border-top-color: var(--af-highlight-strong);
 }
 .af-wire-legend-item.feeds .af-wire-legend-key {
-  border-top-color: #38bdf8;
+  border-top-color: var(--af-focus);
 }
 .af-wire-legend-item.leaves .af-wire-legend-key,
 .af-wire-legend-item.arrives .af-wire-legend-key {
   box-sizing: border-box;
   width: 9px;
   height: 9px;
-  border: 2px solid rgba(148, 163, 184, 0.8);
+  border: 2px solid var(--af-neutral);
   border-radius: 50%;
 }
 .af-wire-legend-item.leaves .af-wire-legend-key {
-  background: rgba(148, 163, 184, 0.8);
+  background: var(--af-neutral);
 }
 
 .af-wire-detail {
@@ -480,19 +492,19 @@
   overflow-y: auto;
   align-self: start;
   max-height: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--af-line-faint);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--af-wash);
   padding: 14px 16px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--af-text);
 }
 .af-wire-detail-kind {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-wire-detail-title {
   margin: 2px 0 10px;
@@ -512,24 +524,24 @@
   gap: 8px;
 }
 .af-wire-detail-row dt {
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-wire-detail-row dd {
   overflow-wrap: anywhere;
 }
 .af-wire-detail-row a,
 .af-wire-detail a {
-  color: #93c5fd;
+  color: var(--af-info-strong);
 }
 .af-wire-detail-label {
   margin-top: 12px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-wire-payload {
   margin-top: 4px;
   padding: 8px 10px;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--af-shade);
   font-family: "JetBrains Mono", monospace;
   font-size: 12px;
   white-space: pre-wrap;
@@ -542,11 +554,11 @@
   gap: 6px;
 }
 .af-wire-warning.field_mismatch {
-  color: #fca5a5;
+  color: var(--af-danger-strong);
 }
 .af-wire-warning.unread,
 .af-wire-warning.no_producer {
-  color: #fcd34d;
+  color: var(--af-warning);
 }
 
 .af-wire-list {
@@ -562,7 +574,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 .af-wire-list-items {
   list-style: none;
@@ -576,26 +588,26 @@
   font-size: 13px;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--af-line);
+  background: var(--af-fill-faint);
+  color: var(--af-text);
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 .af-wire-list-row[aria-pressed="true"] {
-  border-color: #60a5fa;
+  border-color: var(--af-info);
 }
 .af-wire-list-row.warned,
 .af-wire-list-row.warning.field_mismatch {
-  border-color: rgba(248, 113, 113, 0.6);
+  border-color: var(--af-danger-line-strong);
 }
 .af-wire-list-row.warning.unread,
 .af-wire-list-row.warning.no_producer {
-  border-color: rgba(251, 191, 36, 0.6);
+  border-color: var(--af-warning-line);
 }
 .af-wire-empty {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--af-text-soft);
 }
 
 /* A phone: the list, with the selection's details under it. */
@@ -617,4 +629,46 @@
   .af-wire-list {
     overflow: visible;
   }
+}
+
+/* The chosen box's arrows (`wiringMove.ts`): a row of 28px buttons at the panel's foot. */
+.af-wire-move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--af-line-faint);
+}
+.af-wire-move-words {
+  margin: 0;
+  text-wrap: balance;
+  font-size: 12px;
+  color: var(--af-text-muted);
+}
+.af-wire-move-pad {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.af-wire-move-arrow {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--af-text);
+  background: var(--af-fill-faint);
+  border: 1px solid var(--af-field-line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.af-wire-move-arrow:hover {
+  background: var(--af-fill);
+}
+.af-wire-move-arrow:focus-visible {
+  outline: 2px solid var(--af-focus);
+  outline-offset: 1px;
 }

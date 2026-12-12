@@ -201,7 +201,7 @@ def _why_issue(
         cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
     except (OSError, ValueError):
         return "the one there is unreadable"
-    if not _signed_by(cert, ca_cert):
+    if not issued_by(cert, ca_cert):
         return "the one there was not issued by this install's CA"
     if cert.not_valid_after_utc - RENEW_BEFORE <= now:
         return "the one there expires soon"
@@ -252,7 +252,8 @@ def _with_existing(cert_path: Path, wanted: list[str]) -> list[str]:
     return _wanted_names([*wanted, *current])
 
 
-def _signed_by(cert: x509.Certificate, ca_cert: x509.Certificate) -> bool:
+def issued_by(cert: x509.Certificate, ca_cert: x509.Certificate) -> bool:
+    """Whether ``ca_cert`` issued ``cert``: its name as the issuer, and its key's signature."""
     public = ca_cert.public_key()
     algorithm = cert.signature_hash_algorithm
     if cert.issuer != ca_cert.subject or not isinstance(public, ec.EllipticCurvePublicKey):

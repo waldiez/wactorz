@@ -36,7 +36,7 @@ export class ChatAnswers {
     wire(listeners: Listeners): void {
         // Marked at the press, not at the broker's echo, so a second press cannot answer twice.
         // One listener for both: a press here and an answer from elsewhere read the same.
-        listeners.on("af-answered", detail => this._markAnswered(detail.id, detail.option));
+        listeners.on("af-answered", detail => this._markAnswered(detail.id, detail.option, detail.closed));
         listeners.on("af-answer-option", detail => this._markAnswered(detail.id, detail.option));
         listeners.on("af-pick-address", detail => this._pickAddress(detail.id, detail.address));
         // The ledger, each time the page goes live: a question asked while it was
@@ -52,10 +52,11 @@ export class ChatAnswers {
         });
     }
 
-    /** Mark the question `id` answered with `option`, and redraw if it is on screen.
-     *  The same for a press here and an answer from another channel: the buttons close either way. */
-    private _markAnswered(id: string, option: string): void {
-        const message = this.host.log.answer(id, option);
+    /** Mark the question `id` answered with `option`, or closed with it as the reason, and
+     *  redraw if it is on screen. The same for a press here, an answer from another channel
+     *  and a close: the buttons close either way. */
+    private _markAnswered(id: string, option: string, closed = false): void {
+        const message = this.host.log.answer(id, option, closed);
         if (!message) {
             return;
         }

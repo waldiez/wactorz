@@ -11,13 +11,579 @@
 }
 
 /* ── Colour tokens ──────────────────────────────────────────────────── */
-:root {
-  /* Secondary text: times, hints, small labels, placeholders. The dimmest white
-     that keeps 4.5:1 (WCAG AA) on the page's and the panels' dark backgrounds,
-     so nothing dimmer is used for text. */
+/* Every colour the dashboard draws is one of these, named for its job, so a
+   theme gives each name another value and nothing else changes. A test
+   (colourTokens.test.ts) refuses a colour written anywhere else. A faded
+   variant of a token is a color-mix() of it, never a new literal.
+
+   Text is checked at 4.5:1 (WCAG AA) on every surface below; white text sits
+   only on an -emphasis fill, which holds 4.5:1 in every state. A -solid fill
+   is for strips, bars, dots and gradients, and carries no text.
+
+   This first block is Navy, the default theme: the page's, a theme tile's
+   preview of it (Settings → Theme), and a light theme's header drawn in
+   it. Every other theme's block is laid over this one. */
+:root,
+[data-theme="navy"],
+[data-header] .af-header {
+  color-scheme: dark; /* the browser's own parts: scrollbars, form controls */
+
+  /* Text, strongest to faintest. */
+  --af-text-on-accent: #fff; /* on an -emphasis fill or an avatar: white in every theme */
+  --af-text-strong: #fff; /* hover, selected, pressed */
+  --af-text: #e0e8ff; /* body and headings */
+  --af-text-muted: rgba(255, 255, 255, 0.75);
+  --af-text-soft: rgba(255, 255, 255, 0.65);
+  /* Times, hints, small labels, placeholders: the dimmest text that keeps
+     4.5:1 on every surface, so nothing dimmer is used for words. */
   --af-text-dim: rgba(255, 255, 255, 0.5);
+  --af-text-disabled: rgba(255, 255, 255, 0.3); /* disabled controls, exempt from contrast */
+  --af-text-on-light: #10131a; /* on a light badge */
+  --af-text-hint: rgba(147, 197, 253, 0.7); /* ghost text: what Tab would complete */
+
+  /* Lines and fills that lighten what they sit on. */
+  --af-line-strong: rgba(255, 255, 255, 0.2);
+  --af-line: rgba(255, 255, 255, 0.12);
+  --af-line-faint: rgba(255, 255, 255, 0.07);
+  /* The edge of a field, a switch or a slider's track: what shows where it is,
+     so it stays at 3:1 or more on every surface (WCAG 1.4.11). */
+  --af-field-line: rgba(255, 255, 255, 0.4);
+  --af-fill-strong: rgba(255, 255, 255, 0.12);
+  --af-fill: rgba(255, 255, 255, 0.07);
+  --af-fill-faint: rgba(255, 255, 255, 0.04);
+  --af-wash: rgba(255, 255, 255, 0.02); /* a large area's tint: a canvas, a list's panel */
+  --af-control: rgba(255, 255, 255, 0.75); /* a control's moving part: a switch's knob */
+  --af-waiting-dot: rgba(255, 255, 255, 0.55); /* the dots that say a reply is coming */
+
+  /* Surfaces, from the page up. */
+  --af-bg: #050818;
+  --af-surface-bar: rgba(5, 10, 24, 0.92); /* header, input bar, host bar */
+  --af-surface: rgba(10, 15, 40, 0.72); /* glass panels */
+  --af-surface-solid: rgba(7, 12, 24, 0.94); /* the overview's panels */
+  --af-surface-raised: #0d1a38; /* selects, insets, tips */
+  --af-surface-overlay: rgba(9, 18, 40, 0.97); /* popovers, menus, sheets */
+  --af-toast-surface: rgba(12, 12, 20, 0.95); /* a notification: near-black, apart from the navy */
+  --af-card-from: rgba(13, 26, 56, 0.7); /* an agent card's gradient */
+  --af-card-to: rgba(20, 40, 80, 0.85);
+  --af-node: #161b25; /* a box on the Wiring graph, greyer than the panels */
+  --af-node-source: #1d1830; /* a source's box */
+  --af-node-ring: #0b0e14; /* the ring that cuts a handle out of its line */
+  --af-scrim: rgba(0, 0, 0, 0.7); /* behind a dialog or the lightbox */
+  --af-shade: rgba(0, 0, 0, 0.35); /* darkening under code and labels */
+  --af-shadow: rgba(0, 0, 0, 0.5);
+
+  /* States. Each: the colour for text and icons, -strong for emphasised text,
+     -solid for graphics, -subtle a translucent fill, -line a translucent border. */
+  --af-info: #60a5fa;
+  --af-info-strong: #93c5fd;
+  --af-info-pale: #dbeafe;
+  --af-info-solid: #3b82f6;
+  --af-info-emphasis: #2563eb; /* the primary action */
+  --af-info-emphasis-hover: #1d4ed8; /* darker on hover, never lighter */
+  --af-info-subtle: rgba(37, 99, 235, 0.18);
+  --af-info-muted: rgba(37, 99, 235, 0.3); /* selected */
+  --af-info-line: rgba(37, 99, 235, 0.3);
+  --af-info-line-strong: rgba(37, 99, 235, 0.55);
+  --af-success: #34d399;
+  --af-success-strong: #dcfce7;
+  --af-success-solid: #10b981;
+  --af-success-subtle: rgba(52, 211, 153, 0.1);
+  --af-success-muted: rgba(52, 211, 153, 0.22); /* chosen */
+  --af-success-line: rgba(52, 211, 153, 0.35);
+  --af-success-line-strong: rgba(52, 211, 153, 0.7);
+  --af-warning: #fbbf24;
+  --af-warning-strong: #fde68a;
+  --af-warning-solid: #f59e0b;
+  --af-warning-emphasis: #b45309; /* stopping something in progress */
+  --af-warning-emphasis-hover: #92400e;
+  --af-warning-subtle: rgba(251, 191, 36, 0.12);
+  --af-warning-line: rgba(251, 191, 36, 0.35);
+  --af-caution: #fb923c; /* a step past warning: a topic nobody produces */
+  --af-danger: #f87171;
+  --af-danger-strong: #fca5a5;
+  --af-danger-solid: #ef4444;
+  --af-danger-subtle: rgba(239, 68, 68, 0.15);
+  --af-danger-muted: rgba(239, 68, 68, 0.28); /* hovered */
+  --af-danger-line: rgba(248, 113, 113, 0.35);
+  --af-danger-line-strong: rgba(248, 113, 113, 0.6);
+  --af-critical: #f43f5e; /* past an error: the feed's critical level, a failure's flash */
+  --af-critical-subtle: rgba(244, 63, 94, 0.08);
+  /* The second accent, with no state of its own: conversations, the person,
+     the connection, welcome. */
+  --af-highlight: #a78bfa;
+  --af-highlight-strong: #c4b5fd;
+  --af-highlight-solid: #8b5cf6;
+  --af-highlight-subtle: rgba(139, 92, 246, 0.15);
+  --af-highlight-line: rgba(167, 139, 250, 0.35);
   /* The ring around whatever has keyboard focus. */
   --af-focus: #38bdf8;
+  --af-focus-subtle: rgba(56, 189, 248, 0.08);
+  --af-focus-line: rgba(56, 189, 248, 0.5);
+  --af-neutral: #94a3b8; /* unknown, not yet heard from */
+  --af-neutral-solid: #4b5563; /* stopped */
+  /* A count on a tab (questions waiting): its fill, and the text on it. */
+  --af-count-fill: var(--af-info-strong);
+  --af-count-text: var(--af-text-on-light);
+
+  /* Categories: told apart from each other, with no state. */
+  --af-series-1: #3987e5;
+  --af-series-2: #d95926;
+  --af-series-3: #199e70;
+  --af-meter-cpu-start: #f59e0b;
+  --af-meter-cpu-end: #fcd34d;
+  --af-meter-mem-start: #6366f1;
+  --af-meter-mem-end: #818cf8;
+
+  /* Notifications, by type: the strip and progress bar (-start, -end), the
+     badge, and the avatar with its initials, which keep 4.5:1 on it: dark on
+     the warm gradients, white on the cool ones. */
+  --af-toast-chat-start: var(--af-warning-solid);
+  --af-toast-chat-end: #f97316;
+  --af-toast-chat-avatar-start: var(--af-warning-solid);
+  --af-toast-chat-avatar-end: #ea580c;
+  --af-toast-chat-initials: var(--af-text-on-light);
+  --af-toast-chat-badge: var(--af-warning);
+  --af-toast-chat-badge-bg: rgba(245, 158, 11, 0.15);
+  --af-toast-spawn-start: var(--af-success-solid);
+  --af-toast-spawn-end: #06b6d4;
+  --af-toast-spawn-avatar-start: var(--af-success-solid);
+  --af-toast-spawn-avatar-end: #0891b2;
+  --af-toast-spawn-initials: var(--af-text-on-light);
+  --af-toast-spawn-badge: var(--af-success);
+  --af-toast-spawn-badge-bg: rgba(16, 185, 129, 0.15);
+  --af-toast-error-start: var(--af-danger-solid);
+  --af-toast-error-end: var(--af-critical);
+  --af-toast-error-avatar-start: #dc2626;
+  --af-toast-error-avatar-end: #e11d48;
+  --af-toast-error-initials: var(--af-text-on-accent);
+  --af-toast-error-badge: var(--af-danger);
+  --af-toast-error-badge-bg: var(--af-danger-subtle);
+  --af-toast-warning-start: var(--af-warning-solid);
+  --af-toast-warning-end: #eab308;
+  --af-toast-warning-avatar-start: var(--af-warning-solid);
+  --af-toast-warning-avatar-end: #ca8a04;
+  --af-toast-warning-initials: var(--af-text-on-light);
+  --af-toast-warning-badge: var(--af-warning);
+  --af-toast-warning-badge-bg: rgba(245, 158, 11, 0.15);
+  --af-toast-welcome-start: var(--af-highlight-solid);
+  --af-toast-welcome-mid: #6366f1;
+  --af-toast-welcome-end: var(--af-info-solid);
+  --af-toast-welcome-avatar-start: #7c3aed;
+  --af-toast-welcome-avatar-end: #4f46e5;
+  --af-toast-welcome-initials: var(--af-text-on-accent);
+  --af-toast-welcome-badge: var(--af-highlight);
+  --af-toast-welcome-badge-bg: var(--af-highlight-subtle);
+  --af-toast-system-start: #6366f1;
+  --af-toast-system-end: var(--af-highlight-solid);
+  --af-toast-system-avatar-start: #4f46e5;
+  --af-toast-system-avatar-end: #7c3aed;
+  --af-toast-system-initials: var(--af-text-on-accent);
+  --af-toast-system-badge: #818cf8;
+  --af-toast-system-badge-bg: rgba(99, 102, 241, 0.15);
+}
+
+/* The other themes: the same names, other values. A block names only the
+   tokens whose value differs from the first block's; a light theme names every
+   token the light themes change. Each block also applies to the header when a
+   light theme draws its header in that theme (`data-header`). The same checks
+   (colourTokens.test.ts) run over every theme. */
+/* Graphite: neutral grey, no blue in the surfaces. */
+[data-theme="graphite"],
+[data-header="graphite"] .af-header {
+  color-scheme: dark;
+
+  --af-bg: #141518;
+  --af-surface-bar: rgba(20, 21, 24, 0.94);
+  --af-surface: rgba(24, 25, 29, 0.85);
+  --af-surface-solid: rgba(26, 27, 31, 0.96);
+  --af-surface-raised: #24262b;
+  --af-surface-overlay: rgba(28, 30, 34, 0.98);
+  --af-toast-surface: #1c1d21;
+  --af-card-from: rgba(30, 32, 36, 0.85);
+  --af-card-to: rgba(40, 42, 48, 0.92);
+  --af-node: #1e2024;
+  --af-node-source: #25212d;
+  --af-node-ring: #101113;
+  --af-text: #e6e7ea;
+  --af-text-hint: rgba(200, 210, 230, 0.78);
+  --af-info-line: rgba(255, 255, 255, 0.12);
+  --af-info-line-strong: rgba(96, 165, 250, 0.55);
+  --af-text-dim: rgba(255, 255, 255, 0.55);
+  --af-highlight: #b8a5ff;
+  --af-danger: #fb8585;
+}
+
+/* Black: true black, for OLED screens. */
+[data-theme="black"],
+[data-header="black"] .af-header {
+  color-scheme: dark;
+
+  --af-bg: #000000;
+  --af-surface-bar: rgba(0, 0, 0, 0.94);
+  --af-surface: rgba(14, 14, 14, 0.9);
+  --af-surface-solid: #0a0a0a;
+  --af-surface-raised: #161616;
+  --af-surface-overlay: rgba(12, 12, 12, 0.98);
+  --af-toast-surface: #111111;
+  --af-card-from: #0c0c0c;
+  --af-card-to: #141414;
+  --af-node: #111111;
+  --af-node-source: #17121f;
+  --af-node-ring: #000000;
+  --af-text: #f2f2f2;
+  --af-text-hint: rgba(200, 200, 200, 0.7);
+  --af-info-line: rgba(255, 255, 255, 0.14);
+  --af-info-line-strong: rgba(96, 165, 250, 0.55);
+}
+
+/* Contrast dark: black, white words and outlines, a yellow focus ring. */
+[data-theme="contrast-dark"],
+[data-header="contrast-dark"] .af-header {
+  color-scheme: dark;
+
+  --af-bg: #000000;
+  --af-surface-bar: #000000;
+  --af-surface: #000000;
+  --af-surface-solid: #000000;
+  --af-surface-raised: #000000;
+  --af-surface-overlay: #000000;
+  --af-toast-surface: #000000;
+  --af-card-from: #000000;
+  --af-card-to: #000000;
+  --af-node: #000000;
+  --af-node-source: #000000;
+  --af-node-ring: #000000;
+  --af-text-strong: #ffffff;
+  --af-text: #ffffff;
+  --af-text-muted: #f0f0f0;
+  --af-text-soft: #e6e6e6;
+  --af-text-dim: #dcdcdc;
+  --af-line-strong: #ffffff;
+  --af-line: #bfbfbf;
+  --af-line-faint: #7a7a7a;
+  --af-field-line: #ffffff;
+  --af-info: #8cc8ff;
+  --af-info-strong: #c4e2ff;
+  --af-info-emphasis: #1d4ed8;
+  --af-info-line: #ffffff;
+  --af-info-line-strong: #ffffff;
+  --af-focus: #ffd400;
+  --af-focus-line: #ffd400;
+  --af-success: #5cf2a8;
+  --af-warning: #ffd84d;
+  --af-danger: #ff8a8a;
+}
+
+/* Cloud: pale blue-grey, the dark theme's blue. */
+[data-theme="cloud"] {
+  color-scheme: light;
+
+  --af-text-strong: #050a1a;
+  --af-text: #1b2338;
+  --af-text-muted: rgba(15, 23, 42, 0.8);
+  --af-text-soft: rgba(15, 23, 42, 0.72);
+  --af-text-dim: rgba(15, 23, 42, 0.66);
+  --af-text-disabled: rgba(15, 23, 42, 0.35);
+  --af-text-hint: #3858a8;
+  --af-line-strong: rgba(15, 23, 42, 0.22);
+  --af-line: rgba(15, 23, 42, 0.14);
+  --af-line-faint: rgba(15, 23, 42, 0.08);
+  --af-field-line: rgba(15, 23, 42, 0.5);
+  --af-fill-strong: rgba(15, 23, 42, 0.1);
+  --af-fill: rgba(15, 23, 42, 0.06);
+  --af-fill-faint: rgba(15, 23, 42, 0.035);
+  --af-wash: rgba(15, 23, 42, 0.02);
+  --af-control: rgba(15, 23, 42, 0.6);
+  --af-waiting-dot: rgba(15, 23, 42, 0.5);
+  --af-bg: #eef1f8;
+  --af-surface-bar: rgba(255, 255, 255, 0.92);
+  --af-surface: rgba(255, 255, 255, 0.75);
+  --af-surface-solid: rgba(255, 255, 255, 0.95);
+  --af-surface-raised: #ffffff;
+  --af-surface-overlay: rgba(255, 255, 255, 0.98);
+  --af-toast-surface: rgba(255, 255, 255, 0.97);
+  --af-card-from: rgba(255, 255, 255, 0.85);
+  --af-card-to: rgba(232, 238, 252, 0.95);
+  --af-node: #ffffff;
+  --af-node-source: #f4f0ff;
+  --af-node-ring: #eef1f8;
+  --af-scrim: rgba(15, 23, 42, 0.45);
+  --af-shade: rgba(15, 23, 42, 0.06);
+  --af-shadow: rgba(15, 23, 42, 0.18);
+  --af-info: #1d4ed8;
+  --af-info-strong: #1e3a8a;
+  --af-info-pale: #172554;
+  --af-info-subtle: rgba(37, 99, 235, 0.1);
+  --af-info-muted: rgba(37, 99, 235, 0.16);
+  --af-info-line: rgba(37, 99, 235, 0.3);
+  --af-info-line-strong: rgba(37, 99, 235, 0.55);
+  --af-success: #036b4e;
+  --af-success-strong: #064e3b;
+  --af-success-subtle: rgba(16, 185, 129, 0.1);
+  --af-success-muted: rgba(16, 185, 129, 0.2);
+  --af-success-line: rgba(5, 150, 105, 0.4);
+  --af-success-line-strong: rgba(5, 150, 105, 0.75);
+  --af-warning: #92400e;
+  --af-warning-strong: #78350f;
+  --af-warning-subtle: rgba(245, 158, 11, 0.14);
+  --af-warning-line: rgba(217, 119, 6, 0.45);
+  --af-caution: #ad3a0a;
+  --af-danger: #b91c1c;
+  --af-danger-strong: #7f1d1d;
+  --af-danger-subtle: rgba(239, 68, 68, 0.1);
+  --af-danger-muted: rgba(239, 68, 68, 0.2);
+  --af-danger-line: rgba(220, 38, 38, 0.4);
+  --af-danger-line-strong: rgba(220, 38, 38, 0.65);
+  --af-critical: #e11d48;
+  --af-critical-subtle: rgba(225, 29, 72, 0.08);
+  --af-highlight: #6d28d9;
+  --af-highlight-strong: #4c1d95;
+  --af-highlight-subtle: rgba(139, 92, 246, 0.12);
+  --af-highlight-line: rgba(124, 58, 237, 0.4);
+  --af-focus: #0369a1;
+  --af-focus-subtle: rgba(3, 105, 161, 0.08);
+  --af-focus-line: rgba(3, 105, 161, 0.5);
+  --af-neutral: #475569;
+  --af-neutral-solid: #94a3b8;
+  --af-count-fill: var(--af-info-emphasis);
+  --af-count-text: var(--af-text-on-accent);
+  --af-toast-system-badge: #4338ca;
+}
+
+/* Porcelain: white and zinc, an indigo accent. */
+[data-theme="porcelain"] {
+  color-scheme: light;
+
+  --af-text-strong: #09090b;
+  --af-text: #18181b;
+  --af-text-muted: #3f3f46;
+  --af-text-soft: #52525b;
+  --af-text-dim: #5f5f68;
+  --af-text-disabled: rgba(15, 23, 42, 0.35);
+  --af-text-hint: #3858a8;
+  --af-line-strong: #d4d4d8;
+  --af-line: #e4e4e7;
+  --af-line-faint: #efeff1;
+  --af-field-line: #71717a;
+  --af-fill-strong: rgba(24, 24, 27, 0.08);
+  --af-fill: rgba(24, 24, 27, 0.045);
+  --af-fill-faint: rgba(24, 24, 27, 0.025);
+  --af-wash: rgba(15, 23, 42, 0.02);
+  --af-control: rgba(15, 23, 42, 0.6);
+  --af-waiting-dot: rgba(15, 23, 42, 0.5);
+  --af-bg: #f6f6f7;
+  --af-surface-bar: #ffffff;
+  --af-surface: rgba(255, 255, 255, 0.96);
+  --af-surface-solid: #ffffff;
+  --af-surface-raised: #fafafa;
+  --af-surface-overlay: #ffffff;
+  --af-toast-surface: #ffffff;
+  --af-card-from: #ffffff;
+  --af-card-to: #ffffff;
+  --af-node: #ffffff;
+  --af-node-source: #f5f3ff;
+  --af-node-ring: #f6f6f7;
+  --af-scrim: rgba(15, 23, 42, 0.45);
+  --af-shade: rgba(15, 23, 42, 0.06);
+  --af-shadow: rgba(0, 0, 0, 0.08);
+  --af-info: #4338ca;
+  --af-info-strong: #3730a3;
+  --af-info-pale: #312e81;
+  --af-info-subtle: rgba(79, 70, 229, 0.07);
+  --af-info-muted: #eef2ff;
+  --af-info-line: #e4e4e7;
+  --af-info-line-strong: #a1a1aa;
+  --af-success: #036b4e;
+  --af-success-strong: #064e3b;
+  --af-success-subtle: rgba(16, 185, 129, 0.1);
+  --af-success-muted: rgba(16, 185, 129, 0.2);
+  --af-success-line: rgba(5, 150, 105, 0.4);
+  --af-success-line-strong: rgba(5, 150, 105, 0.75);
+  --af-warning: #92400e;
+  --af-warning-strong: #78350f;
+  --af-warning-subtle: rgba(245, 158, 11, 0.14);
+  --af-warning-line: rgba(217, 119, 6, 0.45);
+  --af-caution: #ad3a0a;
+  --af-danger: #b91c1c;
+  --af-danger-strong: #7f1d1d;
+  --af-danger-subtle: rgba(239, 68, 68, 0.1);
+  --af-danger-muted: rgba(239, 68, 68, 0.2);
+  --af-danger-line: rgba(220, 38, 38, 0.4);
+  --af-danger-line-strong: rgba(220, 38, 38, 0.65);
+  --af-critical: #e11d48;
+  --af-critical-subtle: rgba(225, 29, 72, 0.08);
+  --af-highlight: #6d28d9;
+  --af-highlight-strong: #4c1d95;
+  --af-highlight-subtle: rgba(139, 92, 246, 0.12);
+  --af-highlight-line: rgba(124, 58, 237, 0.4);
+  --af-focus: #0369a1;
+  --af-focus-subtle: rgba(3, 105, 161, 0.08);
+  --af-focus-line: rgba(3, 105, 161, 0.5);
+  --af-neutral: #475569;
+  --af-neutral-solid: #94a3b8;
+  --af-count-fill: var(--af-info-emphasis);
+  --af-count-text: var(--af-text-on-accent);
+  --af-toast-system-badge: #4338ca;
+  --af-info-solid: #6366f1;
+  --af-info-emphasis: #4f46e5;
+  --af-info-emphasis-hover: #4338ca;
+}
+
+/* Paper: warm off-white, a terracotta accent. */
+[data-theme="paper"] {
+  color-scheme: light;
+
+  --af-text-strong: #14110d;
+  --af-text: #2a2620;
+  --af-text-muted: #4a4339;
+  --af-text-soft: #5e564b;
+  --af-text-dim: #62594d;
+  --af-text-disabled: rgba(15, 23, 42, 0.35);
+  --af-text-hint: #3858a8;
+  --af-line-strong: rgba(60, 45, 25, 0.24);
+  --af-line: rgba(60, 45, 25, 0.15);
+  --af-line-faint: rgba(60, 45, 25, 0.08);
+  --af-field-line: #8a8072;
+  --af-fill-strong: rgba(60, 45, 25, 0.08);
+  --af-fill: rgba(60, 45, 25, 0.05);
+  --af-fill-faint: rgba(60, 45, 25, 0.03);
+  --af-wash: rgba(15, 23, 42, 0.02);
+  --af-control: rgba(15, 23, 42, 0.6);
+  --af-waiting-dot: rgba(15, 23, 42, 0.5);
+  --af-bg: #f6f2ea;
+  --af-surface-bar: #fffdf8;
+  --af-surface: rgba(255, 253, 248, 0.95);
+  --af-surface-solid: #fffdf8;
+  --af-surface-raised: #fbf7ef;
+  --af-surface-overlay: #fffdf8;
+  --af-toast-surface: #fffdf8;
+  --af-card-from: #fffdf8;
+  --af-card-to: #faf5eb;
+  --af-node: #fffdf8;
+  --af-node-source: #f6efe6;
+  --af-node-ring: #f6f2ea;
+  --af-scrim: rgba(15, 23, 42, 0.45);
+  --af-shade: rgba(15, 23, 42, 0.06);
+  --af-shadow: rgba(60, 45, 25, 0.12);
+  --af-info: #a8400f;
+  --af-info-strong: #86330c;
+  --af-info-pale: #5c230a;
+  --af-info-subtle: rgba(194, 65, 12, 0.06);
+  --af-info-muted: rgba(194, 65, 12, 0.12);
+  --af-info-line: rgba(60, 45, 25, 0.18);
+  --af-info-line-strong: rgba(194, 65, 12, 0.5);
+  --af-success: #036b4e;
+  --af-success-strong: #064e3b;
+  --af-success-subtle: rgba(16, 185, 129, 0.1);
+  --af-success-muted: rgba(16, 185, 129, 0.2);
+  --af-success-line: rgba(5, 150, 105, 0.4);
+  --af-success-line-strong: rgba(5, 150, 105, 0.75);
+  --af-warning: #92400e;
+  --af-warning-strong: #78350f;
+  --af-warning-subtle: rgba(245, 158, 11, 0.14);
+  --af-warning-line: rgba(217, 119, 6, 0.45);
+  --af-caution: #ad3a0a;
+  --af-danger: #b91c1c;
+  --af-danger-strong: #7f1d1d;
+  --af-danger-subtle: rgba(239, 68, 68, 0.1);
+  --af-danger-muted: rgba(239, 68, 68, 0.2);
+  --af-danger-line: rgba(220, 38, 38, 0.4);
+  --af-danger-line-strong: rgba(220, 38, 38, 0.65);
+  --af-critical: #e11d48;
+  --af-critical-subtle: rgba(225, 29, 72, 0.08);
+  --af-highlight: #6d28d9;
+  --af-highlight-strong: #4c1d95;
+  --af-highlight-subtle: rgba(139, 92, 246, 0.12);
+  --af-highlight-line: rgba(124, 58, 237, 0.4);
+  --af-focus: #1f5f78;
+  --af-focus-subtle: rgba(3, 105, 161, 0.08);
+  --af-focus-line: rgba(31, 95, 120, 0.5);
+  --af-neutral: #475569;
+  --af-neutral-solid: #94a3b8;
+  --af-count-fill: var(--af-info-emphasis);
+  --af-count-text: var(--af-text-on-accent);
+  --af-toast-system-badge: #4338ca;
+  --af-info-solid: #ea580c;
+  --af-info-emphasis: #c2410c;
+  --af-info-emphasis-hover: #9a3412;
+}
+
+/* Contrast light: white, black words and outlines. */
+[data-theme="contrast-light"] {
+  color-scheme: light;
+
+  --af-text-strong: #000000;
+  --af-text: #000000;
+  --af-text-muted: #1a1a1a;
+  --af-text-soft: #262626;
+  --af-text-dim: #2e2e2e;
+  --af-text-disabled: rgba(15, 23, 42, 0.35);
+  --af-text-hint: #3858a8;
+  --af-line-strong: #000000;
+  --af-line: #4d4d4d;
+  --af-line-faint: #8c8c8c;
+  --af-field-line: #000000;
+  --af-fill-strong: rgba(15, 23, 42, 0.1);
+  --af-fill: rgba(15, 23, 42, 0.06);
+  --af-fill-faint: rgba(15, 23, 42, 0.035);
+  --af-wash: rgba(15, 23, 42, 0.02);
+  --af-control: rgba(15, 23, 42, 0.6);
+  --af-waiting-dot: rgba(15, 23, 42, 0.5);
+  --af-bg: #ffffff;
+  --af-surface-bar: #ffffff;
+  --af-surface: #ffffff;
+  --af-surface-solid: #ffffff;
+  --af-surface-raised: #ffffff;
+  --af-surface-overlay: #ffffff;
+  --af-toast-surface: #ffffff;
+  --af-card-from: #ffffff;
+  --af-card-to: #ffffff;
+  --af-node: #ffffff;
+  --af-node-source: #ffffff;
+  --af-node-ring: #ffffff;
+  --af-scrim: rgba(15, 23, 42, 0.45);
+  --af-shade: rgba(15, 23, 42, 0.06);
+  --af-shadow: rgba(15, 23, 42, 0.18);
+  --af-info: #0000c8;
+  --af-info-strong: #00008a;
+  --af-info-pale: #172554;
+  --af-info-subtle: rgba(37, 99, 235, 0.1);
+  --af-info-muted: rgba(37, 99, 235, 0.16);
+  --af-info-line: #000000;
+  --af-info-line-strong: #000000;
+  --af-success: #005a32;
+  --af-success-strong: #064e3b;
+  --af-success-subtle: rgba(16, 185, 129, 0.1);
+  --af-success-muted: rgba(16, 185, 129, 0.2);
+  --af-success-line: rgba(5, 150, 105, 0.4);
+  --af-success-line-strong: rgba(5, 150, 105, 0.75);
+  --af-warning: #6b3d00;
+  --af-warning-strong: #78350f;
+  --af-warning-subtle: rgba(245, 158, 11, 0.14);
+  --af-warning-line: rgba(217, 119, 6, 0.45);
+  --af-caution: #ad3a0a;
+  --af-danger: #9b0000;
+  --af-danger-strong: #7f1d1d;
+  --af-danger-subtle: rgba(239, 68, 68, 0.1);
+  --af-danger-muted: rgba(239, 68, 68, 0.2);
+  --af-danger-line: rgba(220, 38, 38, 0.4);
+  --af-danger-line-strong: rgba(220, 38, 38, 0.65);
+  --af-critical: #e11d48;
+  --af-critical-subtle: rgba(225, 29, 72, 0.08);
+  --af-highlight: #6d28d9;
+  --af-highlight-strong: #4c1d95;
+  --af-highlight-subtle: rgba(139, 92, 246, 0.12);
+  --af-highlight-line: rgba(124, 58, 237, 0.4);
+  --af-focus: #9a3412;
+  --af-focus-subtle: rgba(3, 105, 161, 0.08);
+  --af-focus-line: #9a3412;
+  --af-neutral: #475569;
+  --af-neutral-solid: #94a3b8;
+  --af-count-fill: var(--af-info-emphasis);
+  --af-count-text: var(--af-text-on-accent);
+  --af-toast-system-badge: #4338ca;
+  --af-info-emphasis: #0000c8;
+  --af-info-emphasis-hover: #00008a;
 }
 
 /* Text fields mark focus with a ring as well as their border colour: a border
@@ -37,17 +603,17 @@ body {
   overflow: hidden;
   overflow-x: hidden; /* explicit — iOS Safari ignores the shorthand */
   overscroll-behavior: none; /* prevent rubber-band / pull-to-refresh scroll */
-  background: #050818;
+  background: var(--af-bg);
   font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  color: #e0e8ff;
+  color: var(--af-text);
 }
 
 /* ── Glass panel base ───────────────────────────────────────────────── */
 .glass {
-  background: rgba(10, 15, 40, 0.72);
+  background: var(--af-surface);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(100, 160, 255, 0.18);
+  border: 1px solid var(--af-info-line);
   border-radius: 12px;
 }
 

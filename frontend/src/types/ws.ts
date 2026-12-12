@@ -49,8 +49,10 @@ export interface LogFeedItem {
     agentType?: string;
     agent_type?: string;
     command?: string;
-    /** The option picked, on an `answer` entry. */
+    /** The option picked, on an `answer` entry; why it closed, when `index` is `CLOSED_INDEX`. */
     option?: string;
+    /** The option's place among those offered, on an `answer` entry; `CLOSED_INDEX` for a close. */
+    index?: number;
 }
 
 /** How the page's link to the server stands. */

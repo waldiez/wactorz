@@ -122,6 +122,24 @@ All LLM-backed agents inherit from `LLMAgent`, which inherits from `Actor`. It m
 | Ollama | _(none)_ | Local models, `--llm ollama --ollama-model llama3` |
 | NVIDIA NIM | `NIM_API_KEY` | Free tier 1000 req/month, `--llm nim --nim-model meta/llama-3.3-70b-instruct` |
 | Google Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Free tier available, `--llm gemini --gemini-model gemini-3.5-flash-lite` |
+| Amazon Bedrock | AWS credentials (see below) | Every model Bedrock serves, through the Converse API: `--llm bedrock` with `LLM_MODEL=global.amazon.ergo-1.0` |
+
+**Amazon Bedrock** (`pip install 'wactorz[bedrock]'`, in `[all]`) reaches every model the account may call (Claude, Amazon's own, and the other vendors Bedrock serves) through one API, Converse. The model is named as Bedrock names it, and is sent as given: a base id (`amazon.nova-pro-v1:0`), an inference profile (`eu.anthropic.claude-haiku-5-5`, `global.moonshotai.kimi-k3.1`), or an ARN. There is no default model: with `LLM_PROVIDER=bedrock`, `LLM_MODEL` must name one, or Wactorz stops at start and says so. An agent asks for one as `bedrock:<model id>`.
+
+- **Credentials** are AWS's standard chain, as every AWS SDK reads it: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (with `AWS_SESSION_TOKEN`), `AWS_PROFILE` and the shared files, SSO and `aws login`, a role (assumed, by web identity as on EKS, a container's as on ECS, or an instance's as on EC2), or a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK`, which is used over keys when both are set. `LLM_API_KEY` is never sent to Bedrock.
+- **Region**: `BEDROCK_REGION`, else `AWS_REGION`, else `AWS_DEFAULT_REGION` or the profile's region. A model may be served in a region only through an inference profile, an id that starts with a geography.
+- **Model ids**: AWS's [Models at a glance](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) has a card per model with its id, its inference profiles and the regions that serve it. What an account can call in a region: `aws bedrock list-inference-profiles --region <region>`, and `aws bedrock list-foundation-models --region <region>` for base ids.
+- **Access**: a model must be enabled for the account in the Bedrock console; some vendors ask for a one-time use-case form first. A refusal says which of these it is.
+- **Prices** come from LiteLLM's catalogue, which names Bedrock ids exactly. When it cannot be read, a Bedrock id is priced as the model it serves, 10 % more for a regional profile (`eu.`, `us.`, ...), as Bedrock charges; an ARN is not priced.
+- **No reasoning**: a request that asks for none reaches Claude as the Anthropic provider sends it (thinking switched off, or the lowest effort for a model that cannot stop). Another vendor's model is asked the way its model card documents for Converse: Kimi K3 and K3.1, which reason at `max` by default, get `reasoning_effort: none` in `additionalModelRequestFields`. Ergo, which cannot stop reasoning, gets Converse's `outputConfig.effort` at `low`, its least; it still reasons a few dozen tokens before answering, so a very small `max_tokens` is refused with that reason. A model listed nowhere is sent nothing.
+- **Reasoning models** spend their output budget on hidden reasoning first: a request that ends at its token limit before any answer is refused with that reason, not returned empty.
+
+**OpenAI-compatible servers** (vLLM, llama.cpp's `llama-server`, Ollama's `/v1`, SGLang, LM Studio, Groq, Together...) take `--llm openai` with `OPENAI_URL` set to the server's `/v1` address, `LLM_MODEL` to the model as the server names it, and `OPENAI_API_KEY` to its key (any value for a server that asks none).
+
+- **What is sent:** the output limit only when the call names one, since the server's model may have a smaller context than any default (a limit above it is refused on every call); "no reasoning" as the chat-template switch `chat_template_kwargs.enable_thinking: false`, which open models such as Qwen3 need (they otherwise think inside the answer), with `reasoning_effort` when a level is asked for; on a stream, `stream_options.include_usage` for its token counts.
+- **A field the server does not take** is handled once and remembered for the model: `max_completion_tokens` is sent again as `max_tokens`, the name older servers know; the template switch and `stream_options` are dropped (a stream without it goes uncounted). A value it rejects (a limit over the model's context) is reported, not dropped.
+- **vLLM** needs `--enable-auto-tool-choice --tool-call-parser <the model's>` (`hermes` for Qwen3) before it takes tools, which the Home Assistant agent and tool-calling agents use, and `--reasoning-parser <the model's>` (`qwen3`) to keep thinking, when asked for, out of the answer. Its `--max-model-len` bounds the largest output limit.
+- Checked against vLLM 0.34 (Qwen3) and Ollama's `/v1`.
 
 Ollama uses the native `/api/chat` endpoint. Wactorz sends `system_prompt` as the first `{"role": "system"}` chat message for both blocking and streaming requests, matching the chat message format used by modern Ollama models.
 
@@ -666,6 +684,14 @@ A repair is code the model wrote, whatever program it repairs, and the error it 
 - **It always meets the sanitizer and the safety validator**, a catalogue agent's included. An agent running a repair is no longer trusted, and neither is its spawn registry entry or the Supervisor's restart of it.
 - **It imports nothing the agent's own program did not**, beyond standard modules that only compute (`json`, `math`, `datetime`, `re`, `collections` and their like). A repair that reaches for `subprocess`, `socket`, an HTTP client or any other new module is refused and counts as a failed round; when the rounds run out the agent falls to the Supervisor. The comparison is with the program the agent was given, never an earlier repair.
 - **The failing run's report reaches the model as data.** The error, its traceback and what earlier repairs failed with are set between markers and named as data that is never to be followed, each error cut to a few hundred characters. The markers carry a token drawn for each prompt, so neither that text nor the program shown after it can end the block early.
+- **The agent goes on from where it was.** A repair made while the agent runs swaps the program in place and starts it from its own `setup()`, which rebuilds what is not memory: subscriptions, a client, a camera. What the agent held is set aside first and given back once `setup()` has returned, so a `setup()` that starts from nothing (`agent.state["count"] = 0`, `count = 0` through `global count`, a list emptied in place) does not start the agent over: every plain value in `agent.state` and at module level is as it was, and what `setup()` adds that was not there is kept. Only data all the way down is given back (numbers, text, and lists, dicts, sets and tuples of them); an object, or a key `setup()` has put an object under, is the new program's. A `setup()` that never returns is given nothing back, and neither is an agent the Supervisor restarts, which starts with only what it saved with `agent.persist`.
+- **What earlier repairs taught is kept.** The errors repairs of the agent were made for, and why any repair was refused, are kept in the agent's own state (`_repair_lessons`, the last ten, redacted), so a restart, a supervisor's restart or a move to another host does not forget them. Every repair is told them: at start, in `setup()`, in `process()` and in a callback alike, the errors inside the data block and the refusals outside it.
+
+### Versions of an agent's program, and going back
+
+A repair replaces the program the agent's spawn registry entry holds, but not the earlier ones: main keeps each program a generated agent has run as a numbered version, beside the spawn registry (never inside an entry, so none of it travels to a node). A version says where it came from (`spawn`, `repair` on main, `node_repair` once main has fetched a node's repair), when, the error that led to it, and how it went: `running`, `ran_cleanly` (on main, once the repaired program has run without an error), `failed` (another repair replaced it), or `replaced` (a person deployed another version, or the agent was spawned again with other code). An `active` pointer says which one the entry holds, and remembers the one it left, as a stored model's does. The last twenty versions are kept, never dropping the one in place, and a version's number is never given to another.
+
+`/agents versions <agent>` lists them; `/agents rollback <agent>` goes back to the version the pointer left, and `/agents rollback <agent> <version>` deploys any kept one. The dashboard's **Code** view shows the same, with each version's changes, and deploys from there (`/api/code-versions`, see the API reference). A deploy rewrites the entry and puts the agent on it. An agent running on main has the version swapped in where it runs, as a repair is, and goes on with everything it holds: `agent.state`, its module-level values and what it saved with `agent.persist`. Its `setup()` runs again, and what that starts over is given back, as after a repair. With `--fresh` (in the dashboard, **Keep what it holds now** unticked) it is spawned again in its place instead, and keeps only what it persisted. An agent on a node is sent the version and started again there, so it too keeps only what it persisted. A stopped agent is only rewritten, and runs the version when started; a node that is not online keeps what it runs until the version is deployed again. A version keeps the trust its spawn had: a catalogue agent's own program goes back trusted, and a repair, or a version kept from one, meets the safety validator.
 
 ### Pre-Exec Safety Validator
  
@@ -717,7 +743,7 @@ This is a best-effort blocklist, not a sandbox. A name the parser cannot follow 
 
 Every LLM call across every agent accumulates token usage into three counters: `total_input_tokens`, `total_output_tokens`, and `total_cost_usd`. These are visible per-agent in the dashboard and via `/cost` in the CLI.
 
-Cost is tracked for all five providers (Anthropic, OpenAI, Ollama free, NIM free/paid, Google Gemini). The `HomeAssistantAgent` tracks costs across all of its internal LLM calls: classification, hardware selection, correction retry, automation generation, delete confirmation, edit identification, edit generation, and the `other`-action tool-call loop (up to 3 rounds).
+Cost is tracked for every provider (Anthropic, OpenAI, Ollama free, NIM free/paid, Google Gemini, Amazon Bedrock). The `HomeAssistantAgent` tracks costs across all of its internal LLM calls: classification, hardware selection, correction retry, automation generation, delete confirmation, edit identification, edit generation, and the `other`-action tool-call loop (up to 3 rounds).
 
 ### Google Gemini Pricing (per 1M tokens, standard context ≤200K)
 
@@ -730,7 +756,7 @@ Cost is tracked for all five providers (Anthropic, OpenAI, Ollama free, NIM free
 | `gemini-3.1-pro-preview` | $2.00 | $12.00 | Pro, in preview |
 | `gemini-2.5-flash-lite` | $0.10 | $0.40 | Still served, with no shutdown date announced |
 
-A Pro prompt over 200K tokens costs more: twice the input price and one and a half times the output price, for the whole request. From 2026-12-01 Google answers requests for `gemini-2.5-flash` with `gemini-3.5-flash-lite` and requests for `gemini-2.5-pro` with `gemini-3.8-flash`, and bills them at those models' prices; name the new model to keep the cost Wactorz counts right. Get an API key at [aistudio.google.com](https://aistudio.google.com).
+A Pro prompt over 200K tokens costs more: twice the input price and one and a half times the output price, for the whole request. From 2026-12-01 Google answers requests for `gemini-2.5-flash` with `gemini-3.5-flash-lite` and requests for `gemini-2.5-pro` with `gemini-3.8-flash`, and bills them at those models' prices. Wactorz counts the cost of either name at the price of the model that serves it. Get an API key at [aistudio.google.com](https://aistudio.google.com).
 
 ---
  
@@ -746,6 +772,7 @@ python -m wactorz --llm ollama --ollama-model llama3
 python -m wactorz --llm nim --nim-model meta/llama-3.3-70b-instruct
 python -m wactorz --llm gemini                                         # gemini-3.5-flash-lite default
 python -m wactorz --llm gemini --gemini-model gemini-3.8-flash
+LLM_MODEL=global.amazon.ergo-1.0 python -m wactorz --llm bedrock     # AWS credentials, BEDROCK_REGION
 python -m wactorz --interface discord                                # token: DISCORD_BOT_TOKEN in .env
 ```
 
@@ -765,7 +792,11 @@ them to main too. A social channel such as Discord runs only the everyday ones
 | `/agents delete <agent>` | The same as /delete |
 | `/agents remove <agent>` | The same as /delete |
 | `/agents restart <agent>` | Restart an agent, local or remote, state preserved |
+| `/agents rollback <agent>` | Put a generated agent back on the program it ran before |
+| `/agents rollback <agent> <version>` | Deploy that version of its program |
+| `/agents rollback <agent> [version] --fresh` | The same, the agent starting again with only what it persisted |
 | `/agents stop <agent>` | The same as /stop |
+| `/agents versions <agent>` | Every kept version of a generated agent's program, and the one it runs |
 | `/capabilities` | The same as /agents |
 | `/delete <agent>` | Stop an agent and remove it from the spawn registry |
 | `/packages` | List the packages agents may install without asking |
@@ -1340,7 +1371,7 @@ The [installation guide](development.md) is the full version of this section, wi
 Wactorz needs Python 3.11 or later.
 
 ```bash
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 python3 -m venv .venv
 
@@ -1367,7 +1398,7 @@ wactorz
 Wactorz requires an MQTT broker. For one on this machine only, run Mosquitto in Docker with the configuration its image ships for that:
 
 ```bash
-docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine mosquitto -c /mosquitto-no-auth.conf
+docker run -d --name mosquitto -p 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.4-alpine mosquitto -c /mosquitto-no-auth.conf
 ```
 
 It accepts anonymous clients, so keep it on `127.0.0.1`. The repository's Docker Compose stack runs a broker with accounts instead (`docker compose up -d`, with `MQTT_PASSWORD` set in `.env`).
@@ -1376,40 +1407,7 @@ By default Wactorz connects to `localhost:1883`. Override with `--mqtt-broker` a
 
 ### Environment Variables
 
-| Variable | Description |
-|----------|-------------|
-| `ANTHROPIC_API_KEY` | Claude API key (primary LLM) |
-| `OPENAI_API_KEY` | OpenAI key (alternative LLM) |
-| `NIM_API_KEY` | NVIDIA NIM key (free tier — get at build.nvidia.com) |
-| `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Google Gemini API key (free tier — get at aistudio.google.com) |
-| `HA_URL` / `HOME_ASSISTANT_URL` | Home Assistant base URL (e.g. `http://homeassistant.local:8123`) |
-| `HA_TOKEN` / `HOME_ASSISTANT_TOKEN` | HA long-lived access token |
-| `HA_MAP_AGENT_OUTPUT_TOPIC` | MQTT topic for `HomeAssistantMapAgent` (default: `homeassistant/map/entities_with_location`) |
-| `HA_MAP_AGENT_TARGET_ACTOR` | Route map updates to a named actor instead of MQTT |
-| `HA_STATE_BRIDGE_OUTPUT_TOPIC` | Base MQTT topic for `HomeAssistantStateBridgeAgent` (default: `homeassistant/state_changes`) |
-| `HA_STATE_BRIDGE_DOMAINS` | Comma-separated domain allow-list for state bridge (e.g. `light,switch,sensor`; empty = all) |
-| `HA_STATE_BRIDGE_PER_ENTITY` | `1` = per-entity sub-topics; `0` (default) = single shared topic |
-| `DISCORD_BOT_TOKEN` | Discord bot token (for `--interface discord`, or to run it alongside another interface) |
-| `DISCORD_ALLOWED_USER_IDS` | **Required with the token** — comma-separated Discord user IDs allowed to talk to the bot |
-| `TELEGRAM_BOT_TOKEN` | Telegram bot token from BotFather (for `--interface telegram`, or alongside another interface) |
-| `TELEGRAM_ALLOWED_USER_IDS` | **Required with the token** — comma-separated Telegram user IDs; without it the bot stays in setup mode |
-| `TELEGRAM_ALLOWED_USER_ID` | Older single-ID form of the above; still honored |
-| `SOCIAL_RATE_LIMIT_PER_MIN` | Max messages per minute per sender on social channels (default `12`; `0` disables) |
-| `TWILIO_ACCOUNT_SID` | Twilio account SID (for `--interface whatsapp`) |
-| `TWILIO_AUTH_TOKEN` | Twilio auth token |
-| `TWILIO_WHATSAPP_NUMBER` | Twilio WhatsApp sender number |
-| `WHATSAPP_ALLOWED_NUMBERS` | **Required with WhatsApp** — comma-separated numbers allowed to message the webhook |
-| `WACTORZ_URL` | Wactorz REST base URL used by the MCP server (default `http://localhost:8000`) |
-| `WACTORZ_API_KEY` | Optional MCP-to-REST API key; should match `API_KEY` when REST auth is enabled |
-| `DEPLOY_TARGETS` | Comma-separated node names `/deploy` may bootstrap; each needs a `DEPLOY_<NODE>_*` block |
-| `DEPLOY_<NODE>_HOST` | Target address; omit to resolve `<node>.local` over mDNS |
-| `DEPLOY_<NODE>_USER` | SSH user (default `pi`) |
-| `DEPLOY_<NODE>_KEY` | Path to the SSH private key — preferred over a password |
-| `DEPLOY_<NODE>_PASSWORD` | SSH password, for nodes without key auth |
-| `DEPLOY_<NODE>_BROKER` / `_BROKER_PORT` | MQTT broker as seen **from** the node (default port `1883`) |
-| `DEPLOY_<NODE>_SSH_PORT` | SSH port (default `22`) |
-| `DEPLOY_KNOWN_HOSTS` | Where learned SSH host keys are stored (default `<WACTORZ_STATE_DIR>/known_hosts`) |
-| `DEPLOY_STRICT_HOST_KEYS` | `1` = never learn a host key on first contact; unknown hosts are refused |
+Every setting, its default and what it does: [Configuration](configuration.md).
 
 ---
 

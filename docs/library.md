@@ -380,7 +380,10 @@ and its `metadata`: what was said of the version when it was added
 (`--meta k_sigma=5`), so a threshold or a calibration constant can live with
 the version it belongs to. A version's metadata does not change once stored;
 a different threshold is a new version, which a trial can then compare. On a
-shadow pass, `me.artifacts` is the version on trial's, metadata included.
+shadow pass, `me.artifacts` is the version on trial's, metadata included, and
+what the function would send or write for good is not done a second time:
+`me.notify_user`, `me.send`, `me.label` and `me.persist` do nothing there, and
+`me.ask_operator` raises, since a version on trial has no answer to wait for.
 
 ## Training a version
 
@@ -472,7 +475,9 @@ which alarms at `D >= 0.1` with `p < 0.05`; and, when `scores` names a recorded
 source of the model's scores (its `score_column`, `score` unless said), the same
 on the scores and ADWIN over the current window, which says the moment the
 scores changed. Each test runs only when both windows hold `min_rows` (100).
-The thresholds are spawn options with these names.
+The thresholds are spawn options with these names. A `reference` given without
+a `source` is a window of the source the check reads; a window that holds no
+rows is said once on the feed and in the reply's `notes`.
 
 A test over its threshold on a column raises an episode, once: an `observation`
 node about the model, a line on the feed, a message on `models/<name>/drift`
@@ -480,8 +485,10 @@ with the observation's id, and the gauges `wactorz_model_drift{model,test,column
 and `wactorz_model_drift_alarm`. The episode stays raised, the gauges following,
 until a check finds the statistic back under its threshold; a promotion moves
 the reference to the new version and starts afresh; after a restart the episodes
-of the version served are read back from the graph. `GET /api/models/{name}/drift`
-lists the alarms, and `{"action": "check"}` as a task runs a check now.
+of the version served are read back from the graph. An episode is of a test on
+a column of a source, so an input named `score` and the model's scores are two.
+`GET /api/models/{name}/drift` lists the alarms, and `{"action": "check"}` as a
+task runs a check now, after the scheduled one if that is running.
 
 What follows from an alarm is a rule's, so the loop closes without a person: a
 rule on the topic sends the trainer a task with the window and split it names
@@ -664,6 +671,51 @@ topic nothing in the pipeline publishes, and not named in `inputs`, raises
 world without saying so. A pipeline declared at module level is found through
 `WACTORZ_PIPELINES=mypkg.flows:watch`, a `wactorz.pipelines` entry point (of a package named in `WACTORZ_EXTENSIONS`), or
 `wactorz.run(pipelines_=[watch])`.
+
+## On a schedule of your own
+
+A pipeline's `schedule` is a scheduled agent ticking a topic. An agent that
+acts on a schedule itself, a run per tick, waits for the ticks with
+`wactorz.schedules` instead, in a task it owns:
+
+```python
+from datetime import datetime
+
+from wactorz.schedules import ticks
+
+class NightlyReport(wactorz.Actor):
+    async def on_start(self) -> None:
+        self.run_detached(self._nightly(), name="nightly")
+
+    async def _nightly(self) -> None:
+        schedule = {"type": "daily", "at": "02:00", "tz": "Europe/Athens"}
+        async for moment in ticks(schedule, last=self._last()):
+            await self.publish("reports/nightly", {"at": moment.isoformat()})
+            self.persist("last_run", moment.isoformat())
+
+    def _last(self) -> datetime | None:
+        saved = self.recall("last_run")
+        return datetime.fromisoformat(saved) if saved else None
+```
+
+The spec is the one a pipeline takes. `ticks` checks it first and raises
+`ScheduleError` for one that cannot run, then sleeps to each fire and yields
+its moment, in the schedule's zone. `last`, the previous fire saved before a
+restart, is what an interval counts from; a recurring schedule never makes up
+a fire missed while it was down, and a `once` ends after its one tick.
+`run_detached` makes the task the actor's, so stopping the actor stops it.
+
+Two calls go with it, for a schedule checked or shown before it runs:
+
+- `check_schedule(spec, *, timezone=None)` raises `ScheduleError` saying what
+  cannot run, a cron expression included.
+- `next_fire(spec, now, last=None, *, timezone=None)` gives the next fire after
+  `now`, or `None` for a `once` that is done.
+
+A zone is the spec's `tz`, else `timezone`, else the system's. A name that is
+not a zone is not refused: a warning names the zone used in its place, and the
+schedule runs at that zone's hours. Check the name yourself first if a mistyped
+one should be an error.
 
 ## From chat
 
@@ -900,9 +952,11 @@ except NoAnswerError:
 | `Actor.subscribe` | `NotCallableError` | `TypeError` | a callback that cannot be called with a payload |
 | `wactorz.pipeline` | `PipelineError` | `ValueError` | no name, neither steps nor rules, or steps that do not connect, each problem named |
 | `wactorz.pipeline` with rules as dicts, `RuleConfig.from_dict` and its parts' | `RuleError` | `ValueError` | a rule that cannot run as written |
+| `wactorz.schedules.check_schedule`, `wactorz.schedules.next_fire`, `wactorz.schedules.ticks` | `ScheduleError` | `ValueError` | a schedule that cannot run: not a dict, an unknown type, a field missing or malformed, a cron expression without the `cron` extra; for `next_fire` and `ticks`, a time with no zone. An unknown `tz` is not refused: it is logged, naming the zone used instead |
 | `notify_user`, `ask_operator` | `OptionsError` | `ValueError` | options a chat channel cannot show, a question with none and no `free_text=True`, one asked for words that offers options too, or one asked for words on a node that does not enforce main's signature |
 | `notify_user`, `ask_operator` | `UnknownChannelError` | `ValueError` | a channel no interface is called |
 | `wait_for_answer` | `NotFoundError` | `LookupError` | a question this agent did not ask |
+| `ask_operator`, `wait_for_answer` | `QuestionClosedError` | `LookupError` | the question was closed by the agent that asked it (`close_question`), with `.reason`; not a `TimeoutError`, so code catching a person who never answered does not take a close for one |
 | `ask_operator`, `wait_for_answer` | `NoAnswerError` | `asyncio.TimeoutError` | no answer within `timeout`; `ask_operator` waits once more on the dashboard first, for a question asked on a chat channel, and the question stays open |
 | `ask_operator` | `LabelError` | `ValueError` | a `label=` that cannot be used, or one on a question asked for words, before anything is sent |
 | `ask_operator` | `QuestionIdError` | `ValueError` | an `id=` that is not printable text of up to 128 characters, or that names a question this agent already asked about something else, before anything is sent |
@@ -942,6 +996,7 @@ What this guide uses is the surface you can rely on:
 | ---- | ---- |
 | `wactorz.agent` | declare a function as an agent |
 | `wactorz.pipeline` | declare steps, a schedule and rules together |
+| `wactorz.schedules`: `ticks`, `next_fire`, `check_schedule`, `ScheduleError` | an agent's own schedule: wait for each fire, work out the next, check a spec |
 | `wactorz.run`, `wactorz.serve` | start the system from a script, or on a running loop |
 | `wactorz.system` | the running `ActorSystem` (`registry`, `supervisor`), `None` outside a run |
 | `wactorz.ask`, `Actor.ask` | send an agent a task and wait for its reply, from host code or from another agent |
@@ -953,7 +1008,7 @@ What this guide uses is the surface you can rely on:
 | `wactorz.errors` | every exception a call above raises, in one module (see *What to catch*) |
 | `wactorz.Actor` with `subscribe`, `window`, `publish`, `persist`, `recall`, `send`, `notify_user`, `on_start`, `on_stop`, `handle_message`, `state_dir`, `record_llm_cost` | the base class |
 | `notify_user(text, options=[...], channel=..., user=...)` and `agents/<id>/answer` | a message to the person on a chat channel, with a choice; the pick comes back on the agent's topic (see *Messages from an agent* in the interfaces guide) |
-| `ask_operator(text, options=[...], channel=..., user=..., timeout=..., label=..., context=..., id=..., free_text=...)`, `wait_for_answer`, `questions`, `open_questions`, `on_operator_answer` | the same, waiting for the pick, or with `free_text=True` for words typed in the Inbox; a question outlives a restart, with `id=` is never asked twice, and with `label=` its answer becomes a label; `takes_words` says whether `free_text=True` may be asked here |
+| `ask_operator(text, options=[...], channel=..., user=..., timeout=..., label=..., context=..., id=..., free_text=...)`, `wait_for_answer`, `close_question`, `questions`, `open_questions`, `on_operator_answer` | the same, waiting for the pick, or with `free_text=True` for words typed in the Inbox; a question outlives a restart, with `id=` is never asked twice, and with `label=` its answer becomes a label; `takes_words` says whether `free_text=True` may be asked here |
 | `label(source, value, start=..., end=...)` | a label written as the agent's own, on main (see *Answers that become labels* in the interfaces guide) |
 | `models=` on `wactorz.agent`, `MODELS` on an `Actor`, with `artifact_path`, `load_model` and `artifacts` | the models an agent loads |
 | `concurrency=` on `wactorz.agent` and `Actor.subscribe` | messages and tasks at once |

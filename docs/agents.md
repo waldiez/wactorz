@@ -383,12 +383,16 @@ A downstream `ha_actuator` or `dynamic` agent subscribes to this topic and perfo
 2. `timezone` kwarg injected by MainActor from the user's `pref_timezone` fact
 3. System local timezone
 
+A name that is not a zone is passed over with a warning naming the zone used instead; the status reply's `tz` shows it too.
+
 #### Catch-up behaviour on restart
 
 - **`once` schedules** — fire if missed within the last 5 minutes; otherwise the agent self-deletes silently.
 - **Recurring schedules** — never catch up. Resume from the next fire time.
 
 The internal sleep is bounded to 5 minutes so DST transitions, system clock jumps, and laptop sleep don't strand the agent.
+
+When it fires is worked out by `wactorz.schedules`, which an agent of your own can use the same way (see *On a schedule of your own* in the library guide).
 
 ---
 
@@ -569,6 +573,7 @@ Base class for all LLM-backed agents. Manages conversation history, rolling summ
 | `OllamaProvider` | `--llm ollama --ollama-model llama3` | — | Local. No cost tracking. |
 | `NIMProvider` | `--llm nim --nim-model meta/llama-3.3-70b-instruct` | `NIM_API_KEY` | NVIDIA NIM. Free tier: 1000 req/month per model. |
 | `GeminiProvider` | `--llm gemini --gemini-model gemini-3.5-flash-lite` | `GEMINI_API_KEY` | Google Gemini via the `google-genai` SDK. Free tier available. |
+| `BedrockProvider` | `--llm bedrock` (model in `LLM_MODEL`) | AWS credentials | Amazon Bedrock, every model it serves, through the Converse API. |
 
 All providers receive the same `complete(messages, system)` and `stream(messages, system)` calls. Ollama sends the system prompt as the first `{"role": "system"}` message in the native `/api/chat` payload, so local models receive the same persona/instructions as hosted providers.
 

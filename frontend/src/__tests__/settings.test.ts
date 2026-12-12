@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SettingsView } from "../ui/settings/SettingsView";
 import type { SettingsSection } from "../types/settings";
 import type { CostLimitInfo } from "../io/costApi";
-import { buildBudgetSection, type CostLimitCallbacks } from "../ui/settings/budget";
+import { buildBudgetSection, limitProblem, type CostLimitCallbacks } from "../ui/settings/budget";
 import { allByRole, byRole } from "./queries";
 
 function section(key: string, over: Partial<SettingsSection> = {}): SettingsSection {
@@ -47,6 +47,39 @@ describe("SettingsView", () => {
         // The address keeps asking for it, as it does for a view an extension has not registered yet.
         expect(view.section).toBe("nowhere");
         expect(view.build().textContent).toContain("tabs content");
+    });
+
+    it("lists sections under their headings, in the headings' order, the server's last", () => {
+        const view = new SettingsView([
+            section("budget", { group: "server", scope: "server" }),
+            section("sound", { group: "behaviour" }),
+            section("extra"),
+            section("theme", { group: "appearance" }),
+        ]);
+        const nav = byRole(view.build(), "navigation", "Settings sections");
+
+        const groups = allByRole(nav, "group");
+        expect(
+            groups.map(
+                g => g.querySelector(`[id="${g.getAttribute("aria-labelledby") ?? ""}"]`)?.textContent,
+            ),
+        ).toEqual(["Appearance", "Behaviour", "More", "Server"]);
+        expect(groups.map(g => allByRole(g, "link").map(a => a.getAttribute("href")))).toEqual([
+            ["#/settings/theme"],
+            ["#/settings/sound"],
+            ["#/settings/extra"],
+            ["#/settings/budget"],
+        ]);
+    });
+
+    it("opens the first section listed, not the first handed in, and draws no heading with nothing under it", () => {
+        const view = new SettingsView([
+            section("budget", { group: "server" }),
+            section("theme", { group: "appearance" }),
+        ]);
+        const root = view.build();
+        expect(root.textContent).toContain("theme content");
+        expect(allByRole(root, "group")).toHaveLength(2);
     });
 
     it("opens a section asked for before it registered, once it does", () => {
@@ -213,6 +246,41 @@ describe("Settings → Budget", () => {
     it("holds no Home Assistant field: its URL comes from /api/config, and no token reaches the browser", () => {
         const root = budget(null, cbs());
         expect(root.querySelector('input[type="password"]')).toBeNull();
+    });
+
+    it("says beside the limit what is wrong with it, saves nothing, and takes the words away as it is put right", async () => {
+        const cb = cbs();
+        const root = document.body.appendChild(budget({ limit_usd: 5, spend_usd: 0 }, cb));
+        const field = limitField(root);
+
+        field.value = "-3";
+        press(root, "Save limit");
+        expect(cb.onSaveLimit).not.toHaveBeenCalled();
+        const said = document.getElementById(field.getAttribute("aria-describedby")!.split(" ").at(-1)!)!;
+        expect(said.textContent).toBe(
+            "A limit cannot be below 0: type 0 for no limit, or the dollars to stop at.",
+        );
+        expect(field.getAttribute("aria-invalid")).toBe("true");
+        expect(document.activeElement).toBe(field);
+
+        field.value = "7";
+        field.dispatchEvent(new Event("input"));
+        expect(said.hidden).toBe(true);
+        const save = byRole(root, "button", "Save limit") as HTMLButtonElement;
+        await vi.waitFor(() => expect(save.disabled).toBe(false));
+        save.click();
+        await vi.waitFor(() => expect(cb.onSaveLimit).toHaveBeenCalledWith(7, "monthly"));
+    });
+
+    it("reads a limit that is not a number as one to put right, and an empty one as no limit", () => {
+        const typed = (value: string): HTMLInputElement =>
+            Object.assign(document.createElement("input"), { value });
+
+        expect(limitProblem(typed("lots"))).toBe(
+            "Type the limit as a number of dollars, such as 5 or 12.50; 0 for no limit.",
+        );
+        expect(limitProblem(typed(""))).toBeNull();
+        expect(limitProblem(typed("12.50"))).toBeNull();
     });
 
     it("prefills the limit and period from cost info", () => {

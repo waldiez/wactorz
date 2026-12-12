@@ -131,8 +131,10 @@ _PEM_PLACEHOLDER = f"{REDACTED} private key"
 #: credentials in positional arguments, so anything past the node name may be
 #: one — and unlike `password=…` it carries no marker to key off. The negative
 #: lookahead keeps `/deploy-pkg <node> <packages…>` out of it: package names are
-#: not secrets and redacting them would hide what was installed.
-_DEPLOY_POSITIONAL = re.compile(r"(?im)^(\s*/deploy(?![-\w])\s+\S+\s+)\S.*$")
+#: not secrets and redacting them would hide what was installed. The indent
+#: before the command is spaces and tabs only: `\s` there would let every line
+#: start try every blank line after it, which is quadratic in a run of them.
+_DEPLOY_POSITIONAL = re.compile(r"(?im)^([ \t]*/deploy(?![-\w])\s+\S+\s+)\S.*$")
 
 
 def redact(text: str) -> str:

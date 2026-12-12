@@ -27,6 +27,9 @@ ADDONS = ["wactorz", "wactorz-ultra"]
 #: Each compose file, and the service its certificate step shares profiles with.
 COMPOSE_FILES = {"compose.yaml": "wactorz-python", "compose.dev.yaml": "wactorz"}
 
+#: The broker's folder as both files mount it: the setting, or the checkout's own.
+BROKER_FOLDER = "${MQTT_BROKER_MOUNT:-./infra/mosquitto/generated}"
+
 #: Where each file publishes the broker's TLS port. The dev stack keeps to loopback.
 TLS_PORT = {
     "compose.yaml": "${MQTT_TLS_EXTERNAL_PORT:-8883}:8883",
@@ -61,7 +64,8 @@ class TestTheComposeBroker:
 
     def test_a_failed_certificate_step_does_not_fail_the_stack(self, name: str) -> None:
         script = _compose(name)["services"]["mqtt-certs"]["command"][0]
-        assert "broker_certificates --export /tmp/broker-files" in script
+        assert "broker_certificates" in script
+        assert "--export /tmp/broker-files" in script
         assert "|| echo" in script
 
     def test_the_broker_adds_tls_only_when_a_certificate_is_there(self, name: str) -> None:
@@ -114,17 +118,43 @@ class TestTheComposeBroker:
     def test_the_broker_never_sees_the_ca_key(self, name: str) -> None:
         # It reads a folder holding the export alone, not the state directory.
         mounts = _compose(name)["services"]["mosquitto"]["volumes"]
-        assert "./infra/mosquitto/generated:/wactorz-broker:ro" in mounts
+        assert f"{BROKER_FOLDER}:/wactorz-broker:ro" in mounts
         assert not any("state" in mount for mount in mounts)
 
     def test_the_certificate_step_writes_the_folder_the_broker_reads(self, name: str) -> None:
         # One folder, so a certificate from a run on the host serves the same broker.
         certs = _compose(name)["services"]["mqtt-certs"]
-        assert "./infra/mosquitto/generated:/wactorz-broker" in certs["volumes"]
+        assert f"{BROKER_FOLDER}:/wactorz-broker" in certs["volumes"]
         # Everything it generated, not the certificate alone: the accounts too.
         assert "cp -r /tmp/broker-files/. /wactorz-broker/" in certs["command"][0]
         # Handed to the folder's owner, so the checkout keeps its ownership.
-        assert 'chown "$$(stat -c %u:%g /wactorz-broker)"' in certs["command"][0]
+        assert 'chown -R "$$(stat -c %u:%g /wactorz-broker)" /wactorz-broker' in certs["command"][0]
+
+    def test_the_certificate_step_sees_whose_the_folder_is(self, name: str) -> None:
+        # The export runs as the runtime user, who cannot read the folder's password
+        # file: it works on a copy root made first, and only its result goes back.
+        script = _compose(name)["services"]["mqtt-certs"]["command"][0]
+        copy_in = script.index("cp -r /wactorz-broker/. /tmp/broker-files/")
+        handed = script.index("chown -R wactorz:wactorz /tmp/broker-files")
+        export = script.index("--export /tmp/broker-files")
+        copy_back = script.index("cp -r /tmp/broker-files/. /wactorz-broker/")
+        assert copy_in < handed < export < copy_back
+        # Under a lock on the real folder, taken before the copy goes out and held
+        # until it is back: two installs starting at once cannot both claim it.
+        assert script.index("flock -w") < copy_in
+        assert script.index(") 9>/wactorz-broker/.wactorz-lock") > copy_back
+        # `&&` all the way: a refused folder stops the copy back.
+        between = script[export:copy_back]
+        assert "||" not in between
+
+    def test_the_certificate_step_writes_the_ca_and_can_take_over(self, name: str) -> None:
+        script = _compose(name)["services"]["mqtt-certs"]["command"][0]
+        assert "--ca-name ca.crt" in script
+        # `$$` is Compose's escape: the container's shell reads the variable, set by
+        # `docker compose run -e MQTT_CERTS_TAKE_OVER=1 mqtt-certs` for one run.
+        assert "$${MQTT_CERTS_TAKE_OVER:+--take-over}" in script
+        # Named as the folder its owner knows, not the copy in /tmp it works on.
+        assert '--shown-as "the broker' in script
 
     def test_the_rebuilt_config_stays_readable_to_the_broker(self, name: str) -> None:
         # A reload re-reads it as the user the broker dropped to, unlike the start,

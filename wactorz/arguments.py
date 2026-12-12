@@ -17,7 +17,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Wactorz - Multi-Agent Framework")
     parser.add_argument("--interface", choices=["cli", "rest", "discord", "whatsapp", "telegram"])
     parser.add_argument("--port", type=int)
-    parser.add_argument("--llm", choices=["anthropic", "openai", "ollama", "nim", "gemini", "none"])
+    parser.add_argument(
+        "--llm", choices=["anthropic", "openai", "ollama", "nim", "gemini", "bedrock", "none"]
+    )
     parser.add_argument("--ollama-model", help="Ollama model name (e.g. llama3, mistral)")
     parser.add_argument(
         "--nim-model",

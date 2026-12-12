@@ -111,6 +111,9 @@ class NodeManifest(TypedDict, total=False):
     #: over its signed control topic (`NodeRunner._on_answer`).
     free_text_answers: bool
     tasks_by_node: bool
+    #: That this node waits for the chat uploads a task names and puts them where
+    #: its agents read them (`wactorz.shipped_uploads`).
+    takes_uploads: bool
     resets: bool
     timestamp: float
 

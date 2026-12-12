@@ -96,6 +96,8 @@ class ProviderToolPlumbingTest(unittest.IsolatedAsyncioTestCase):
         """OpenAI uses Chat Completions `tools` and `tool` response messages."""
         provider = OpenAIProvider.__new__(OpenAIProvider)
         provider.model = "gpt-5-mini"
+        # What __init__ sets for OpenAI's own API.
+        provider.base_url = None
         completions = _FakeOpenAICompletions()
         provider.client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=completions))  # pyright: ignore[reportAttributeAccessIssue]
 

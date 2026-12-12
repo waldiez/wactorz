@@ -303,3 +303,51 @@ class TestOnANode:
 
         (answer,) = [p for t, p, _r in runner.published if t == "reply/here"]
         assert answer == {"result": str(ProviderUnavailableError.on_node())}
+
+
+class ClosingProvider(FakeProvider):
+    """A fake that says when it is closed, as a provider holding connections would be."""
+
+    closed: int = 0
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+class TestItIsClosedWithTheAgent:
+    async def test_a_stopped_agent_closes_the_providers_it_built(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        built: list[ClosingProvider] = []
+
+        def building(provider: str, model: str) -> LLMProvider:
+            built.append(ClosingProvider(model=model))
+            return built[-1]
+
+        monkeypatch.setattr(function_agent_module, "agent_provider", building)
+        actor = spec_of(ask_small).build(persistence_dir=str(tmp_path))  # pyright: ignore[reportOptionalMemberAccess]
+        actor.llm_for("fake", "small")
+        actor.llm_for("fake", "large")
+
+        await actor.on_stop()
+
+        assert [provider.closed for provider in built] == [1, 1]
+        # Started again, it builds afresh rather than handing out a closed one.
+        assert actor.llm_for("fake", "small").provider is not built[0]
+
+    async def test_one_that_will_not_close_does_not_stop_the_others(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Stuck(ClosingProvider):
+            async def aclose(self) -> None:
+                raise OSError("socket already gone")
+
+        built = [Stuck(model="a"), ClosingProvider(model="b")]
+        monkeypatch.setattr(function_agent_module, "agent_provider", lambda *_: built.pop(0))
+        actor = spec_of(ask_small).build(persistence_dir=str(tmp_path))  # pyright: ignore[reportOptionalMemberAccess]
+        actor.llm_for("fake", "a")
+        second = actor.llm_for("fake", "b").provider
+
+        await actor.on_stop()
+
+        assert second.closed == 1

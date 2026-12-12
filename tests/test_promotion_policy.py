@@ -23,9 +23,16 @@ from wactorz.agents.main import shadow_serving as main_side
 from wactorz.agents.main.commands import models as models_commands
 from wactorz.agents.main.commands.dispatch import CommandContext
 from wactorz.agents.main.hosts import SwapHost
-from wactorz.agents.main.shadow_serving import CLEAR, KEEP, OPERATOR, PROMOTE, ShadowServing
+from wactorz.agents.main.shadow_serving import (
+    CLEAR,
+    KEEP,
+    OPERATOR,
+    PROMOTE,
+    ShadowServing,
+    question_id,
+)
 from wactorz.core.actor import ActorState
-from wactorz.core.artifacts import ArtifactNotFoundError, ArtifactStore
+from wactorz.core.artifacts import ArtifactError, ArtifactNotFoundError, ArtifactStore
 from wactorz.core.model_swaps import move_id
 from wactorz.core.paths import resolve_state_dir
 from wactorz.core.persistence import WactorzDB
@@ -451,9 +458,13 @@ class _Operator:
     def __init__(self, answer: str = KEEP) -> None:
         self.answer = answer
         self.asked: list[tuple[str, list[str], str]] = []
+        self.ids: list[str | None] = []
 
-    async def __call__(self, text: str, *, options: list[str], context: str = "", **_: Any) -> str:
+    async def __call__(
+        self, text: str, *, options: list[str], context: str = "", id: str | None = None, **_: Any
+    ) -> str:
         self.asked.append((text, list(options), context))
+        self.ids.append(id)
         return self.answer
 
 
@@ -645,7 +656,7 @@ class TestMainHoldsATrialToItsPolicy:
         assert [d["met"] for d in decisions_of(graph, "imu")] == [False, True]
         assert len(operator.asked) == 1
 
-    async def test_a_decision_from_an_earlier_run_is_neither_asked_nor_promoted_again(
+    async def test_a_decision_from_an_earlier_run_is_acted_on_and_not_said_again(
         self,
         store: ArtifactStore,
         trials: ShadowServing,
@@ -654,6 +665,7 @@ class TestMainHoldsATrialToItsPolicy:
         operator: _Operator,
         graph: Provenance,
     ) -> None:
+        """Main stopped between writing the decision and promoting: the shadow is not left on trial."""
         policy = store.set_policy("imu", declared({"automatic": True}, by="cli"))
         shadow = store.pointer("imu", "shadow")
         assert shadow is not None
@@ -667,10 +679,189 @@ class TestMainHoldsATrialToItsPolicy:
             at=days_in(store, 1),
         )
 
-        await trials.check_policies(now=days_in(store, 2))
+        verdicts = await trials.check_policies(now=days_in(store, 2))
 
+        active = store.pointer("imu", "active")
+        assert active is not None and (active.version, active.by) == (2, POLICY)
+        assert host.feed() == [f"imu:2 is now active, by policy: {verdicts['imu'].words()}"]
+        assert operator.asked == [] and len(decisions_of(graph, "imu")) == 1
+
+    async def test_a_question_from_an_earlier_run_is_the_same_question_after_a_restart(
+        self,
+        store: ArtifactStore,
+        host: _Host,
+        compared: dict[str, Any],
+        operator: _Operator,
+        graph: Provenance,
+    ) -> None:
+        """Asked, then main restarts before the answer: asked by the same id in the same words, so the book answers."""
+        policy = store.set_policy("imu", declared({"margin": 0.05}, by="cli"))
+        shadow = store.pointer("imu", "shadow")
+        assert shadow is not None
+        before = ShadowServing(cast("SwapHost", host), ask=operator)
+        await before.check_policies(now=days_in(store, 2))
+        await _settled(before)
+
+        operator.answer = PROMOTE
+        after = ShadowServing(cast("SwapHost", host), ask=operator)
+        await after.check_policies(now=days_in(store, 3))
+        await _settled(after)
+
+        first, second = operator.asked
+        assert first == second
+        trial = ("imu", 2, shadow.moved_at, policy.at)
+        words = decisions_of(graph, "imu")[0]["words"]
+        assert operator.ids == [question_id(trial, words)] * 2
+        assert [m for m in host.feed() if "meets its policy" in m] == [
+            f"imu:2's trial meets its policy: {words}"
+        ]
+        active = store.pointer("imu", "active")
+        assert active is not None and (active.version, active.by) == (2, OPERATOR)
+
+    async def test_a_promotion_the_store_refuses_is_tried_at_every_check_and_said_once(
+        self,
+        store: ArtifactStore,
+        trials: ShadowServing,
+        host: _Host,
+        compared: dict[str, Any],
+        graph: Provenance,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        store.set_policy("imu", declared({"margin": 0.05, "automatic": True}, by="cli"))
+        promote = ArtifactStore.promote
+        refusals = [ArtifactError("the store is busy"), OSError("disk")]
+
+        def busy(self: ArtifactStore, name: str, **kwargs: Any) -> Any:
+            if refusals:
+                raise refusals[0]
+            return promote(self, name, **kwargs)
+
+        monkeypatch.setattr(ArtifactStore, "promote", busy)
+        await trials.check_policies(now=days_in(store, 2))
+        await trials.check_policies(now=days_in(store, 2) + 60)
         assert store.pointer("imu", "shadow") is not None
-        assert host.feed() == [] and operator.asked == []
+        refusals.pop(0)
+        await trials.check_policies(now=days_in(store, 2) + 120)
+        assert store.pointer("imu", "shadow") is not None
+        refusals.pop(0)
+
+        verdicts = await trials.check_policies(now=days_in(store, 2) + 180)
+
+        active = store.pointer("imu", "active")
+        assert active is not None and (active.version, active.by) == (2, POLICY)
+        assert [m.split(";")[0] for m in host.feed()[1:]] == [
+            "cannot promote imu:2: the store is busy",
+            "cannot promote imu:2: disk",
+            f"imu:2 is now active, by policy: {verdicts['imu'].words()}",
+        ]
+        assert len(decisions_of(graph, "imu")) == 1
+
+    async def test_a_trial_that_meets_its_policy_again_is_promoted_then(
+        self,
+        store: ArtifactStore,
+        trials: ShadowServing,
+        compared: dict[str, Any],
+        graph: Provenance,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Met while the store refused, unmet, met again: the second time is not taken for the first."""
+        store.set_policy("imu", declared({"margin": 0.05, "automatic": True}, by="cli"))
+        promote = ArtifactStore.promote
+        monkeypatch.setattr(
+            ArtifactStore, "promote", lambda *_, **__: (_ for _ in ()).throw(ArtifactError("busy"))
+        )
+        await trials.check_policies(now=days_in(store, 2))
+        compared["labels"]["shadow"]["f1"] = 0.81
+        await trials.check_policies(now=days_in(store, 3))
+        monkeypatch.setattr(ArtifactStore, "promote", promote)
+        compared["labels"]["shadow"]["f1"] = 0.9
+
+        await trials.check_policies(now=days_in(store, 4))
+
+        active = store.pointer("imu", "active")
+        assert active is not None and active.version == 2
+        assert store.pointer("imu", "shadow") is None
+
+    async def test_the_operators_answer_is_carried_out_later_without_asking_again(
+        self,
+        store: ArtifactStore,
+        trials: ShadowServing,
+        compared: dict[str, Any],
+        operator: _Operator,
+        graph: Provenance,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        store.set_policy("imu", declared({"margin": 0.05}, by="cli"))
+        operator.answer = PROMOTE
+        promote = ArtifactStore.promote
+        monkeypatch.setattr(
+            ArtifactStore, "promote", lambda *_, **__: (_ for _ in ()).throw(ArtifactError("busy"))
+        )
+        await trials.check_policies(now=days_in(store, 2))
+        await _settled(trials)
+        assert store.pointer("imu", "shadow") is not None
+        monkeypatch.setattr(ArtifactStore, "promote", promote)
+
+        await trials.check_policies(now=days_in(store, 2) + 60)
+        await _settled(trials)
+
+        active = store.pointer("imu", "active")
+        assert active is not None and (active.version, active.by) == (2, OPERATOR)
+        assert len(operator.asked) == 1
+
+    async def test_a_question_that_could_not_be_put_is_put_at_a_later_check(
+        self,
+        store: ArtifactStore,
+        trials: ShadowServing,
+        compared: dict[str, Any],
+        operator: _Operator,
+        graph: Provenance,
+    ) -> None:
+        store.set_policy("imu", declared({"margin": 0.05}, by="cli"))
+
+        async def down(text: str, **_: Any) -> str:
+            raise RuntimeError("no broker")
+
+        trials._ask = down
+        await trials.check_policies(now=days_in(store, 2))
+        await _settled(trials)
+        trials._ask = operator
+
+        await trials.check_policies(now=days_in(store, 2) + 60)
+        await _settled(trials)
+        await trials.check_policies(now=days_in(store, 2) + 120)
+        await _settled(trials)
+
+        assert len(operator.asked) == 1
+
+    async def test_one_models_trouble_leaves_the_others_checked(
+        self,
+        store: ArtifactStore,
+        trials: ShadowServing,
+        compared: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        for version in (1, 2):
+            weights = tmp_path / f"air-{version}.bin"
+            weights.write_bytes(f"air weights {version}".encode())
+            store.add(weights, "air", format_name="raw")
+        store.move("active", "air:1", by="test")
+        store.move("shadow", "air:2", by="test")
+        store.set_policy("air", declared(by="cli"))
+        store.set_policy("imu", declared(by="cli"))
+        check = ShadowServing._check
+
+        async def failing(self: ShadowServing, name: str, *args: Any) -> Any:
+            if name == "air":
+                raise RuntimeError("unreadable")
+            return await check(self, name, *args)
+
+        monkeypatch.setattr(ShadowServing, "_check", failing)
+
+        verdicts = await trials.check_policies(now=days_in(store, 2))
+
+        assert list(verdicts) == ["imu"]
 
     async def test_a_policy_set_anew_is_decided_afresh(
         self,

@@ -19,13 +19,16 @@ Actor-model multi-agent AI framework. Spawn, coordinate, and monitor AI agents t
 | Option | Default | Description |
 | --- | --- | --- |
 | `api_key` | *(blank)* | The key for everything except the panel. Blank generates a private one; set your own before publishing a port (see below). The Wactorz panel does not use it. |
-| `llm_provider` | `anthropic` | LLM backend: `anthropic`, `openai`, `gemini`, `ollama`, `nim` |
-| `llm_model` | `claude-sonnet-4-6` | Model name for the chosen provider |
-| `llm_api_key` | *(blank)* | API key for the chosen provider |
+| `llm_provider` | `anthropic` | LLM backend: `anthropic`, `openai`, `gemini`, `ollama`, `nim`, `bedrock` |
+| `llm_model` | `claude-sonnet-4-6` | Model name for the chosen provider. For `bedrock`, a Bedrock model id, such as `eu.anthropic.claude-haiku-5-5` |
+| `llm_api_key` | *(blank)* | API key for the chosen provider. For `bedrock`, a Bedrock API key, or leave it blank and set the AWS key pair below |
 | `llm_cost_limit_usd` | `0` | Spend cap in USD. `0` disables enforcement; resets automatically each period. |
 | `llm_cost_limit_period` | `monthly` | Period for the spend cap: `daily`, `weekly`, or `monthly`. |
 | `ollama_url` | `http://localhost:11434` | Ollama base URL (only used when `llm_provider: ollama`) |
 | `openai_url` | *(blank)* | OpenAI-compatible base URL (only used when `llm_provider: openai`). Leave blank for the real OpenAI API, or point to a LiteLLM proxy, Groq, Together, vLLM, LM Studio, etc. |
+| `bedrock_region` | *(blank)* | The AWS region Amazon Bedrock is called in, such as `eu-central-1` (only used with Bedrock, and needed for it) |
+| `aws_access_key_id` | *(blank)* | An AWS access key's id, for Bedrock without a Bedrock API key. Set with `aws_secret_access_key`; one alone is not used |
+| `aws_secret_access_key` | *(blank)* | That access key's secret |
 | `mqtt_host` | `core-mosquitto` | MQTT broker hostname — use `core-mosquitto` for the official Mosquitto addon |
 | `mqtt_port` | `1883` | MQTT broker port |
 | `mqtt_username` | *(blank)* | Broker username (optional). Leave blank for an anonymous broker; **required for the official Mosquitto addon** (it disables anonymous access). |

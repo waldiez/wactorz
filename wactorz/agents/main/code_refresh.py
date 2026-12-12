@@ -26,6 +26,9 @@ node, and the node answers with what it is really running.
 A node's program reaches the registry this way and arrives untrusted: a filed
 program loses the entry's ``trusted`` flag, so it meets the
 safety scanner wherever it runs next. A migration never takes code from a node.
+
+A filed program is also kept as a version of the agent's program
+(`wactorz.agents.main.code_versions`), so a person can see it and go back from it.
 """
 
 from __future__ import annotations
@@ -35,8 +38,10 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from ...core.code_versions import NODE_REPAIR
 from ...core.mqtt import (
     SERVER_SESSION_EXPIRY_SECONDS,
     client_id,
@@ -68,12 +73,20 @@ RECONNECT_DELAY_S = 5.0
 #: LLM round trip first, and far above a flood.
 ASK_INTERVAL_S = 10.0
 
+#: Keeps a filed program as a version of its agent's: given the entry as it
+#: stood before, the program, and where it came from (`CodeVersions.record`).
+RecordVersion = Callable[..., Any]
+
 
 class CodeRefresh:
     """Asks a node for a repaired program, and files the answer."""
 
-    def __init__(self, host: CodeRefreshHost | None = None) -> None:
+    def __init__(
+        self, host: CodeRefreshHost | None = None, *, record: RecordVersion | None = None
+    ) -> None:
         self.host = host
+        #: Keeps each filed program as a version; nothing when not given.
+        self._record = record
         #: token -> the question main asked and is waiting on.
         self.pending: dict[str, dict[str, Any]] = {}
         #: (node, agent) -> when main last asked, so a flood of notices about
@@ -217,6 +230,7 @@ class CodeRefresh:
         entry = host._get_spawn_registry().at(asked["agent"], asked["node"]) or {}
         if not entry or entry.get("code") == code:
             return
+        self._keep_version(entry, code)
         entry["code"] = code
         entry["_code_fixed_at"] = time.time()
         # `trusted` vouches for the catalogue's own source, which this no longer
@@ -231,6 +245,11 @@ class CodeRefresh:
             asked["agent"],
             asked["node"],
         )
+
+    def _keep_version(self, entry: Mapping[str, Any], code: str) -> None:
+        """Keep ``code`` as a node's repair of what ``entry`` ran, before the entry changes."""
+        if self._record is not None:
+            self._record(dict(entry), code, source=NODE_REPAIR)
 
     def _expire(self) -> None:
         """Drop questions a node never answered."""

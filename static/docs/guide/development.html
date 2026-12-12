@@ -139,6 +139,7 @@
       <a href="../guide/prometheus.html" class="">Prometheus</a>
       <a href="../guide/extensions.html" class="">Extensions</a>
       <a href="../guide/deployment.html" class="">Deployment</a>
+      <a href="../guide/configuration.html" class="">Configuration</a>
     </details>
     <details class="sidebar-group">
       <summary class="sidebar-label">Catalogue agents</summary>
@@ -175,7 +176,7 @@
 </code></pre></div>
 
 <h4 id="from-source-editable">From source (editable)</h4>
-<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/waldiez/wactorz.git
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>--filter<span class="o">=</span>blob:none<span class="w"> </span>https://github.com/waldiez/wactorz
 <span class="nb">cd</span><span class="w"> </span>wactorz
 pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s2">".[all]"</span>
 </code></pre></div>
@@ -206,6 +207,11 @@ pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </s
 <td><code>wactorz[google]</code></td>
 <td><code>google-genai</code></td>
 <td><code>--llm gemini</code></td>
+</tr>
+<tr>
+<td><code>wactorz[bedrock]</code></td>
+<td><code>aiobotocore</code>, <code>botocore[crt]</code></td>
+<td><code>--llm bedrock</code> (the CRT is for <code>aws login</code> profiles)</td>
 </tr>
 <tr>
 <td><code>wactorz[discord]</code></td>
@@ -270,7 +276,7 @@ cp<span class="w"> </span>.env.template<span class="w"> </span>.env
 <span class="c1"># edit .env and set LLM_API_KEY (or whichever provider you use)</span>
 
 <span class="c1"># 2. Run an MQTT broker for this machine only, if you do not have one</span>
-docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>mosquitto<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:1883:1883<span class="w"> </span>eclipse-mosquitto:2.1.2-alpine<span class="w"> </span>mosquitto<span class="w"> </span>-c<span class="w"> </span>/mosquitto-no-auth.conf
+docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>mosquitto<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:1883:1883<span class="w"> </span>eclipse-mosquitto:2.1.4-alpine<span class="w"> </span>mosquitto<span class="w"> </span>-c<span class="w"> </span>/mosquitto-no-auth.conf
 
 <span class="c1"># 3. Start Wactorz, from the folder that holds .env</span>
 wactorz
@@ -284,6 +290,9 @@ wactorz
 <h4 id="switch-interface-or-provider">Switch interface or provider</h4>
 <div class="highlight"><pre><span></span><code><span class="c1"># Use Gemini instead of Claude</span>
 wactorz<span class="w"> </span>--llm<span class="w"> </span>gemini<span class="w"> </span>--gemini-model<span class="w"> </span>gemini-3.5-flash-lite
+
+<span class="c1"># Or a model on Amazon Bedrock, with AWS's own credentials</span>
+<span class="nv">LLM_MODEL</span><span class="o">=</span>global.amazon.ergo-1.0<span class="w"> </span><span class="nv">BEDROCK_REGION</span><span class="o">=</span>eu-central-1<span class="w"> </span>wactorz<span class="w"> </span>--llm<span class="w"> </span>bedrock
 
 <span class="c1"># Discord bot</span>
 wactorz<span class="w"> </span>--interface<span class="w"> </span>discord<span class="w">   </span><span class="c1"># the token is DISCORD_BOT_TOKEN, in .env or the environment</span>
@@ -323,7 +332,7 @@ docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> 
 <h2 id="configuration">Configuration</h2>
 <p>Wactorz reads configuration from a <code>.env</code> file in the working directory. All values can also be passed as environment variables.</p>
 <h4 id="core">Core</h4>
-<div class="highlight"><pre><span></span><code><span class="gh">#</span> LLM provider — anthropic | openai | ollama | nim | gemini
+<div class="highlight"><pre><span></span><code><span class="gh">#</span> LLM provider — anthropic | openai | ollama | nim | gemini | bedrock
 LLM_PROVIDER=anthropic
 LLM_MODEL=claude-sonnet-4-6
 
@@ -376,7 +385,7 @@ MQTT_PASSWORD=
 <hr />
 <h2 id="running-mosquitto-via-docker">Running Mosquitto via Docker</h2>
 <p>For a broker on this machine only:</p>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>mosquitto<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:1883:1883<span class="w"> </span>eclipse-mosquitto:2.1.2-alpine<span class="w"> </span>mosquitto<span class="w"> </span>-c<span class="w"> </span>/mosquitto-no-auth.conf
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>mosquitto<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:1883:1883<span class="w"> </span>eclipse-mosquitto:2.1.4-alpine<span class="w"> </span>mosquitto<span class="w"> </span>-c<span class="w"> </span>/mosquitto-no-auth.conf
 </code></pre></div>
 
 <p>Mosquitto 2 accepts no connections from outside its container unless it is given a configuration, which is what <code>/mosquitto-no-auth.conf</code> (shipped in the image) does. That configuration allows anonymous clients, so keep it on <code>127.0.0.1</code>. For a broker with accounts, use the repository's Docker Compose stack (<code>docker compose up -d</code> starts the broker alone), which needs <code>MQTT_PASSWORD</code> set in <code>.env</code>.</p>
@@ -420,6 +429,7 @@ stop_agent,
 ha_list_entities, ha_get_state, ha_call_service
 </code></pre></div>
 
+<p>The <code>mcp</code> extra uses MCP Python SDK 2 (<code>MCPServer</code>). The server's tool and resource contract is checked through a real stdio client in <code>tests/test_mcp_sdk.py</code>; the same tests exercise the Google client's Streamable HTTP transport, stored OAuth token and structured results against a local endpoint.</p>
 <p>Test with the MCP Inspector:</p>
 <div class="highlight"><pre><span></span><code>npx<span class="w"> </span>@modelcontextprotocol/inspector<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>wactorz.interfaces.mcp_server
 </code></pre></div>
@@ -627,7 +637,7 @@ MQTT_HOST=mosquitto         # container name, not localhost
 <hr />
 <h2 id="development">Development</h2>
 <h3 id="editable-install">Editable install</h3>
-<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/waldiez/wactorz.git
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>--filter<span class="o">=</span>blob:none<span class="w"> </span>https://github.com/waldiez/wactorz
 <span class="nb">cd</span><span class="w"> </span>wactorz
 make<span class="w"> </span>install-dev
 

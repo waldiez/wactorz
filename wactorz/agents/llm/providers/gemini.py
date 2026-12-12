@@ -9,7 +9,8 @@ from typing import Any
 
 from ..attachments import UNREADABLE
 from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
-from ..pricing import calc_cost
+from ..pricing import calc_cost, served_as
+from ..refusals import Droppable, drop_refused, leave_out_learned, refuses_field, send_dropping
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -19,6 +20,65 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 _GEMINI_STREAM_STALL_TIMEOUT = 60
+
+#: The least thinking each model takes, by name prefix, most specific first, as Google's
+#: thinking page lists the levels each supports. Gemini cannot switch thinking off: a
+#: request for no reasoning gets the lowest level its model has, `minimal` ("near-off")
+#: where there is one and `low` where there is not. Thought tokens count against
+#: `max_output_tokens`, so without this a short answer can be spent on thinking.
+#: A model whose default is already that low (the Flash-Lites; 2.5 Flash-Lite thinks
+#: not at all) is left alone, since `low` would switch thinking on; so is a model not
+#: listed, rather than sent a level it may refuse.
+_LEAST_THINKING: tuple[tuple[str, str], ...] = (
+    ("gemini-3.8-flash", "LOW"),
+    ("gemini-3.6-flash", "MINIMAL"),
+    ("gemini-3-flash", "MINIMAL"),
+    ("gemini-3.1-pro", "LOW"),
+    ("gemini-3-pro", "LOW"),
+    ("gemini-4", "LOW"),
+)
+
+
+def _config_temperature(params: dict[str, Any]) -> Any:
+    config = params["config"]
+    return (
+        config.get("temperature")
+        if isinstance(config, dict)
+        else getattr(config, "temperature", None)
+    )
+
+
+def _drop_config_temperature(params: dict[str, Any]) -> None:
+    config = params["config"]
+    if isinstance(config, dict):
+        config.pop("temperature", None)
+    else:
+        config.temperature = None
+
+
+#: What a Gemini request may leave out when its model refuses it. The setting lives on
+#: the request's config, which the SDK builds as an object.
+_DROPPABLE = (
+    Droppable(
+        "temperature",
+        lambda params: _config_temperature(params) is not None,
+        _drop_config_temperature,
+        lambda exc: refuses_field(exc, "temperature"),
+    ),
+)
+
+
+def least_thinking(model: str) -> str | None:
+    """The ``ThinkingLevel`` name to send ``model`` for no reasoning, or None to send none.
+
+    Read for the model that serves the request: a name Google answers with another
+    model (``gemini-2.5-pro``, served by 3.8 Flash) takes that model's level.
+    """
+    served = served_as(model)
+    for prefix, level in _LEAST_THINKING:
+        if served.startswith(prefix):
+            return level
+    return None
 
 
 #: JSON Schema keywords Gemini's function-declaration format has no field for.
@@ -119,6 +179,33 @@ class GeminiProvider(LLMProvider):
         self.client: genai.Client = genai.Client(api_key=api_key) if api_key else genai.Client()
         self._types = genai_types
 
+    def _thinking(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """``thinking_config`` for a request that asks for no reasoning, else nothing."""
+        if kwargs.get("reasoning_effort") != "none":
+            return {}
+        level = least_thinking(self.model_name)
+        if level is None:
+            return {}
+        return {
+            "thinking_config": self._types.ThinkingConfig(
+                thinking_level=getattr(self._types.ThinkingLevel, level)
+            )
+        }
+
+    async def _generate(self, contents: Any, config: Any) -> Any:
+        """One request; a setting the model refuses is dropped and remembered (`llm.refusals`)."""
+        return await send_dropping(
+            self.model_name,
+            "gemini",
+            {"config": config},
+            lambda sent: self.client.aio.models.generate_content(
+                model=self.model_name,
+                contents=contents,  # pyright: ignore[reportArgumentType]
+                config=sent["config"],
+            ),
+            _DROPPABLE,
+        )
+
     @classmethod
     def supports_blocks(cls) -> bool:
         """Block content is translated to Gemini parts (``inline_data``) in
@@ -134,16 +221,13 @@ class GeminiProvider(LLMProvider):
             system_instruction=system or None,
             max_output_tokens=kwargs.get("max_tokens"),
             **_temp_params(kwargs),
+            **self._thinking(kwargs),
         )
 
         # client.aio is the SDK's async surface; the sync `client.models` call
         # would block the shared event loop for the whole round-trip, starving
         # every other actor (and MQTT keepalive) until the model replies.
-        response = await self.client.aio.models.generate_content(
-            model=self.model_name,
-            contents=contents,  # pyright: ignore[reportArgumentType]
-            config=config,
-        )
+        response = await self._generate(contents, config)
 
         text = getattr(response, "text", "") or ""
         usage_meta = getattr(response, "usage_metadata", None)
@@ -171,15 +255,12 @@ class GeminiProvider(LLMProvider):
             tools=[self._types.Tool(function_declarations=function_declarations)],
             max_output_tokens=kwargs.get("max_tokens"),
             **_temp_params(kwargs),
+            **self._thinking(kwargs),
         )
         # client.aio is the SDK's async surface; the sync `client.models` call
         # would block the shared event loop for the whole round-trip, starving
         # every other actor (and MQTT keepalive) until the model replies.
-        response = await self.client.aio.models.generate_content(
-            model=self.model_name,
-            contents=contents,  # pyright: ignore[reportArgumentType]
-            config=config,
-        )
+        response = await self._generate(contents, config)
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
         # Gemini 3 returns an opaque signature on the part that made a call and
@@ -244,12 +325,39 @@ class GeminiProvider(LLMProvider):
     async def _stream(
         self, messages: list[dict[str, Any]], system: str = "", **kwargs: Any
     ) -> AsyncIterator[str | dict[str, Any]]:
-        """Yield text chunks as they arrive. Final item is a dict with usage."""
-        contents = self._to_gemini_contents(messages)
-        config = self._types.GenerateContentConfig(
-            system_instruction=system or None, **_temp_params(kwargs)
-        )
+        """Yield text chunks as they arrive. Final item is a dict with usage.
 
+        A setting the model refuses before the first chunk is dropped, remembered and
+        the stream started again (`llm.refusals`); after a chunk, a failure is reported
+        in the final item, since starting again would repeat what was read.
+        """
+        contents = self._to_gemini_contents(messages)
+        params: dict[str, Any] = {
+            "config": self._types.GenerateContentConfig(
+                system_instruction=system or None,
+                max_output_tokens=kwargs.get("max_tokens"),
+                **_temp_params(kwargs),
+                **self._thinking(kwargs),
+            )
+        }
+        leave_out_learned(self.model_name, params, _DROPPABLE)
+        dropped: set[str] = set()
+        while True:
+            delivered = False
+            try:
+                async for item in self._stream_once(contents, params["config"]):
+                    delivered = delivered or isinstance(item, str)
+                    yield item
+            except Exception as exc:
+                if delivered or not drop_refused(
+                    self.model_name, "gemini", params, exc, _DROPPABLE, dropped
+                ):
+                    raise
+            else:
+                return
+
+    async def _stream_once(self, contents: Any, config: Any) -> AsyncIterator[str | dict[str, Any]]:
+        """One streamed request: text as it arrives, then the usage; raised if it fails before text."""
         # Stream via SDK in a thread, bridge to async via queue
         q: queue.Queue[tuple[str, Any]] = queue.Queue()
         input_tokens = output_tokens = 0

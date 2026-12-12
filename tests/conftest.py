@@ -18,6 +18,7 @@ import pytest
 
 from wactorz import config, llm_factory
 from wactorz.agents import llm_agent
+from wactorz.agents.llm import refusals as llm_refusals
 from wactorz.core import mqtt, pip
 from wactorz.core.persistence.stores import Stores
 from wactorz.ext import tts as tts_extension
@@ -27,6 +28,19 @@ from wactorz.web import db_writer, throttle
 from wactorz.web import questions as web_questions
 from wactorz.web import runtime as web_runtime
 from wactorz.web import withdrawals as web_withdrawals
+
+
+@pytest.fixture(autouse=True)
+def _no_learned_refusals() -> Iterator[None]:
+    """Start each test with no model known to refuse a setting (`llm.refusals`).
+
+    The store is process-wide, as it is meant to be in a running system; a test
+    that taught it one model's refusal would otherwise change what the next test
+    sends to the same model.
+    """
+    llm_refusals.forget()
+    yield
+    llm_refusals.forget()
 
 
 @pytest.fixture(autouse=True)

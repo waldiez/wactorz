@@ -15,6 +15,7 @@ export const BUILTIN_VIEWS: { key: View; label: string; icon: IconName }[] = [
     { key: "wiring", label: "Wiring", icon: "wiring" },
     { key: "feed", label: "Feed", icon: "list" },
     { key: "models", label: "Models", icon: "models" },
+    { key: "code", label: "Code", icon: "code" },
     { key: "inbox", label: "Inbox", icon: "inbox" },
 ];
 export const SETTINGS_VIEW = { key: "settings" as View, label: "Settings", icon: "settings" as IconName };

@@ -3,7 +3,10 @@
  */
 /**
  * Settings: a list of sections beside the one open, each at its own address
- * (`#/settings/tabs`, `#/settings/sound`); `#/settings` opens the first.
+ * (`#/settings/tabs`, `#/settings/sound`); `#/settings` opens the first listed.
+ * The list is grouped under headings (`GROUPS`), each section under the one it
+ * names, so how a section looks sits apart from how the dashboard behaves, and
+ * what is kept on the server, for everyone, comes last.
  *
  * The list is links, so choosing a section goes through the address like any
  * other move, and Back returns to the section before. On a phone the list is a
@@ -17,7 +20,8 @@
  * view an extension adds does (`ViewRoutes.open`).
  */
 import { formatRoute } from "../../router";
-import type { SettingsSection } from "../../types/settings";
+import type { SettingsGroup, SettingsSection } from "../../types/settings";
+import { uid } from "../../ids";
 import { el, labelled } from "../dom";
 import { iconMarkup } from "../shell/icons";
 import { SCOPE_NOTE } from "./layout";
@@ -25,6 +29,19 @@ import { SCOPE_NOTE } from "./layout";
 /** Where a section is. */
 function sectionHref(key: string): string {
     return formatRoute({ view: "settings", path: [key] });
+}
+
+/** The headings of the list, in its order, with what each says. */
+const GROUPS: readonly { group: SettingsGroup; label: string }[] = [
+    { group: "appearance", label: "Appearance" },
+    { group: "behaviour", label: "Behaviour" },
+    { group: "more", label: "More" },
+    { group: "server", label: "Server" },
+];
+
+/** The heading `section` is listed under. */
+function groupOf(section: SettingsSection): SettingsGroup {
+    return section.group ?? "more";
 }
 
 /** The icon a section shows when it names none. */
@@ -125,12 +142,30 @@ export class SettingsView {
     }
 
     private _current(): SettingsSection | null {
-        return this._sections.find(s => s.key === this._asked) ?? this._sections[0] ?? null;
+        return this._sections.find(s => s.key === this._asked) ?? this._listed()[0] ?? null;
+    }
+
+    /** The sections in the order the list shows them: by heading, then as they were handed in. */
+    private _listed(): SettingsSection[] {
+        return GROUPS.flatMap(({ group }) => this._sections.filter(s => groupOf(s) === group));
     }
 
     private _drawNav(): void {
         const current = this._drawn;
-        this._nav?.replaceChildren(...this._sections.map(s => this._link(s, s === current)));
+        const groups = GROUPS.map(({ group, label }) => {
+            const members = this._sections.filter(s => groupOf(s) === group);
+            if (!members.length) {
+                return null;
+            }
+            const box = el("div", "af-settings-group");
+            box.setAttribute("role", "group");
+            const heading = el("span", "af-settings-group-label", label);
+            heading.id = uid("af-settings-group");
+            box.setAttribute("aria-labelledby", heading.id);
+            box.append(heading, ...members.map(s => this._link(s, s === current)));
+            return box;
+        });
+        this._nav?.replaceChildren(...groups.filter(g => g !== null));
     }
 
     private _link(section: SettingsSection, current: boolean): HTMLAnchorElement {

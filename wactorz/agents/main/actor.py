@@ -39,6 +39,7 @@ from .alongside import Settled
 from .artifact_service import ArtifactService
 from .blocks import ActionBlockFilter
 from .code_refresh import CodeRefresh
+from .code_versions import CodeVersions
 from .commands import CommandContext
 from .commands import registry as command_registry
 from .commands.info import terminal_command, terminal_command_reply
@@ -235,7 +236,8 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         self.labels: LabelRecorder = LabelRecorder(self)
         self.nodes: NodeManager = NodeManager(self, self.manifests)
         self.migration: Migration = Migration(self, self.nodes)
-        self.code_refresh: CodeRefresh = CodeRefresh(self)
+        self.code_versions: CodeVersions = CodeVersions(self)
+        self.code_refresh: CodeRefresh = CodeRefresh(self, record=self.code_versions.record)
         self.hot_swap: HotSwap = HotSwap(self)
         self.data_files: DataFiles = DataFiles(self)
         self.data_retention: DataRetention = DataRetention(self)

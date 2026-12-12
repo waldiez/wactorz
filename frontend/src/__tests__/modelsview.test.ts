@@ -167,6 +167,15 @@ describe("the Models view", () => {
         expect(byRole(model(), "list", "Pointer moves").textContent).toContain("“regime change”");
     });
 
+    it("lets a keyboard reach the versions table, which a narrow screen scrolls sideways", async () => {
+        await open("#/models/hvac");
+        await vi.waitFor(() => model());
+
+        const card = model().querySelector<HTMLElement>(".af-model-versions-card");
+        expect(card?.tabIndex).toBe(0);
+        expect(card?.getAttribute("aria-label")).toBe("Versions");
+    });
+
     it("asks before a move, with a reason, and sends both", async () => {
         await open("#/models/hvac");
         await vi.waitFor(() => model());

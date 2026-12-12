@@ -7,10 +7,19 @@ from urllib.parse import quote
 
 from .transport import Transport
 
+#: The ``answer_index`` of a question its agent closed rather than a person
+#: answered, as `wactorz.core.outbound.CLOSED_INDEX` names it; spelled here, since
+#: a client imports nothing of the server.
+_CLOSED_INDEX = -1
+
 
 @dataclass(frozen=True)
 class Question:
-    """One question, open or answered."""
+    """One question, open or answered.
+
+    ``closed`` marks one its agent closed rather than a person answered, with
+    the reason as ``answer``.
+    """
 
     id: str
     agent_id: str
@@ -21,6 +30,7 @@ class Question:
     channel: str = ""
     asked_at: float = 0.0
     answer: str | None = None
+    closed: bool = False
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -36,6 +46,7 @@ def _question_from(raw: dict[str, Any]) -> Question:
         channel=str(raw.get("channel") or ""),
         asked_at=float(raw.get("asked_at") or 0.0),
         answer=None if answer is None else str(answer),
+        closed=raw.get("answer_index") == _CLOSED_INDEX,
         raw=raw,
     )
 
@@ -55,7 +66,7 @@ class Questions:
         return await self._listed("open")
 
     async def answered(self) -> list[Question]:
-        """The newest answered questions."""
+        """The newest answered questions, those their agent closed among them (``closed``)."""
         return await self._listed("answered")
 
     async def answer(self, question: Question, option: str, *, note: str = "") -> None:

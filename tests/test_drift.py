@@ -7,6 +7,7 @@ the loader reads, with the store, the graph, the feed, the topic and the
 gauges. ``docs/design/drift.md`` is the decision these pin.
 """
 
+import asyncio
 import random
 import statistics
 import time
@@ -182,10 +183,21 @@ class TestTheCheck:
         ]
         assert {(r.test, r.column) for r in alarmed(readings)} == {(PSI, "ay"), (KS, "ay")}
         by_key = {r.key: r for r in readings}
-        p = by_key[(KS, "ay")].p
+        p = by_key[(KS, "ay", SOURCE)].p
         assert p is not None and p < 0.001
-        assert by_key[(PSI, "ax")].rows == {"reference": 500, "current": 500}
-        assert by_key[(PSI, "ay")].words().startswith("psi on ay ")
+        assert by_key[(PSI, "ax", SOURCE)].rows == {"reference": 500, "current": 500}
+        assert by_key[(PSI, "ay", SOURCE)].words().startswith("psi on ay ")
+
+    def test_a_column_of_one_name_in_two_sources_is_two_keys(self) -> None:
+        """A feature named as the score column is: each is an episode of its own."""
+        ts = [T0 + i for i in range(200)]
+        rows = _rows(ts, score=_normal(1, 200))
+
+        feature = check_features(rows, rows, source=SOURCE, columns=["score"])
+        scores = check_scores(rows, rows, source=SCORES)
+
+        assert {r.key for r in feature} == {(PSI, "score", SOURCE), (KS, "score", SOURCE)}
+        assert {r.key for r in feature}.isdisjoint({r.key for r in scores})
 
     def test_the_columns_named_are_the_ones_tested(self) -> None:
         ts = [T0 + i for i in range(200)]
@@ -284,7 +296,10 @@ class TestTheObservation:
             at=T0 + 2 * DAY,
         )
 
-        assert first.id == again.id == observation_id("imu", 3, PSI, "ax", T0 + DAY)
+        assert first.id == again.id == observation_id("imu", 3, PSI, "ax", T0 + DAY, source=SOURCE)
+        # Two sources' columns of one name, raised at one check, are two observations.
+        other = observation_id("imu", 3, PSI, "ax", T0 + DAY, source=SCORES)
+        assert len({first.id, other, observation_id("imu", 3, PSI, "ax", T0 + DAY)}) == 3
         assert first.kind == OBSERVATION and (first.ts, first.ts_end) == (T0, T0 + DAY)
         assert first.payload["statistic"] == 0.4
         assert [a["id"] for a in alarms_of(graph, "imu")] == [later.id, first.id]
@@ -324,11 +339,11 @@ class TestTheObservation:
         )
 
         assert raised_episodes(graph, "imu", version=3, since=T0 + 1.5 * DAY) == {
-            (KS, "ay"): recent.id
+            (KS, "ay", SOURCE): recent.id
         }
         assert raised_episodes(graph, "imu", version=2, since=T0 + 1.5 * DAY) == {}
         assert raised_episodes(graph, "imu", version=2, since=T0 + 0.5 * DAY) == {
-            (PSI, "ax"): old.id
+            (PSI, "ax", SOURCE): old.id
         }
 
 
@@ -467,13 +482,18 @@ class TestTheAgentChecks:
         await agent.check(now=T0 + 2 * DAY + 600)
 
         keys = {r.key for r in alarmed(readings)}
-        assert {(PSI, "ay"), (KS, "ay"), (PSI, "score"), (KS, "score")} <= keys
+        assert {
+            (PSI, "ay", SOURCE),
+            (KS, "ay", SOURCE),
+            (PSI, "score", SCORES),
+            (KS, "score", SCORES),
+        } <= keys
         alarms = alarms_of(graph, "imu")
-        assert {(a["test"], a["column"]) for a in alarms} == keys
+        assert {(a["test"], a["column"], a["source"]) for a in alarms} == keys
         assert all(a["version"] == 2 and a["by"] == "agent:drift" for a in alarms)
         assert alarms[0]["reference"] == {"source": SOURCE, "since": T0 - 7 * DAY, "until": T0}
         published = _alarms(feed)
-        assert {(p["test"], p["column"]) for p in published} == keys
+        assert {(p["test"], p["column"], p["source"]) for p in published} == keys
         assert {p["observation"] for p in published} == {a["id"] for a in alarms}
         assert all(p["what"] == "drift" and p["version"] == 2 and "ts" in p for p in published)
         said = [line for line in _lines(feed) if "drifted" in line]
@@ -552,8 +572,8 @@ class TestTheAgentChecks:
 
         assert len(alarms_of(graph, "imu")) == raised
         assert len(_alarms(feed)) == raised
-        assert {(r["test"], r["column"]) for r in again.status()["raised"]} == {
-            (a["test"], a["column"]) for a in alarms_of(graph, "imu")
+        assert {(r["test"], r["column"], r["source"]) for r in again.status()["raised"]} == {
+            (a["test"], a["column"], a["source"]) for a in alarms_of(graph, "imu")
         }
 
     async def test_without_a_window_the_version_names_the_day_before_is_the_reference(
@@ -566,7 +586,7 @@ class TestTheAgentChecks:
         readings = await agent.check(now=T0 + 2 * DAY)
 
         assert readings[0].rows == {"reference": 288, "current": 288}
-        assert {(PSI, "ay"), (KS, "ay")} <= {r.key for r in alarmed(readings)}
+        assert {(PSI, "ay", SOURCE), (KS, "ay", SOURCE)} <= {r.key for r in alarmed(readings)}
 
     async def test_a_reference_given_at_spawn_is_the_one_used(
         self, tmp_path: Path, store: ArtifactStore, recorded: None, feed: list[dict[str, Any]]
@@ -585,6 +605,152 @@ class TestTheAgentChecks:
 
         assert [r.column for r in readings] == ["ax", "ax"]
         assert readings[0].rows["reference"] == 2 * 144
+
+    async def test_a_spawned_reference_without_a_source_is_of_the_source_the_check_resolved(
+        self, tmp_path: Path, store: ArtifactStore, recorded: None, feed: list[dict[str, Any]]
+    ) -> None:
+        """Spawned with no source, to read the one the served version names: the window is of that one."""
+        agent = DriftAgent(
+            name="drift",
+            persistence_dir=str(tmp_path / "a"),
+            model="imu",
+            reference={"since": T0 - 2 * DAY, "until": T0},
+            columns="ax",
+            min_rows=50,
+        )
+
+        readings = await agent.check(now=T0 + DAY)
+
+        assert agent.source == "" and {r.source for r in readings} == {SOURCE}
+        assert readings[0].rows == {"reference": 2 * 144, "current": 288}
+        assert agent.notes == [] and _lines(feed) == []
+
+    async def test_a_spawned_reference_keeps_the_source_it_names(
+        self, tmp_path: Path, store: ArtifactStore, recorded: None
+    ) -> None:
+        other = "sensors/imu-bench"
+        week = [T0 - 7 * DAY + i * 600 for i in range(7 * 144)]
+        _record(other, week, ax=_normal(13, len(week)))
+        agent = DriftAgent(
+            name="drift",
+            persistence_dir=str(tmp_path / "a"),
+            model="imu",
+            reference={"source": other, "since": T0 - 7 * DAY, "until": T0},
+            columns="ax",
+            min_rows=50,
+        )
+
+        readings = await agent.check(now=T0 + DAY)
+
+        assert readings[0].rows == {"reference": 7 * 144, "current": 288}
+
+    async def test_a_window_that_holds_no_rows_is_said_once_and_in_every_reply(
+        self,
+        tmp_path: Path,
+        store: ArtifactStore,
+        recorded: None,
+        feed: list[dict[str, Any]],
+        sent: list[tuple[str, Any, Any]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        agent = DriftAgent(
+            name="drift",
+            persistence_dir=str(tmp_path / "a"),
+            model="imu",
+            reference={"since": T0 - 30 * DAY, "until": T0 - 20 * DAY},
+            min_rows=50,
+        )
+
+        assert await agent.check(now=T0 + DAY) == []
+        await agent.check(now=T0 + DAY + 600)
+
+        note = (
+            f"the reference window holds no rows: nothing is recorded for {SOURCE} from "
+            f"{T0 - 30 * DAY:.0f} to {T0 - 20 * DAY:.0f}, so nothing is measured on it"
+        )
+        assert _lines(feed) == [f"imu: {note}"]
+        assert agent.notes == [note] and agent.status()["notes"] == [note]
+        monkeypatch.setattr(drift_agent, "time", types.SimpleNamespace(time=lambda: T0 + DAY))
+        await agent.handle_message(
+            Message(type=MessageType.TASK, sender_id="main", payload={"action": "check"})
+        )
+        ((_, _, reply),) = sent
+        assert reply["readings"] == [] and reply["notes"] == [note]
+
+        # Rows found there again, then none: it is said again.
+        agent.reference = Window(SOURCE, T0 - 2 * DAY, T0)
+        await agent.check(now=T0 + DAY)
+        assert agent.notes == []
+        agent.reference = Window(SOURCE, T0 - 30 * DAY, T0 - 20 * DAY)
+        await agent.check(now=T0 + DAY)
+        assert _lines(feed) == [f"imu: {note}"] * 2
+
+    async def test_two_checks_at_once_raise_an_episode_once(
+        self,
+        agent: DriftAgent,
+        recorded: None,
+        graph: Provenance,
+        feed: list[dict[str, Any]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A check task arriving while the scheduled check is writing its observations."""
+        _record_a_shifted_day(T0 + DAY, score_mean=4.0)
+        record = drift_agent.record_alarm
+
+        def slow(*args: Any, **kwargs: Any) -> Any:
+            time.sleep(0.02)
+            return record(*args, **kwargs)
+
+        monkeypatch.setattr(drift_agent, "record_alarm", slow)
+
+        first, second = await asyncio.gather(
+            agent.check(now=T0 + 2 * DAY), agent.check(now=T0 + 2 * DAY + 600)
+        )
+
+        keys = {r.key for r in alarmed(first)}
+        assert keys and keys == {r.key for r in alarmed(second)}
+        assert len(alarms_of(graph, "imu")) == len(_alarms(feed)) == len(keys)
+        assert len([line for line in _lines(feed) if "drifted" in line]) == len(keys)
+        assert agent.checks == 2
+
+    async def test_a_feature_named_as_the_score_column_has_episodes_of_its_own(
+        self,
+        tmp_path: Path,
+        store: ArtifactStore,
+        graph: Provenance,
+        feed: list[dict[str, Any]],
+    ) -> None:
+        """The inputs' ``score`` moved and the model's scores did not: neither settles nor hides the other."""
+        week = [T0 - 7 * DAY + i * 600 for i in range(7 * 144)]
+        day = [T0 + i * 300 for i in range(288)]
+        _record(SOURCE, week, score=_normal(1, len(week)))
+        _record(SCORES, week, score=_normal(3, len(week), 1.0, 0.2))
+        _record(SOURCE, day, score=_normal(4, 288, mean=3.0))
+        _record(SCORES, day, score=_normal(6, 288, 1.0, 0.2))
+
+        def spawned(name: str) -> DriftAgent:
+            return DriftAgent(
+                name="drift",
+                persistence_dir=str(tmp_path / name),
+                model="imu",
+                scores=SCORES,
+                min_rows=50,
+            )
+
+        agent = spawned("a")
+        await agent.check(now=T0 + DAY)
+        await agent.check(now=T0 + DAY + 600)
+
+        raised = {(r["test"], r["column"], r["source"]) for r in agent.status()["raised"]}
+        assert raised == {(PSI, "score", SOURCE), (KS, "score", SOURCE)}
+        assert len(alarms_of(graph, "imu")) == len(_alarms(feed)) == 2
+        assert not [line for line in _lines(feed) if "settled" in line]
+
+        # And read back the same after a restart: nothing is raised a second time.
+        again = spawned("b")
+        await again.check(now=T0 + DAY + 1200)
+        assert {(r["test"], r["column"], r["source"]) for r in again.status()["raised"]} == raised
+        assert len(alarms_of(graph, "imu")) == len(_alarms(feed)) == 2
 
     async def test_unsaid_now_is_the_sources_newest_reading_held_back(
         self, agent: DriftAgent, recorded: None, db: WactorzDB

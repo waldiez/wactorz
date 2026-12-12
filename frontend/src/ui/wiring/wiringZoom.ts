@@ -37,7 +37,8 @@
  * it lies outside it, so the focus can be seen wherever Tab takes it.
  */
 import { safeStorage } from "../../safeStorage";
-import { button, el, labelled, pressed } from "../dom";
+import { button, el, iconButton, labelled, pressed } from "../dom";
+import { iconMarkup } from "../shell/icons";
 
 /** Where the view set by hand is kept. */
 export const VIEW_KEY = "wactorz-wiring-view";
@@ -279,7 +280,7 @@ export class WiringZoom {
         group.setAttribute("role", "group");
         const out = labelled(button("af-wire-zoom-btn", "−"), "Zoom out");
         const zoomIn = labelled(button("af-wire-zoom-btn", "+"), "Zoom in");
-        const fit = button("af-wire-zoom-btn fit", "Fit");
+        const fit = iconButton("af-wire-zoom-btn fit", "Fit", iconMarkup("fit"));
         const level = el("span", "af-wire-zoom-level");
         const slider = zoomSlider();
         out.dataset["key"] = "zoom:out";

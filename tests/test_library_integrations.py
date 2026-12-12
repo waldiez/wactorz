@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests.waiting import until
 from wactorz import config as config_module
 from wactorz.agents.function_agent import FunctionAgent, agent, spec_of
 from wactorz.agents.llm import cost as cost_module
@@ -204,7 +205,7 @@ class TestConcurrency:
         assert hub is not None
         for n in range(4):
             hub._bindings[0].offer({"n": n})
-        await asyncio.sleep(0.1)
+        await until(lambda: len(seen) == 4, "the one worker handling all four messages")
 
         assert seen == [0, 1, 2, 3] and most == 1
         await _stop(actor)
@@ -230,7 +231,7 @@ class TestConcurrency:
         assert binding.concurrency == 3 and len(binding.live_workers()) == 3
         for n in range(6):
             binding.offer({"n": n})
-        await asyncio.sleep(0.1)
+        await until(lambda: len(done) == 6, "the three workers handling all six messages")
 
         assert sorted(done) == [0, 1, 2, 3, 4, 5]
         assert most == 3, "three at once, never more"
@@ -294,7 +295,7 @@ class TestConcurrency:
         await actor.handle_message(task("b"))
         await asyncio.sleep(0)
         assert started == ["a", "b"], "both under way before either answered"
-        await asyncio.sleep(0.1)
+        await until(lambda: len(replies) == 2, "both tasks answered")
         assert sorted(r["done"] for r in replies) == ["a", "b"]
         assert actor.metrics.tasks_completed == 2
         await _stop(actor)
@@ -447,6 +448,10 @@ class FakeOpenAIConfig(FakeConfig):
     pass
 
 
+class FakeBedrockConfig(FakeConfig):
+    pass
+
+
 class UnusableConfig(FakeConfig):
     """AG2's stand-in for a configuration whose provider SDK is not installed."""
 
@@ -459,7 +464,9 @@ def _fake_ag2(monkeypatch: pytest.MonkeyPatch, openai: Any = FakeOpenAIConfig) -
     from wactorz.core.integrations import ag2 as bridge
 
     monkeypatch.setattr(
-        bridge, "_config_classes", lambda: (FakeAnthropicConfig, FakeGeminiConfig, openai)
+        bridge,
+        "_config_classes",
+        lambda: (FakeAnthropicConfig, FakeGeminiConfig, openai, FakeBedrockConfig),
     )
     return bridge
 
@@ -570,6 +577,18 @@ class TestAG2Bridge:
         assert isinstance(gemini, FakeGeminiConfig)
         assert gemini.settings == {"model": "gemini-2.5-flash", "api_key": "gm-key"}
 
+        class BedrockProvider:
+            model = "global.amazon.ergo-1.0"
+            region = "eu-central-1"
+
+        # AWS's credential chain: no key of the system's is handed to AG2's client.
+        bedrock = bridge.model_config(self._actor(tmp_path, BedrockProvider()))
+        assert isinstance(bedrock, FakeBedrockConfig)
+        assert bedrock.settings == {
+            "model": "global.amazon.ergo-1.0",
+            "region_name": "eu-central-1",
+        }
+
     def test_a_metered_provider_is_unwrapped_first(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -653,6 +672,24 @@ class TestAG2Bridge:
         ollama = bridge.model_config(self._actor(tmp_path, OllamaProvider()))
         assert isinstance(ollama, OpenAIConfig)
         assert ollama.model == "llama3" and ollama.base_url == "http://box:11434/v1"
+
+    def test_ag2s_real_bedrock_class_accepts_the_settings(self, tmp_path: Path) -> None:
+        config = pytest.importorskip("ag2.config")
+        pytest.importorskip("aiobotocore")
+
+        from wactorz.core.integrations import ag2 as bridge
+
+        class BedrockProvider:
+            model = "eu.anthropic.claude-haiku-5-5"
+            region = "eu-central-1"
+
+        bedrock = bridge.model_config(self._actor(tmp_path, BedrockProvider()))
+
+        assert isinstance(bedrock, config.BedrockConfig)
+        assert (bedrock.model, bedrock.region_name) == (
+            "eu.anthropic.claude-haiku-5-5",
+            "eu-central-1",
+        )
 
     async def test_a_reply_is_reported_once_with_its_tokens_priced_by_model(
         self, tmp_path: Path, ledger: list[float]

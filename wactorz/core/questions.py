@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..monitoring.log_redaction import redact
+from .outbound import CLOSED_INDEX
 from .topics import agent_topic
 
 #: The persisted key holding the book: question id to its record.
@@ -113,6 +114,23 @@ def context_text(raw: str) -> str:
     return redact(str(raw)).strip()[:MAX_CONTEXT_CHARS]
 
 
+#: The longest reason a closed question keeps: a sentence, shown where the question was.
+MAX_REASON_CHARS = 200
+
+#: The reason a question is closed with when none is given.
+NO_REASON = "closed"
+
+
+def closing_reason(raw: str) -> str:
+    """``raw`` as why a question was closed: redacted, trimmed and cut to `MAX_REASON_CHARS`.
+
+    It is kept in the book, which is retained on the broker, and shown on every
+    dashboard; an empty one becomes `NO_REASON`, since a close names its reason
+    where an answer names its option.
+    """
+    return redact(str(raw)).strip()[:MAX_REASON_CHARS].strip() or NO_REASON
+
+
 def questions_topic(agent_id: str) -> str:
     """The retained topic ``agent_id`` publishes its question book on."""
     return agent_topic(agent_id, QUESTIONS_LEAF)
@@ -179,6 +197,15 @@ class Question:
     def open(self) -> bool:
         """Whether the question still waits for an answer."""
         return self.answer is None
+
+    @property
+    def closed(self) -> bool:
+        """Whether the agent that asked it closed it, rather than a person answering it.
+
+        Its ``answer`` is then the reason it closed, which nobody picked: a reader
+        that takes an answer for a person's word asks this first.
+        """
+        return self.answer_index == CLOSED_INDEX
 
     def to_dict(self) -> dict[str, Any]:
         """The record as it is persisted: JSON-shaped, so a node can store it."""

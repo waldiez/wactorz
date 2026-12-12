@@ -28,10 +28,16 @@ NODES = ("node-a", "node-b")
 UNNAMED = "unnamed"
 #: What `WACTORZ_NODE_TOPICS` would add: one prefix to use, one to read.
 EXTRA_TOPICS = "plant/#, read:weather/#"
+#: What `WACTORZ_NODE_EXTENSION_TOPICS` would grant: one extension, and no other.
+GRANTED_EXTENSION = "waldiez"
 
 
 def node_topics() -> list[tuple[str, str]]:
-    return [*broker_accounts.NODE_TOPICS, *broker_accounts.parse_node_topics(EXTRA_TOPICS)]
+    return [
+        *broker_accounts.NODE_TOPICS,
+        *broker_accounts.parse_node_topics(EXTRA_TOPICS),
+        *broker_accounts.parse_extension_topics(GRANTED_EXTENSION),
+    ]
 
 
 def main(directory: str) -> None:

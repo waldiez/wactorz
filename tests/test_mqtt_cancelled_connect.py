@@ -15,6 +15,7 @@ from typing import Any
 import aiomqtt
 import pytest
 
+from tests.waiting import until
 from wactorz.core import mqtt
 from wactorz.core.mqtt import Client, mqtt_client
 
@@ -125,6 +126,5 @@ async def test_a_close_that_never_finishes_is_given_up(
     broker.release_connect.set()
 
     await asyncio.wait_for(hung.wait(), 1)
-    await asyncio.sleep(0.2)
 
-    assert not mqtt._closing_abandoned
+    await until(lambda: not mqtt._closing_abandoned, "the hung close given up on and let go")

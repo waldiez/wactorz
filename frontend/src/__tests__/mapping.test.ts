@@ -38,6 +38,7 @@ import type {
     AgentInfo,
     QaFlagPayload,
 } from "../types/agent";
+import { CLOSED_INDEX } from "../types/agent";
 
 describe("toAgentInfo", () => {
     it("maps required fields with sensible defaults", () => {
@@ -154,6 +155,18 @@ describe("mapLogFeedItem — an answer", () => {
             timestamp: 5000,
             role: "user",
         });
+    });
+
+    it("replayed, says a close is a close, not the person's pick", () => {
+        const item: LogFeedItem = {
+            type: "answer",
+            agent_id: "uuid-1",
+            name: "flow",
+            option: "the run ended",
+            index: CLOSED_INDEX,
+            timestamp: 5,
+        };
+        expect(mapLogFeedItem(item)?.label).toBe("closed: the run ended");
     });
 
     it("drops one with nothing picked", () => {

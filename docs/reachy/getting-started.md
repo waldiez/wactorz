@@ -15,7 +15,7 @@ commands into a terminal and editing a text file.
 | Python 3.11 to 3.13 | 3.13 is what the robot SDK is tested with. On Linux, 3.14 does not work yet. |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Installs the exact, tested versions of every package. |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | Only to run the message broker (Mosquitto) Wactorz needs. Any Mosquitto 2.x broker works instead. |
-| A language-model API key | Anthropic, OpenAI, Google Gemini or NVIDIA NIM, or a local [Ollama](https://ollama.com). This guide uses Anthropic. |
+| A language-model API key | Anthropic, OpenAI, Google Gemini, Amazon Bedrock or NVIDIA NIM, or a local [Ollama](https://ollama.com). This guide uses Anthropic. |
 | Internet access | Reachy's voice is synthesized by an online service (Microsoft Edge text-to-speech). |
 | *(Optional)* A [Deepgram](https://console.deepgram.com) API key | Only to talk **to** Reachy by voice. A fully local alternative exists. |
 
@@ -25,7 +25,7 @@ commands into a terminal and editing a text file.
 ## 1. Install Wactorz with Reachy's packages
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 uv sync --locked --extra anthropic --extra reachy
 ```

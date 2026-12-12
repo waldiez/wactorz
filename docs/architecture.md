@@ -215,6 +215,7 @@ Discord channel
 | `OllamaProvider` | `--llm ollama --ollama-model llama3` | — (local; uses `OLLAMA_URL`) | `llama3`, `mistral`, etc. |
 | `NIMProvider` | `--llm nim --nim-model meta/llama-3.3-70b-instruct` | `NIM_API_KEY` | `meta/llama-3.3-70b-instruct` |
 | `GeminiProvider` | `--llm gemini --gemini-model gemini-3.5-flash-lite` | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` (Gemini's own default, used when `LLM_MODEL` is explicitly empty) |
+| `BedrockProvider` | `--llm bedrock` | AWS credentials; `BEDROCK_REGION` | `global.amazon.ergo-1.0` (no default: `LLM_MODEL` names it) |
 
 All providers implement `complete(messages, system) → (text, usage)` and `stream(messages, system) → AsyncGenerator`. Cost tracking (USD per 1M tokens) is built into every provider and accumulated in `LLMAgent.metrics`.
 
@@ -343,6 +344,7 @@ wactorz --llm gemini --gemini-model gemini-3.5-flash-lite
 wactorz --llm openai
 wactorz --llm ollama --ollama-model llama3
 wactorz --llm nim --nim-model meta/llama-3.3-70b-instruct
+LLM_MODEL=eu.anthropic.claude-haiku-5-5 wactorz --llm bedrock   # AWS credentials and region
 
 # Hot-reload in dev (restarts on source file changes)
 wactorz --reload

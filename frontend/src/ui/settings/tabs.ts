@@ -185,6 +185,7 @@ export function tabsSection(host: TabsSectionHost): SettingsSection {
         label: "Tabs",
         line: "Which tabs the header shows, and their order",
         scope: "browser",
+        group: "behaviour",
         icon: "panels",
         build: () => buildTabsSection(host),
     };

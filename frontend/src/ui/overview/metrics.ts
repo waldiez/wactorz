@@ -112,6 +112,7 @@ export class MetricsController {
             label: "Budget",
             line: "The language-model spend limit",
             scope: "server",
+            group: "server",
             icon: "wallet",
             build: () => this._buildBudget(),
             release: () => {

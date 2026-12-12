@@ -207,3 +207,20 @@ async def test_usage_survives_a_stall(monkeypatch: pytest.MonkeyPatch) -> None:
     assert final["input_tokens"] == 11
     assert final["output_tokens"] == 7
     assert final.get("error")
+
+
+async def test_a_stream_sends_the_output_limit_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Like the other two paths: a stream asked for a few tokens stops there.
+    models = _StreamModels([_chunk("ok")])
+    sent: list[dict[str, Any]] = []
+    original = models.generate_content_stream
+
+    def recording(**kwargs: Any) -> "Iterator[Any]":
+        sent.append(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(models, "generate_content_stream", recording)
+    async for _ in _provider(models).stream([{"role": "user", "content": "hi"}], max_tokens=10):
+        pass
+
+    assert sent[0]["config"]["max_output_tokens"] == 10

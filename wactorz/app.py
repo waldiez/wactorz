@@ -61,7 +61,7 @@ from wactorz.core.topic_bus import init_topic_bus
 from wactorz.core.topics import NAMESPACE_REFUSAL
 from wactorz.dev_reload import start_reloader
 from wactorz.errors import StartupError
-from wactorz.llm_factory import provider_for
+from wactorz.llm_factory import close_cached_providers, close_provider, provider_for
 from wactorz.monitoring.log_buffer import install as install_log_buffer
 from wactorz.monitoring.log_buffer import uninstall as uninstall_log_buffer
 from wactorz.monitoring.log_setup import install_fallback, setup_logging, uninstall_fallback
@@ -96,6 +96,9 @@ _state_lock = StateLock(".")
 #: The ActorSystem this process is running, from the moment it is built until
 #: shutdown has stopped it. What :func:`system` answers with.
 _current_system: "ActorSystem | None" = None
+
+#: The system's model provider, kept so shutdown can close it once the agents are done.
+_system_provider: "LLMProvider | None" = None
 
 #: The interface setting for no chat interface of the system's own: the
 #: dashboard and any companion channels only. What :func:`serve` runs with
@@ -365,6 +368,7 @@ _PROVIDER_EXTRAS = {
     "openai": "openai",
     "nim": "openai",
     "gemini": "google",
+    "bedrock": "bedrock",
 }
 
 
@@ -388,7 +392,7 @@ async def _build_provider(args: argparse.Namespace, minimal: bool) -> "LLMProvid
     whose SDK is not installed is a :class:`StartupError` that says what to
     install, or how to run without one.
     """
-    from wactorz.llm_factory import create_provider, parse_overrides
+    from wactorz.llm_factory import ProviderUnavailableError, create_provider, parse_overrides
 
     llm = args.llm or ("none" if minimal else CONFIG.llm_provider)
     model_flag = {
@@ -401,6 +405,9 @@ async def _build_provider(args: argparse.Namespace, minimal: bool) -> "LLMProvid
         # machine with a cold disk takes seconds, and nothing else of the
         # start-up has to wait behind it.
         provider = await asyncio.to_thread(create_provider, llm, model_flag)
+    except ProviderUnavailableError as exc:
+        # Asked for by name and misconfigured: say why, rather than run without a model.
+        raise StartupError(str(exc)) from exc
     except ValueError:
         provider = None
     except ImportError as exc:
@@ -723,8 +730,10 @@ async def build_system(
     Returns the system, main (None in the minimal profile), the database and
     the orchestrator that answers chat.
     """
+    global _system_provider
     minimal = bool(getattr(args, "minimal", False) or CONFIG.minimal)
     provider = await _build_provider(args, minimal)
+    _system_provider = provider
     # The durable state directory (honours WACTORZ_STATE_DIR).
     state_dir = ensure_state_dir()
     _say_startup_warnings(args.mqtt_broker or CONFIG.mqtt_host)
@@ -881,6 +890,14 @@ async def _build_system_or_stop(args: argparse.Namespace) -> tuple[Any, Any, Any
         raise
 
 
+async def _close_providers() -> None:
+    """Close the system's model provider and those built for ``LLM_OVERRIDES`` sites."""
+    global _system_provider
+    provider, _system_provider = _system_provider, None
+    await close_provider(provider)
+    await close_cached_providers()
+
+
 async def _shut_down(system: "ActorSystem | None") -> None:
     """Stop everything, in the order that keeps state intact.
 
@@ -903,6 +920,9 @@ async def _shut_down(system: "ActorSystem | None") -> None:
     await maintenance.stop()
     if system is not None:
         await system.stop_all()
+    # Once no agent will call a model again: the clients' connections close here,
+    # not at whatever point the process happens to end.
+    await _close_providers()
     # After the agents, so the dashboard still hears them stop, and before the
     # database closes, because the monitor's broker listener writes chat to it.
     await _stop_web_ui()

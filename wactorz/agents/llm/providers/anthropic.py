@@ -186,6 +186,23 @@ def _effort_for(model: str, reasoning_effort: str | None) -> str | None:
     return None
 
 
+def no_reasoning(model: str) -> tuple[dict[str, str] | None, str | None]:
+    """How to ask ``model`` for no reasoning: its ``thinking`` block and its effort, None to omit either.
+
+    A model that reasons only when asked needs neither. One that thinks by default is
+    told to stop (``disabled``, or ``between_tools`` where it asked for that). One
+    that cannot stop is sent no ``thinking`` and the lowest effort it takes, the
+    closest it offers. Shared by every route to Claude, so a model behaves alike
+    whichever reaches it.
+    """
+    if not _thinks_by_default(model):
+        return None, None
+    if _can_disable_thinking(model):
+        off = {"type": "between_tools"} if model in _learned_between_tools else {"type": "disabled"}
+        return off, None
+    return None, (_effort_for(model, "low") if _always_thinks(model) else None)
+
+
 def _is_thinking_rejection(exc: Exception) -> bool:
     """Whether `exc` is the API refusing the `thinking` parameter we sent.
 
@@ -350,7 +367,7 @@ class AnthropicProvider(LLMProvider):
         if thinking in _THINKING_OFF:
             return None
         if reasoning_effort in (None, "none"):
-            return _effort_for(self.model, "low") if _always_thinks(self.model) else None
+            return no_reasoning(self.model)[1]
         return _effort_for(self.model, reasoning_effort)
 
     def _thinking_param(self, reasoning_effort: str | None) -> dict[str, str] | None:
@@ -362,22 +379,17 @@ class AnthropicProvider(LLMProvider):
         on the models in `_THINKING_ON_BY_DEFAULT` silence now means the
         opposite, and the request has to say so.
         """
-        if not _thinks_by_default(self.model):
-            # Thinking is already off unless the caller opts in.
-            return {"type": "adaptive"} if reasoning_effort not in (None, "none") else None
         if reasoning_effort not in (None, "none"):
             return {"type": "adaptive"}
-        if not _can_disable_thinking(self.model):
+        thinking, _effort = no_reasoning(self.model)
+        if thinking is None and _thinks_by_default(self.model):
             logger.warning(
                 "[anthropic] %s cannot disable reasoning%s; its thinking tokens are "
                 "billed against max_tokens, so a small budget may return no text at all",
                 self.model,
                 ", so it is asked for the lowest effort" if _always_thinks(self.model) else "",
             )
-            return None
-        if self.model in _learned_between_tools:
-            return {"type": "between_tools"}
-        return {"type": "disabled"}
+        return thinking
 
     # ── Degrading a request the model refused ───────────────────────────────
 

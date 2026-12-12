@@ -49,19 +49,19 @@
 
 /* The state's colour, for the ring where the ring is what shows the state. */
 .af-avatar[data-mood="running"] {
-  --af-avatar-state: #34d399;
+  --af-avatar-state: var(--af-success);
 }
 .af-avatar[data-mood="initializing"] {
-  --af-avatar-state: #60a5fa;
+  --af-avatar-state: var(--af-info);
 }
 .af-avatar[data-mood="late"] {
-  --af-avatar-state: #fbbf24;
+  --af-avatar-state: var(--af-warning);
 }
 .af-avatar[data-mood="stopped"] {
-  --af-avatar-state: #8a93a6;
+  --af-avatar-state: var(--af-neutral);
 }
 .af-avatar[data-mood="failed"] {
-  --af-avatar-state: #f87171;
+  --af-avatar-state: var(--af-danger);
 }
 
 /* Where each place shows them. */
@@ -108,7 +108,7 @@
   z-index: 1;
   width: 10px;
   height: 10px;
-  outline: 2px solid #0d1a38;
+  outline: 2px solid var(--af-surface-raised);
 }
 
 /* ── Chat ────────────────────────────────────────────────────────────── */
@@ -129,7 +129,7 @@
   right: -2px;
   bottom: -2px;
   z-index: 1;
-  outline: 2px solid #070b1c;
+  outline: 2px solid var(--af-bg);
 }
 :root[data-avatars~="chat"] .af-chat-msg-from {
   display: flex;
@@ -216,7 +216,7 @@
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--af-text-muted);
 }
 .af-avatar-sample-face {
   display: inline-flex;
@@ -230,7 +230,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  outline: 2px solid #0d1a38;
+  outline: 2px solid var(--af-surface-raised);
 }
 .af-avatar-disc {
   display: flex;
@@ -243,12 +243,12 @@
   width: 34px;
   height: 28px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--af-field-line);
   border-radius: 7px;
   background: transparent;
   cursor: pointer;
 }
 .af-avatar-colour.chosen {
-  border-color: rgba(37, 99, 235, 0.55);
-  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.55);
+  border-color: var(--af-info);
+  box-shadow: 0 0 0 1px var(--af-info);
 }

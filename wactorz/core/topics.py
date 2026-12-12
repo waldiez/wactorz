@@ -94,7 +94,10 @@ def topic_name_error(name: str) -> str | None:
 #: by the helpers below and read back by `own_topic_parts`, so that the one place
 #: that spells a root (`_root`) decides what every such topic looks like.
 #: ``shadow`` carries what a model on trial answers, in front of the topic the
-#: served model publishes on (`shadow_topic`).
+#: served model publishes on (`shadow_topic`). ``extensions`` holds what each
+#: installed extension publishes about itself, one subtree per extension
+#: (`extension_topic`): under the namespace like the rest, and fenced from nodes
+#: unless an extension is granted to them (``WACTORZ_NODE_EXTENSION_TOPICS``).
 AGENTS = "agents"
 NODES = "nodes"
 MAIN = "main"
@@ -102,7 +105,8 @@ SYSTEM = "system"
 MODELS = "models"
 PIPELINES = "pipelines"
 SHADOW = "shadow"
-OWN_ROOTS = (AGENTS, NODES, MAIN, SYSTEM, MODELS, PIPELINES, SHADOW)
+EXTENSIONS = "extensions"
+OWN_ROOTS = (AGENTS, NODES, MAIN, SYSTEM, MODELS, PIPELINES, SHADOW, EXTENSIONS)
 
 #: The roots of the topics that describe the world. They are shared by every
 #: install on a broker and spelled by whoever publishes them, so a namespace
@@ -190,6 +194,15 @@ def shadow_topic(topic: str) -> str:
     The topic inside stays bare, so a trial's answers read the same whatever the namespace.
     """
     return _topic(SHADOW, (display_topic(topic),))
+
+
+def extension_topic(extension: str, *leaves: str) -> str:
+    """``extensions/<extension>/<leaves...>``, the topics an extension publishes about itself.
+
+    ``extension`` is the extension's own name, one level, the same one
+    ``WACTORZ_NODE_EXTENSION_TOPICS`` grants nodes by.
+    """
+    return _topic(EXTENSIONS, (extension, *leaves))
 
 
 def root_prefix(root: str) -> str:

@@ -14,7 +14,8 @@ Reachy reads its settings from three places, highest priority first:
 Secrets (API keys) are read only from the environment. They are never stored in the
 agent's recipe, its saved state, or anything sent to the dashboard.
 
-The template `.env.template` in the repository lists the common settings with comments.
+The settings below are Reachy's full reference; `.env.template` lists the common ones, and
+Wactorz's other settings are on [Configuration](../configuration.md).
 
 ## Connecting to the robot
 

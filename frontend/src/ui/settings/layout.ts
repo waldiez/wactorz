@@ -60,7 +60,9 @@ export function settingRow(
     if (hint) {
         const line = el("span", "af-setting-hint", hint);
         line.id = uid("af-setting-hint");
-        (opts.describes ?? control).setAttribute("aria-describedby", line.id);
+        // A field drawn with its error line (`withError`) is described itself, not its wrapper.
+        const field = control.classList.contains("af-field") ? control.firstElementChild : null;
+        (opts.describes ?? field ?? control).setAttribute("aria-describedby", line.id);
         words.appendChild(line);
     }
     const at = el("div", "af-setting-control");

@@ -64,8 +64,9 @@ export interface AppEventMap {
     "af-answer-option": { id: string; agentId: string; option: string; index: number };
     /** The person picked one of the addresses a reply (`id`) offered for a name several agents share. */
     "af-pick-address": { id: string; address: string };
-    /** A question was answered, here or on another channel: show the pick, take the buttons off. */
-    "af-answered": { id: string; option: string };
+    /** A question was answered, here or on another channel, or closed by the agent that
+     *  asked it (`closed`, with the reason as `option`): show it, take the buttons off. */
+    "af-answered": { id: string; option: string; closed?: boolean };
     /** The server's ledger of questions, each time the page goes live: the open ones, one
      *  asked while the page was away among them, and the newest answered. Not
      *  `af-chat-message`, which says a message arrived now and ends a turn on it. */
@@ -108,6 +109,8 @@ export interface AppEventMap {
     "af-mute-changed": { muted: boolean };
     /** A choice in Settings → Sound changed: what shows the sound's state draws it again. */
     "af-sound-changed": void;
+    /** The theme chosen in Settings → Theme changed: the page is drawn in it again. */
+    "af-theme-changed": void;
 }
 
 /** Dispatch an application event; the detail argument is required iff the map entry isn't `void`. */

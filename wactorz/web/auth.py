@@ -48,7 +48,12 @@ logger: logging.Logger = logging.getLogger(__name__)
 #: `/favicon.svg` is the mark the sign-in page shows. Gating it would leave that
 #: page — the one a stranger is *meant* to reach — asking for a credential to
 #: render its own logo. It is a static brand asset, published with the docs.
-UNGUARDED_PATHS = probes.PROBE_PATHS | {"/login", "/favicon.svg"}
+#: The app manifest and the icons it names are open for the same reason: a
+#: name, colours and icons, nothing a stranger could use. A browser fetches a
+#: manifest on its own terms, and WebKit sends no cookie with it even when the
+#: page asks it to, so a guarded one leaves Safari unable to install the app.
+APP_MANIFEST_PATHS = frozenset({"/site.webmanifest", "/icon.png", "/icon-maskable.png"})
+UNGUARDED_PATHS = probes.PROBE_PATHS | {"/login", "/favicon.svg"} | APP_MANIFEST_PATHS
 
 #: Carries the session id. `HttpOnly` so script cannot read it — the point of
 #: keeping the key server-side is lost if the cookie is scriptable.

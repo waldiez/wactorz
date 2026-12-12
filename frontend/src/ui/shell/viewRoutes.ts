@@ -8,6 +8,7 @@
  *
  * A view's path is its own. The chat keeps the agent whose conversation is
  * open, as `[agent]`, the Models view the model open, as `[name]`, the
+ * Code view the agent open, as `[agent]`, the
  * Inbox the list open, as `[tab]`, and Settings the section open, as
  * `[section]`; a view with levels of its own adds what it reads here.
  */
@@ -35,6 +36,10 @@ export interface ViewRoutesHost {
     model(): string;
     /** Open the model `name` in the Models view; "" for the list alone. */
     setModel(name: string): void;
+    /** The agent the Code view has open (its name, or `name@node`), or "". */
+    codeAgent(): string;
+    /** Open `agent`'s program in the Code view; "" for the list alone. */
+    setCodeAgent(agent: string): void;
     /** The list the Inbox has open: "" for what is waiting. */
     inboxTab(): string;
     /** Open the list `tab` in the Inbox. */
@@ -77,6 +82,9 @@ export class ViewRoutes {
         }
         if (route.view === "models") {
             this.host.setModel(route.path[0] ?? "");
+        }
+        if (route.view === "code") {
+            this.host.setCodeAgent(route.path[0] ?? "");
         }
         if (route.view === "inbox") {
             this.host.setInboxTab(route.path[0] ?? "");
@@ -122,6 +130,9 @@ export class ViewRoutes {
         }
         if (view === "models") {
             return this.host.model();
+        }
+        if (view === "code") {
+            return this.host.codeAgent();
         }
         if (view === SETTINGS_VIEW.key) {
             return this.host.settingsSection();

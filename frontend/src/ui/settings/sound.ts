@@ -136,6 +136,7 @@ export function soundSection(): SettingsSection {
         label: "Sound",
         line: "Beep, replies read aloud, ambient",
         scope: "browser",
+        group: "behaviour",
         icon: "volume",
         build(): HTMLElement {
             release();

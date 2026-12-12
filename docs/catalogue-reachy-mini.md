@@ -18,6 +18,10 @@ restore action.
 
 ## Before you start
 
+Use **Python 3.13** for a new Reachy environment. This release's Reachy SDK
+pins ONNX Runtime 1.27.0, which has no Python 3.15 build. On Linux, see the
+[platform-specific setup](#linux) for the supported Python range and system packages.
+
 You need:
 
 - **A Reachy Mini**, Wireless or Lite.
@@ -36,17 +40,24 @@ You need:
   `pip install 'wactorz[reachy]'` in the same environment and restart it once. For the rest
   of the setup, follow the [README quick start](https://github.com/waldiez/wactorz#readme).
 
+From a repository clone on Windows, use [uv](https://docs.astral.sh/uv/) to create a
+separate environment. uv can download Python 3.13 if needed.
+
+```powershell
+uv venv --python 3.13 .venv-reachy
+uv pip install --python .\.venv-reachy\Scripts\python.exe -e ".[anthropic,reachy]"
+```
+
 For an audited installation from a repository clone, use the committed lock:
 
 ```bash
-uv sync --locked --extra anthropic --extra reachy
+uv sync --python 3.13 --locked --extra anthropic --extra reachy
 uv run --no-sync wactorz
 ```
 
 SDK 1.12.0 publishes secure Starlette requirements for both pip and uv. No uv
-metadata override is used. Reachy requires Python 3.11+, as Wactorz does. Client
-and HTTP middleware checks do not validate the full daemon dashboard
-or physical robot. Old saved Reachy recipes with changed dependency pins are
+metadata override is used. Client and HTTP middleware checks do not validate the
+full daemon dashboard or physical robot. Old saved Reachy recipes with changed dependency pins are
 refused at restore: respawn through `@catalog spawn reachy-mini` to use the normal
 package approval flow, then restart if requested. Saved runtime state is retained.
 

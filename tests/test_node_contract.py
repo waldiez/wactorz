@@ -179,6 +179,8 @@ MANIFEST_FIELDS = frozenset(
         # That an agent runs under the id its spawn names.
         "actor_ids",
         "tasks_by_node",
+        # That it waits for the chat uploads a task names before the agent runs.
+        "takes_uploads",
     }
 )
 

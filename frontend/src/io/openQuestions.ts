@@ -29,7 +29,10 @@ export function questionMessage(question: LedgerQuestion, from = question.agent)
         },
         question.agent_id,
     );
-    return typeof question.answer === "string" ? { ...msg, answer: question.answer } : msg;
+    if (typeof question.answer !== "string") {
+        return msg;
+    }
+    return { ...msg, answer: question.answer, ...(question.closed && { answerClosed: true as const }) };
 }
 
 /** Words the server took for a question, and whether they went on to the agent's node. */

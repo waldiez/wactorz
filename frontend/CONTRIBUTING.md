@@ -139,8 +139,24 @@ contrast is judged too; the journeys also walk each view with Tab and fail where
 show. A serious or critical finding fails either. One that has to stay for now goes in
 `e2e/harness/axe-accepted.json` with its reason.
 
-Colours for text come from the tokens in `src/styles/base.css`: `--af-text-dim` is the dimmest
-text that keeps 4.5:1 on the dashboard's backgrounds, so nothing dimmer is used for words.
+**Colours** are the tokens in `src/styles/base.css`, named for their jobs, and nothing else:
+
+- A stylesheet names a token, `var(--af-text-muted)`; a module names one with `token("danger")`
+  from `src/ui/colour.ts`, and fades one with `faded(colour, 0.3)` (a `color-mix()`, never an
+  appended hex alpha). A colour handed in from outside, such as an extension's series, may stay
+  a plain value.
+- An SVG takes its colour through `element.style` (`path.style.stroke`), not an attribute: an
+  attribute cannot read a token.
+- `--af-text-dim` is the dimmest text that keeps 4.5:1, so nothing dimmer is used for words.
+  White text (`--af-text-on-accent`) sits only on an `-emphasis` fill; a `-solid` fill is for
+  strips, bars and dots, and carries no text.
+- Pick a token by its job, not by how close its value is: text names a text token (never a
+  `-line` or a fill), a control's moving part `--af-control`, the waiting dots `--af-waiting-dot`, and a
+  hovered or pressed state a different token from its rest.
+- `colourTokens.test.ts` refuses a colour written anywhere else (the avatars' own art in
+  `src/ui/avatars/` aside), a token used and not defined, text in a token not made for text, a
+  hovered, pressed or focused rule that repeats its resting colour, and any text token under
+  4.5:1 on any surface, worked out from the token block itself.
 
 **Talking to the server**
 

@@ -540,6 +540,23 @@ class NodeManager:
             f"from it (WACTORZ_NODE_SIGNING=enforce). Deploy it again: /deploy {node_name}"
         )
 
+    def refuses_uploads(self, node_name: str) -> str | None:
+        """Why no chat upload should go to ``node_name``, or None when it may.
+
+        A node says in its manifest that it takes the uploads a task names; one
+        from a release before that would run the task without them, and the
+        agent would look for a file that never came. A node with no manifest
+        yet is not refused, as for a task: it says what it takes soon after it
+        starts, and a task naming an upload is rare before then.
+        """
+        manifest = self.node_manifests.get(node_name)
+        if manifest is None or manifest.get("takes_uploads") is True:
+            return None
+        return (
+            f"node '{node_name}' runs a Wactorz that cannot receive a chat attachment, so its "
+            f"agents cannot read one. Deploy it again: /deploy {node_name}"
+        )
+
     def receive_manifest(self, node_name: str, data: NodeManifest) -> None:
         """Take what a node says its machine is.
 

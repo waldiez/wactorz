@@ -25,11 +25,13 @@ import {
     buildHeader,
     buildBottomNav,
     setHaNavUrl,
+    markActiveView,
     releaseHeaderPopovers,
     releaseBottomNav,
     renderConnBadge,
     renderInboxCount,
 } from "./shell/header";
+import { HeaderFit } from "./shell/headerFit";
 import { setSignOutVisible } from "./shell/signOut";
 import { renderMuteButton } from "./shell/muteButton";
 import { setAttachVisible } from "./chat/chatIobar";
@@ -55,6 +57,8 @@ import { ViewRoutes } from "./shell/viewRoutes";
 import { ModelsView } from "./models/ModelsView";
 import { ModelCatalog } from "../models/ModelCatalog";
 import { ModelsApi } from "../io/modelsApi";
+import { CodeView } from "./code/CodeView";
+import { CodeVersionsApi } from "../io/codeVersionsApi";
 import { QuestionsApi } from "../io/openQuestions";
 import { QuestionInbox } from "../questions/QuestionInbox";
 import { InboxView } from "./inbox/InboxView";
@@ -82,8 +86,11 @@ export class CardDashboard {
     private _data: OverviewData;
     /** An agent's or a node's history, opened from its card. */
     private _trendPanel = new TrendPanel();
+    /** Keeps the header's controls in the window, whatever tabs it holds. */
+    private readonly _headerFit = new HeaderFit();
     /** The stored models and their pointers. */
     private _models = new ModelsView(new ModelCatalog(new ModelsApi(ingressBase())));
+    private _code = new CodeView(new CodeVersionsApi(ingressBase()));
     /** The wiring, read when it may have changed while its view shows, and the view of it. */
     private _wiringData = new WiringData({ isShowing: () => this.view === "wiring" });
     private _wiring = new WiringView(this._wiringData);
@@ -148,6 +155,8 @@ export class CardDashboard {
             setChatTarget: name => this._chat.openByName(name),
             model: () => this._models.open,
             setModel: name => this._models.show(name),
+            codeAgent: () => this._code.open,
+            setCodeAgent: agent => this._code.show(agent),
             inboxTab: () => this._inboxView.tab,
             setInboxTab: tab => this._inboxView.show(tab),
             settingsSection: () => this._settings.section,
@@ -232,6 +241,7 @@ export class CardDashboard {
         this._inboxView.destroy();
         this._settings.release();
         this._unsubscribeInbox();
+        this._headerFit.stop();
         releaseHeaderPopovers();
         releaseBottomNav();
         this.root.remove();
@@ -429,6 +439,8 @@ export class CardDashboard {
             this._chat.afterMount();
         } else if (this.view === "models") {
             body.appendChild(this._models.build());
+        } else if (this.view === "code") {
+            body.appendChild(this._code.build());
         } else if (this.view === "inbox") {
             body.appendChild(this._inboxView.build());
         } else if (this.view === "wiring") {
@@ -443,16 +455,10 @@ export class CardDashboard {
 
     /** Sync the header view buttons, health line and target-select to the view. */
     private _syncViewChrome(): void {
-        this.root.querySelectorAll<HTMLElement>(".af-view-btn[data-view]").forEach(btn => {
-            const active = btn.dataset["view"] === this.view;
-            btn.classList.toggle("active", active);
-            if (active) {
-                btn.setAttribute("aria-current", "page");
-            } else {
-                btn.removeAttribute("aria-current");
-            }
-        });
+        markActiveView(this.root, this.view);
         this._renderHealth();
+        // The view now open must not be the one in More.
+        this._headerFit.refit();
         // The composer sits outside the view body, so it is on screen on the
         // overview too, where the chat view may never have been mounted. It
         // names the target from here; updateTargetSelect resolves one if none
@@ -556,15 +562,7 @@ export class CardDashboard {
             // The header's popovers sit on document.body, so replacing the
             // header does not remove them or their outside-click listeners.
             releaseHeaderPopovers();
-            const newHeader = buildHeader({
-                view: this.view,
-                connState: this.connState,
-                onSetView,
-                haUrl,
-                extraViews: this._extraViews,
-                ...tabChoices(),
-            });
-            oldHeader.replaceWith(newHeader);
+            oldHeader.replaceWith(this._header());
             renderInboxCount(this.root, this._inbox.state.open.length);
             renderConnBadge(this.root, this.connState);
             this._renderHealth();
@@ -582,6 +580,20 @@ export class CardDashboard {
         }
     }
 
+    /** A header for the view and tabs now, its fit to the window followed from here on. */
+    private _header(): HTMLElement {
+        const header = buildHeader({
+            view: this.view,
+            connState: this.connState,
+            onSetView: v => this._setView(v),
+            haUrl: this.haUrl,
+            extraViews: this._extraViews,
+            ...tabChoices(),
+        });
+        this._headerFit.watch(header);
+        return header;
+    }
+
     private buildRoot(): HTMLElement {
         const root = el("div", "cd-root");
         root.id = "card-dashboard";
@@ -594,14 +606,7 @@ export class CardDashboard {
         const haUrl = this.haUrl;
         const tabs = tabChoices();
         root.append(
-            buildHeader({
-                view: this.view,
-                connState: this.connState,
-                onSetView,
-                haUrl,
-                extraViews: this._extraViews,
-                ...tabs,
-            }),
+            this._header(),
             body,
             buildBottomNav({ view: this.view, onSetView, haUrl, extraViews: this._extraViews, ...tabs }),
         );

@@ -30,9 +30,11 @@ jobs:
       - name: Install
         run: uv sync --locked --extra all --extra dev --extra e2e
 
-      # The browser, and the system libraries it needs on a bare runner.
-      - name: Install the browser
-        run: python -m playwright install --with-deps chromium
+      # The browsers, and the system libraries they need on a bare runner:
+      # Chromium for every journey, Firefox and WebKit for the one that checks
+      # the dashboard in each browser.
+      - name: Install the browsers
+        run: python -m playwright install --with-deps chromium firefox webkit
 
       # axe, which the journeys run on the page, comes from the frontend's
       # dependencies: the version its unit tests run.

@@ -586,7 +586,9 @@ class Labels:
         were answered, so their own order holds.
         """
         spec = LabelSpec.from_dict(question.label) if question.label else None
-        if spec is None or question.answer is None:
+        # A closed question's answer is the reason it closed, which nobody gave:
+        # it makes no label, and no node, however its reason reads.
+        if spec is None or question.answer is None or question.closed:
             return None
         asked_at = question.asked_at or question.answered_at or time.time()
         question_node = self.graph.add_node(

@@ -7,7 +7,7 @@ conventions every change here follows.
 ## Development environment
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --filter=blob:none https://github.com/waldiez/wactorz
 cd wactorz
 git switch dev
 uv sync --locked --extra all --extra dev --extra reachy

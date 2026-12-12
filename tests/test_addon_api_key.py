@@ -34,6 +34,7 @@ SECRETS = [
     "ha_token",
     "discord_bot_token",
     "telegram_bot_token",
+    "aws_secret_access_key",
 ]
 
 #: Stand-ins for what the block calls: bashio's logger, and the option reader,

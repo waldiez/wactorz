@@ -39,6 +39,7 @@ is served. Tasks are answered with the active version only.
 from __future__ import annotations
 
 import asyncio
+import functools
 import inspect
 import json
 import logging
@@ -54,7 +55,7 @@ from ..core.avatars import Avatar, checked_avatar
 from ..core.paths import resolve_state_dir
 from ..core.subscriptions import ConcurrencyError
 from ..core.topics import agent_topic
-from ..llm_factory import agent_provider
+from ..llm_factory import agent_provider, close_provider
 from .shadow_serving import PairRecorder, ShadowView, flush_every, now_ms, pair_row, shadow_topic
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -299,6 +300,12 @@ class MeteredLLM:
         return getattr(self._provider, name)
 
 
+@functools.cache
+def _class_attributes() -> frozenset[str]:
+    """Every name `FunctionAgent` has as a class, `Actor`'s among them."""
+    return frozenset(dir(FunctionAgent))
+
+
 class FunctionAgent(Actor):
     """The actor behind a decorated function; see :func:`agent`."""
 
@@ -314,6 +321,8 @@ class FunctionAgent(Actor):
         llm_provider: Any = None,
         options: dict[str, Any] | None = None,
     ) -> None:
+        # What a subclass set before calling here is its own, not the actor's.
+        before = frozenset(vars(self))
         super().__init__(
             actor_id=actor_id,
             name=name or spec.name,
@@ -347,8 +356,17 @@ class FunctionAgent(Actor):
         #: How many inputs got a shadow pass, and how many were passed over.
         self.shadow_passes: int = 0
         self.shadow_skipped: int = 0
+        #: How many things a shadow pass would have sent or written, and did not.
+        self.shadow_withheld: int = 0
         #: The providers `llm_for` built, by provider and model, so each is built once.
         self._llms: dict[tuple[str, str], MeteredLLM] = {}
+        #: Every name that is the actor's rather than a subclass's own: what
+        #: `Actor` and this class define, and what they set on the instance.
+        #: A shadow pass is refused these unless its view names them
+        #: (`wactorz.agents.shadow_serving`); what a subclass adds it may read.
+        self._actor_attributes: frozenset[str] = _class_attributes() | (
+            frozenset(vars(self)) - before
+        )
 
     def llm_for(self, provider: str, model: str) -> MeteredLLM:
         """A model other than the system's, metered like :attr:`llm`.
@@ -407,6 +425,10 @@ class FunctionAgent(Actor):
                 logger.warning(
                     "[%s] cannot write the pairs of %s: %s", self.name, recorder.model, exc
                 )
+        # Built by `llm_for` for this agent alone, so closed with it; a start again builds anew.
+        llms, self._llms = list(self._llms.values()), {}
+        for metered in llms:
+            await close_provider(metered.provider)
         await super().on_stop()
 
     # ── The shadow version ────────────────────────────────────────────────
@@ -497,8 +519,15 @@ class FunctionAgent(Actor):
             self._shadow_loaded[key] = loaded
         else:
             self._shadow_loaded.pop(key, None)
+        replaced = self._shadow_artifacts.get(key)
         self._shadow_artifacts[key] = dict(entry)
         name = str(entry["name"])
+        if replaced is not None and not _same_version(replaced, entry):
+            # Another version was on trial: its trial ends here, and its
+            # outcome is read from the disk, so its last pairs go there now.
+            recorder = self._pairs.get(str(replaced["name"]))
+            if recorder is not None:
+                await recorder.flush()
         self._pairs.setdefault(name, PairRecorder(name))
         if self._pairs_flusher is None:
             self._pairs_flusher = self.run_detached(

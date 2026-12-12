@@ -37,8 +37,9 @@ as `pptx_path`. Nothing under the state directory is ever read or written, even 
 folder contains it. Paths are compared after following symlinks.
 
 Windows can move the Documents folder (to OneDrive, for one); name the moved folder in
-`WACTORZ_DOCUMENT_DIRS`. On a node, the node's own variable and Documents folder apply, and
-uploads, which are kept on the server, cannot be read there.
+`WACTORZ_DOCUMENT_DIRS`. On a node, the node's own variable and Documents folder apply. A chat
+upload is kept on the server; when the server hands the agent on a node an upload's id, it sends a
+copy of the file with the task, and the node keeps it until a day after a task last named it.
 
 ## Structured operations
 

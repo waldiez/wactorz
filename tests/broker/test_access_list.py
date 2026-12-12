@@ -236,6 +236,18 @@ class TestData:
         assert not await _hears_statistics(locked, "node-a", 3.0)
 
 
+class TestExtensionsTopics:
+    async def test_a_granted_extensions_own_are_open(self, locked: tuple[str, int]) -> None:
+        topic = "extensions/waldiez/flow-1/turns"
+        assert await _may_write(locked, "node-a", topic)
+        assert await _may_read(locked, "node-a", topic)
+
+    async def test_another_extensions_stay_closed(self, locked: tuple[str, int]) -> None:
+        # One granted extension does not open the others.
+        assert await _may_not_write(locked, "node-a", "extensions/other/events")
+        assert await _may_not_read(locked, "node-a", "extensions/other/events")
+
+
 class TestTheOtherAccounts:
     async def test_a_listed_account_has_the_whole_broker(self, locked: tuple[str, int]) -> None:
         assert await _may_write(locked, LISTED, "zigbee2mqtt/lock/set")
@@ -302,6 +314,10 @@ class TestMainsAnswerIsTheBrokers:
             ("subscribe", "nodes/node-b/heartbeat"),
             ("publish", "models/air/drift"),
             ("publish", "models/air/active"),
+            ("publish", "extensions/waldiez/flow-1/turns"),
+            ("subscribe", "extensions/waldiez/flow-1/turns"),
+            ("publish", "extensions/other/events"),
+            ("subscribe", "extensions/other/events"),
         ],
     )
     async def test_for_a_topic_a_nodes_agent_might_pick(

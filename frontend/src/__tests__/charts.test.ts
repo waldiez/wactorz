@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { LineChart, frameOf, narrowed, spanOf, type ChartOptions, type Series } from "../ui/charts";
+import { sampleTimes, steppedTo } from "../ui/charts/lineChart";
 import { modePath, plotScales, spreadPath, spreadRuns, widened } from "../ui/charts/geometry";
 import { drawOver, legendMarks, tooltipExtras, visibleBands } from "../ui/charts/marks";
 import { autoMode, modeToggle } from "../ui/charts/mode";
@@ -143,7 +144,7 @@ describe("what is marked on a chart", () => {
         const chart = new LineChart([{ ...series([1, 2, 1]), spread }], OPTIONS);
         const band = chart.element.querySelector(".af-chart-spread");
 
-        expect(band?.getAttribute("fill")).toBe("#3987e5");
+        expect((band as SVGElement | null)?.style.fill).toBe("#3987e5");
         expect(frameOf([{ ...series([1, 2, 1]), spread }], OPTIONS, null)?.hi).toBe(2.5);
     });
 });
@@ -444,6 +445,104 @@ describe("the tooltip", () => {
         expect(tip.textContent).toContain("1.00active");
         expect(tip.textContent).toContain("3.00shadow");
         expect(tip.textContent).toContain("fault");
+    });
+});
+
+describe("the readout from the keyboard", () => {
+    function focusedPlot(values: (number | null)[]): { plot: HTMLElement; tip: HTMLElement } {
+        const chart = new LineChart([series(values)], OPTIONS);
+        document.body.appendChild(chart.element);
+        const plot = chart.element.querySelector(".af-chart-plot") as HTMLElement;
+        boxed(plot);
+        boxed(plot.querySelector(".af-chart-canvas") as HTMLElement);
+        plot.focus();
+        return { plot, tip: plot.querySelector(".af-chart-tip") as HTMLElement };
+    }
+    const press = (target: Element, key: string): KeyboardEvent => {
+        const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        return event;
+    };
+
+    it("is a named group that says which keys read it", () => {
+        const { plot } = focusedPlot([1, 2, 3]);
+
+        expect(plot.getAttribute("role")).toBe("group");
+        expect(plot.getAttribute("aria-label")).toBe(
+            "Score. Left and right arrows read the values, Escape hides them.",
+        );
+        plot.parentElement?.parentElement?.remove();
+    });
+
+    it("reads the latest sample on focus, and each step on the arrows, Home and End, aloud", () => {
+        const { plot, tip } = focusedPlot([1, 2, null, 4]);
+
+        expect(tip.hidden).toBe(false);
+        expect(tip.getAttribute("aria-live")).toBe("polite");
+        expect(tip.textContent).toContain("4.00active");
+        expect(press(plot, "ArrowLeft").defaultPrevented).toBe(true);
+        expect(tip.textContent).toContain("2.00active");
+        press(plot, "Home");
+        expect(tip.textContent).toContain("1.00active");
+        press(plot, "ArrowLeft");
+        expect(tip.textContent).toContain("1.00active");
+        press(plot, "End");
+        expect(tip.textContent).toContain("4.00active");
+        expect(press(plot, "a").defaultPrevented).toBe(false);
+        plot.closest(".af-chart")?.remove();
+    });
+
+    it("hides on Escape, keeping the key from a dialog around it, and comes back on the next step", () => {
+        const { plot, tip } = focusedPlot([1, 2, 3]);
+        const heard = vi.fn();
+        document.addEventListener("keydown", heard);
+
+        press(plot, "Escape");
+        expect(tip.hidden).toBe(true);
+        expect(heard).not.toHaveBeenCalled();
+        press(plot, "Escape");
+        expect(heard).toHaveBeenCalledTimes(1);
+        press(plot, "ArrowLeft");
+        expect(tip.hidden).toBe(false);
+        document.removeEventListener("keydown", heard);
+        plot.closest(".af-chart")?.remove();
+    });
+
+    it("hides under the pointer on Escape, and stays hidden until the pointer leaves", () => {
+        const chart = new LineChart([series([1, 2, 3])], OPTIONS);
+        document.body.appendChild(chart.element);
+        const plot = chart.element.querySelector(".af-chart-plot") as HTMLElement;
+        boxed(plot);
+        boxed(plot.querySelector(".af-chart-canvas") as HTMLElement);
+        const tip = plot.querySelector(".af-chart-tip") as HTMLElement;
+
+        plot.dispatchEvent(pointer("pointermove", 100));
+        expect(tip.hidden).toBe(false);
+        expect(tip.getAttribute("aria-live")).toBe("off");
+        press(document.body, "Escape");
+        expect(tip.hidden).toBe(true);
+        plot.dispatchEvent(pointer("pointermove", 120));
+        expect(tip.hidden).toBe(true);
+        plot.dispatchEvent(pointer("pointerleave", 0));
+        plot.dispatchEvent(pointer("pointermove", 120));
+        expect(tip.hidden).toBe(false);
+        chart.element.remove();
+    });
+
+    it("steps through every measured sample once, and keys only within them", () => {
+        const frame = { t0: T0, t1: T0 + 3 * MIN, lo: 0, hi: 4 };
+        const twin = series([5, null, 6, 7], "shadow");
+
+        expect(sampleTimes([series([1, 2, null, 4]), twin], frame)).toEqual([
+            T0,
+            T0 + MIN,
+            T0 + 2 * MIN,
+            T0 + 3 * MIN,
+        ]);
+        expect(sampleTimes([series([null, null])], frame)).toEqual([]);
+        expect(steppedTo("ArrowRight", 3, 4)).toBe(3);
+        expect(steppedTo("ArrowLeft", 0, 4)).toBe(0);
+        expect(steppedTo("Enter", 1, 4)).toBeNull();
     });
 });
 

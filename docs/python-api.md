@@ -186,6 +186,7 @@ Providers (all implement `complete(messages, system)` and `stream(messages, syst
 | `OllamaProvider` | `ollama` | — (no key needed) | — |
 | `NIMProvider` | `nim` | `NIM_API_KEY` | `LLM_API_KEY` |
 | `GeminiProvider` | `gemini` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | `LLM_API_KEY` |
+| `BedrockProvider` | `bedrock` | AWS's own (`AWS_PROFILE`, keys, a role, `AWS_BEARER_TOKEN_BEDROCK`) | — |
 
 ### `wactorz.agents.main.MainActor`
 
@@ -273,6 +274,21 @@ The running `ActorSystem`, from the moment it is built until shutdown, or
 The `AgentSpec` a `@wactorz.agent` decorator recorded on `fn`: `name`,
 `subscribes`, `publishes`, `options`, `build(**actor_kwargs)` for the
 `FunctionAgent`. `None` for an undecorated function.
+
+### `wactorz.schedules`
+
+When a schedule fires, for an agent that acts on one itself (see *On a schedule
+of your own* in the library guide). The spec is the dict a pipeline and a
+scheduled agent take.
+
+| Call | Description |
+|---|---|
+| `async for moment in ticks(spec, last=None, *, timezone=None)` | Sleep to each fire and yield its moment, in the schedule's zone; a `once` ends after its tick. `last` is the previous fire, which an interval counts from |
+| `next_fire(spec, now, last=None, *, timezone=None)` | The next fire after `now` (which carries a zone), or `None` for a `once` that is done. An interval's may be past: overdue, due at once |
+| `check_schedule(spec, *, timezone=None)` | Raise `ScheduleError` for a spec that cannot run |
+| `ScheduleError` | A `ValueError`; also in `wactorz.errors` |
+
+A zone that is not known is logged, naming the zone used instead, and not refused.
 
 ### `wactorz.StartupError`
 

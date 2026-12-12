@@ -17,8 +17,14 @@ While a shadow is set, main reads the trial on a cadence and sets its gauges,
 (`wactorz.core.promotion`) it holds the trial against the policy too. When every
 term is met it writes a ``decision`` node and, as the policy says, promotes on
 its own as ``policy`` or asks on the dashboard, whose answer promotes or clears
-the shadow; a trial that falls short is left running. ``docs/design/
+the shadow; a trial that falls short is left running. The decision is written
+when the verdict changes; what it calls for is done at every check until it is
+done, so a promotion the store refused is tried again, and a question asked
+before main restarted is the same question after, by its id. ``docs/design/
 promotion-policy.md`` is the decision.
+
+A check reads only the pairs written since the last one, and judges them again
+only when pairs or labels have come since.
 
 Agents on nodes run no shadow yet: their pairs would be kept where main
 cannot read them, until the data package ships files to main. The hot swap
@@ -29,9 +35,12 @@ this only ever touches the shadow.
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ...config import POLICY_CHECK_S
@@ -49,7 +58,7 @@ from ...core.promotion import (
     judge_trial,
     record_decision,
 )
-from ...core.provenance import LED_TO, Provenance
+from ...core.provenance import LED_TO, Provenance, stable_id
 from ...core.shadow_trial import (
     CLEARED,
     PROMOTED,
@@ -60,10 +69,11 @@ from ...core.shadow_trial import (
 from ...core.topics import agent_topic
 from ...data.files import data_root
 from ...monitoring import model_metrics
-from ..shadow_serving import shadow_source
+from ..shadow_serving import DATA_EXTRA, shadow_source
 
 if TYPE_CHECKING:
     from ...core.persistence import WactorzDB
+    from ...data.parquet import ArrivedReader
     from .artifact_service import Change
     from .hosts import SwapHost
 
@@ -95,6 +105,31 @@ Asker = Callable[..., Awaitable[str]]
 Trial = tuple[str, int, float, float]
 
 
+def question_id(trial: Trial, words: str) -> str:
+    """The id of the question that puts ``trial``'s promotion to the operator in ``words``.
+
+    The same every time, so main asking again after a restart is given the
+    answer to the question it asked before, not a second question.
+    """
+    return stable_id("promotion-question", *trial, words)
+
+
+@dataclass
+class _Read:
+    """What main has read of one trial: its pairs, and the last comparison made of them."""
+
+    reader: ArrivedReader
+    #: What the comparison was made of; the same again is the same comparison.
+    key: Any = None
+    summary: dict[str, Any] | None = None
+
+
+def _pinned_shadow(store: ArtifactStore, name: str) -> dict[str, Any]:
+    """``name:shadow`` pinned, with the path it is read at on main."""
+    pinned = store.pin(f"{name}:shadow")
+    return {**pinned, "path": str(store.readable_path(pinned))}
+
+
 def _following_active(actor: Any, name: str) -> list[str]:
     """The keys under which ``actor`` serves ``name`` by following its ``active`` pointer."""
     artifacts = getattr(actor, "artifacts", None)
@@ -117,14 +152,29 @@ class ShadowServing:
         #: Whether each trial met its policy at the last check, so a verdict
         #: is said and recorded when it changes, not at every check.
         self._verdicts: dict[Trial, bool] = {}
+        #: The words each trial met its policy in when it first did: the ones
+        #: its decision holds, so the question asked of it reads the same
+        #: after a restart.
+        self._met_in: dict[Trial, str] = {}
         #: The trials the operator has been asked about, each once.
         self._asked: set[Trial] = set()
+        #: What the operator answered, so a promotion or a clearing that did
+        #: not go through is tried again without asking again.
+        self._answers: dict[Trial, str] = {}
+        #: Why each trial's last move was refused, said when it changes.
+        self._refused: dict[Trial, str] = {}
         self._questions: set[asyncio.Task[Any]] = set()
+        self._store: tuple[str, ArtifactStore] | None = None
+        #: What has been read of each trial, by data directory, model and when it began.
+        self._reads: dict[tuple[Path, str, float], _Read] = {}
 
     @property
     def store(self) -> ArtifactStore:
-        """The store, read where the state directory is at the time of asking."""
-        return ArtifactStore.in_state_dir(resolve_state_dir())
+        """The store where the state directory is at the time of asking, built once for each."""
+        state = str(resolve_state_dir())
+        if self._store is None or self._store[0] != state:
+            self._store = (state, ArtifactStore.in_state_dir(state))
+        return self._store[1]
 
     async def follow(self, changes: list[Change]) -> None:
         """Start or end a trial in the serving agents, for each ``shadow`` pointer that changed."""
@@ -138,15 +188,25 @@ class ShadowServing:
                 entry = await self._shadow_entry(name) if now is not None else None
             except ArtifactError as exc:
                 await self._say(f"{name}:shadow cannot be tried: {exc}")
-                continue
+                if was is None:
+                    continue
+                # The pointer has left the version that was on trial all the
+                # same: the agents drop it, and its trial has ended.
+                entry = None
             for actor in self._serving(name):
                 for key in _following_active(actor, name):
                     try:
                         await actor.swap_shadow(key, entry)
                     except Exception as exc:
                         await self._say(f"{actor.name} cannot try {name}:shadow as {key}: {exc}")
-            if now is None and was is not None:
+            if was is None:
+                continue
+            if now is None:
                 await self._ended(name, was)
+            elif (now.version, now.moved_at) != (was.version, was.moved_at):
+                # Moved straight to another version: the first trial ended
+                # when the second began.
+                await self._ended(name, was, until=now.moved_at)
 
     def _serving(self, name: str) -> list[Any]:
         """The agents here that serve ``name`` and can run a shadow beside it."""
@@ -161,13 +221,7 @@ class ShadowServing:
 
     async def _shadow_entry(self, name: str) -> dict[str, Any]:
         """``name:shadow`` pinned, with the path it is read at on main."""
-
-        def resolve() -> dict[str, Any]:
-            store = self.store
-            pinned = store.pin(f"{name}:shadow")
-            return {**pinned, "path": str(store.readable_path(pinned))}
-
-        return await asyncio.to_thread(resolve)
+        return await asyncio.to_thread(_pinned_shadow, self.store, name)
 
     # ── The policy ────────────────────────────────────────────────────────
 
@@ -193,64 +247,100 @@ class ShadowServing:
         at = time.time() if now is None else now
         store = self.store
         verdicts: dict[str, Verdict] = {}
+        standing: set[tuple[str, int, float]] = set()
         for name in await asyncio.to_thread(store.names):
-            shadow = await asyncio.to_thread(store.pointer, name, SHADOW)
-            if shadow is None:
-                continue
-            policy = await asyncio.to_thread(store.policy, name)
-            if policy is None:
-                summary = await self._compare(name, shadow.moved_at, at, shadow=shadow.version)
-                model_metrics.record_trial(name, summary)
-                continue
-            verdicts[name] = await self._check(name, shadow, policy, at)
+            try:
+                shadow = await asyncio.to_thread(store.pointer, name, SHADOW)
+                if shadow is None:
+                    continue
+                standing.add((name, shadow.version, shadow.moved_at))
+                policy = await asyncio.to_thread(store.policy, name)
+                if policy is None:
+                    summary = await self._compare(name, shadow.moved_at, at, shadow=shadow.version)
+                    model_metrics.record_trial(name, summary)
+                    continue
+                verdicts[name] = await self._check(name, shadow, policy, at)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # One model's trouble is its own: the others are still checked,
+                # and this one again at the next check.
+                logger.warning("cannot hold %s's trial against its policy: %s", name, exc)
+        self._forget_all_but(standing)
         return verdicts
 
+    def _forget_all_but(self, standing: set[tuple[str, int, float]]) -> None:
+        """Drop what is kept of the trials that are no longer under way."""
+        for kept in (self._verdicts, self._met_in, self._answers, self._refused):
+            for trial in [t for t in kept if t[:3] not in standing]:
+                del kept[trial]
+        self._asked = {t for t in self._asked if t[:3] in standing}
+        under_way = {(name, since) for name, _, since in standing}
+        for key in [k for k in self._reads if k[1:] not in under_way]:
+            del self._reads[key]
+
     async def _check(self, name: str, shadow: Pointer, policy: Policy, now: float) -> Verdict:
-        """Hold ``name``'s trial against ``policy``; act when it has just come to be met."""
+        """Hold ``name``'s trial against ``policy``, and do what its verdict calls for.
+
+        The verdict is said and recorded when it changes. What it calls for is
+        done at every check until it is done: a promotion the store refused, or
+        a question that could not be put, is not lost with the check that
+        first found the policy met.
+        """
         summary = await self._compare(name, shadow.moved_at, now, shadow=shadow.version)
         verdict = judge_trial(summary, policy, since=shadow.moved_at, now=now)
         model_metrics.record_trial(name, summary, metric=verdict.metric)
         trial: Trial = (name, shadow.version, shadow.moved_at, policy.at)
         before = self._verdicts.get(trial)
         self._verdicts[trial] = verdict.met
-        if before == verdict.met:
-            return verdict
-        active = await asyncio.to_thread(self.store.pointer, name, "active")
+        if verdict.met and not before:
+            active = await asyncio.to_thread(self.store.pointer, name, "active")
+            earlier = await self._record_decision(name, shadow, active, verdict, now)
+            self._met_in.setdefault(trial, earlier or verdict.words())
+            if earlier is None:
+                # Not one decided at an earlier check, or in an earlier run of main.
+                await self._say(f"{shadow.reference}'s trial meets its policy: {verdict.words()}")
+        elif before and not verdict.met:
+            # Met at an earlier check and no longer: the decision then stands,
+            # and this one records the change.
+            active = await asyncio.to_thread(self.store.pointer, name, "active")
+            await self._record_decision(name, shadow, active, verdict, now)
+            await self._say(
+                f"{shadow.reference}'s trial no longer meets its policy: {verdict.words()}"
+            )
+        await self._act(trial, name, shadow, verdict)
+        return verdict
+
+    async def _act(self, trial: Trial, name: str, shadow: Pointer, verdict: Verdict) -> None:
+        """Do what ``trial`` calls for now: the operator's answer, else the policy's own move or its question."""
+        answer = self._answers.get(trial)
+        if answer is not None:
+            # Answered at an earlier check; a move that did not go through then is made now.
+            await self._do(trial, name, shadow, verdict, answer)
+            return
         if not verdict.met:
-            if before:
-                # Met at an earlier check and no longer: the decision then
-                # stands, and this one records the change.
-                await self._record_decision(name, shadow, active, verdict, now)
-                await self._say(
-                    f"{shadow.reference}'s trial no longer meets its policy: {verdict.words()}"
-                )
-            return verdict
-        decided_before = await self._record_decision(name, shadow, active, verdict, now)
-        if decided_before:
-            # Decided in an earlier run of main: promoted, or asked, then.
-            return verdict
-        await self._say(f"{shadow.reference}'s trial meets its policy: {verdict.words()}")
-        if policy.automatic:
-            await self._promote(name, shadow, verdict, by=POLICY, reason=verdict.words())
+            return
+        if verdict.policy.automatic:
+            await self._promote(trial, name, shadow, verdict, by=POLICY, reason=verdict.words())
         elif self._ask is not None and trial not in self._asked:
             self._asked.add(trial)
-            task = asyncio.create_task(self._ask_and_act(name, shadow, verdict))
+            task = asyncio.create_task(self._ask_and_act(trial, name, shadow, verdict))
             self._questions.add(task)
             task.add_done_callback(self._questions.discard)
-        return verdict
 
     async def _record_decision(
         self, name: str, shadow: Pointer, active: Pointer | None, verdict: Verdict, now: float
-    ) -> bool:
-        """Write the verdict as a decision; whether the same one was already there."""
+    ) -> str | None:
+        """Write the verdict as a decision; the words of the same one when it was already there."""
         db = get_db()
         if db is None:
-            return False
+            return None
         prov = Provenance(db)
         node_id = decision_id(name, shadow.version, shadow.moved_at, verdict.met, verdict.policy.at)
         try:
-            if await asyncio.to_thread(prov.get, node_id) is not None:
-                return True
+            earlier = await asyncio.to_thread(prov.get, node_id)
+            if earlier is not None:
+                return str(earlier.payload.get("words") or verdict.words())
             await asyncio.to_thread(
                 record_decision,
                 prov,
@@ -263,45 +353,76 @@ class ShadowServing:
             )
         except Exception as exc:
             logger.warning("cannot record the policy's decision on %s: %s", name, exc)
-        return False
+        return None
 
-    async def _ask_and_act(self, name: str, shadow: Pointer, verdict: Verdict) -> None:
-        """Put the promotion to the operator, and do as the answer says while the trial stands."""
+    async def _ask_and_act(
+        self, trial: Trial, name: str, shadow: Pointer, verdict: Verdict
+    ) -> None:
+        """Put the promotion to the operator, and do as the answer says while the trial stands.
+
+        The question is named for the trial and the words it first met its
+        policy in, so asking after a restart is the question asked before:
+        its answer if it has one, else the wait for it.
+        """
         if self._ask is None:
             return
-        text = f"Promote {shadow.reference}? Its trial meets the policy: {verdict.words()}."
+        words = self._met_in.get(trial, verdict.words())
         try:
             answer = await self._ask(
-                text,
+                f"Promote {shadow.reference}? Its trial meets the policy: {words}.",
                 options=[PROMOTE, CLEAR, KEEP],
                 context=f"The policy asks for {verdict.policy.words()}.",
+                id=question_id(trial, words),
             )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.warning("cannot ask about %s's promotion: %s", name, exc)
+            # Not asked, as far as main knows: a later check asks, under the same id.
+            self._asked.discard(trial)
+            return
+        self._answers[trial] = answer
+        await self._do(trial, name, shadow, verdict, answer)
+
+    async def _do(
+        self, trial: Trial, name: str, shadow: Pointer, verdict: Verdict, answer: str
+    ) -> None:
+        """Do as the operator answered, while the trial it was asked of stands."""
+        if answer not in (PROMOTE, CLEAR):
             return
         standing = await asyncio.to_thread(self.store.pointer, name, SHADOW)
         if standing is None or standing.version != shadow.version:
+            self._answers.pop(trial, None)
             await self._say(f"the answer on {shadow.reference} came after its trial ended")
             return
-        reason = f"asked by the policy: {verdict.words()}"
+        reason = f"asked by the policy: {self._met_in.get(trial, verdict.words())}"
         if answer == PROMOTE:
-            await self._promote(name, shadow, verdict, by=OPERATOR, reason=reason)
-        elif answer == CLEAR:
-            try:
-                await asyncio.to_thread(self.store.clear, SHADOW, name, by=OPERATOR, reason=reason)
-            except ArtifactError as exc:
-                await self._say(f"cannot clear {shadow.reference}: {exc}")
+            await self._promote(trial, name, shadow, verdict, by=OPERATOR, reason=reason)
+            return
+        try:
+            await asyncio.to_thread(self.store.clear, SHADOW, name, by=OPERATOR, reason=reason)
+        except Exception as exc:
+            await self._say_refused(trial, f"cannot clear {shadow.reference}: {exc}")
+
+    async def _say_refused(self, trial: Trial, message: str) -> None:
+        """Say that ``trial``'s move did not go through, once for each reason; it is tried at every check."""
+        if self._refused.get(trial) == message:
+            return
+        self._refused[trial] = message
+        await self._say(f"{message}; it is tried again at the next check")
 
     async def _promote(
-        self, name: str, shadow: Pointer, verdict: Verdict, *, by: str, reason: str
+        self, trial: Trial, name: str, shadow: Pointer, verdict: Verdict, *, by: str, reason: str
     ) -> None:
-        """Make the shadow active, and join the move to the decision that led to it."""
+        """Make the shadow active, and join the move to the decision that led to it.
+
+        A promotion that does not go through, whatever stopped it, leaves the
+        trial as it was, and the next check tries again.
+        """
         try:
             moved = await asyncio.to_thread(self.store.promote, name, by=by, reason=reason)
-        except ArtifactError as exc:
-            await self._say(f"cannot promote {shadow.reference}: {exc}")
+        except Exception as exc:
+            await self._say_refused(trial, f"cannot promote {shadow.reference}: {exc}")
             return
         await self._say(f"{moved.reference} is now active, by {by}: {reason}")
         db = get_db()
@@ -318,9 +439,13 @@ class ShadowServing:
 
     # ── The end of a trial ────────────────────────────────────────────────
 
-    async def _ended(self, name: str, was: Pointer) -> None:
-        """Compare the trial's pairs and write its outcome; say what it showed."""
-        until = time.time()
+    async def _ended(self, name: str, was: Pointer, *, until: float | None = None) -> None:
+        """Compare the trial's pairs and write its outcome; say what it showed.
+
+        ``until`` is when it ended, for a trial that ended when the pointer
+        moved on to another version; now when unsaid.
+        """
+        until = time.time() if until is None else until
         model_metrics.forget_trial(name)
         active = await asyncio.to_thread(self.store.pointer, name, "active")
         promoted = active is not None and active.version == was.version
@@ -330,6 +455,7 @@ class ShadowServing:
             active_version = active.previous if promoted else active.version
         by = active.by if promoted and active is not None else ""
         summary = await self._compare(name, was.moved_at, until, shadow=was.version)
+        self._forget_read(name, was.moved_at)
         pairs = summary.get("pairs", 0)
         agreement = summary.get("agreement")
         shown = f"{pairs} pair(s)" + (
@@ -362,25 +488,37 @@ class ShadowServing:
         """What the pairs of ``name``'s trial over ``[since, until)`` show; counts alone without pyarrow.
 
         Judged against the labels as the version on trial, ``shadow``, else the
-        active one declares, when persistence is running to read them.
+        active one declares, when persistence is running to read them. Only the
+        files of pairs written since the last time are read, and the pairs are
+        judged again only when they, the labels or the judgement have changed.
         """
         try:
             from ...data import parquet  # optional dependency: the `data` extra
         except ModuleNotFoundError:
-            return {**compare([]), "pairs_unavailable": "install wactorz[data]"}
-        root = data_root(resolve_state_dir())
-        try:
-            rows = await asyncio.to_thread(
-                parquet.rows_arrived_in, root, shadow_source(name), since, until
+            return {**compare([]), "pairs_unavailable": f"install {DATA_EXTRA}"}
+        key = (data_root(resolve_state_dir()), name, since)
+        read = self._reads.get(key)
+        if read is None:
+            read = self._reads[key] = _Read(
+                parquet.ArrivedReader(key[0], shadow_source(name), since)
             )
+        try:
+            version, rows = await asyncio.to_thread(read.reader.read, until)
         except Exception as exc:
             logger.warning("cannot read the pairs of %s's trial: %s", name, exc)
             return {**compare([]), "pairs_unavailable": str(exc)}
         try:
-            return await asyncio.to_thread(_judged, self.store, name, rows, shadow, get_db())
+            return await asyncio.to_thread(
+                _judged, self.store, name, rows, shadow, get_db(), read, version
+            )
         except Exception as exc:
             logger.warning("cannot judge %s's trial against the labels: %s", name, exc)
             return compare(rows)
+
+    def _forget_read(self, name: str, since: float) -> None:
+        """Drop what was read of the trial of ``name`` that began at ``since``: it has ended."""
+        for key in [k for k in self._reads if k[1:] == (name, since)]:
+            del self._reads[key]
 
     async def _say(self, message: str) -> None:
         """One line on the feed, as a pointer's move is one."""
@@ -400,20 +538,34 @@ def _judged(
     rows: list[dict[str, Any]],
     shadow: int | None,
     db: WactorzDB | None,
+    read: _Read | None = None,
+    version: int = 0,
 ) -> dict[str, Any]:
     """The pairs compared as a version says it is judged, and against the labels when ``db`` holds them.
 
     The declaration decides what agreeing means as well as how the labels are
     read, so it is found even without the labels, and a trial agrees the same
     whether or not persistence is running.
+
+    ``read`` keeps the comparison with what it was made of: ``version``, the
+    read the rows are from, how many they are, the judgement and the labels.
+    While none of those has changed, the comparison kept is the answer, and
+    the pairs are not judged again.
     """
     found = judgement_of_trial(store, name, rows, shadow=shadow)
+    labels = None
+    if found is not None and db is not None:
+        labels = labels_for(rows, found[0], Labels(db).effective)
+    key = (version, len(rows), found, labels)
+    if read is not None and read.summary is not None and read.key == key:
+        return copy.deepcopy(read.summary)
     if found is None:
-        return compare(rows)
-    judgement, judged_from = found
-    if db is None:
-        return compare(rows, judgement=judgement)
-    labels = labels_for(rows, judgement, Labels(db).effective)
-    summary = compare(rows, judgement=judgement, labels=labels)
-    summary["labels"]["from"] = judged_from
+        summary = compare(rows)
+    else:
+        judgement, judged_from = found
+        summary = compare(rows, judgement=judgement, labels=labels)
+        if labels is not None:
+            summary["labels"]["from"] = judged_from
+    if read is not None:
+        read.key, read.summary = key, copy.deepcopy(summary)
     return summary

@@ -123,6 +123,7 @@ export interface ChartOptions {
     onZoom?: ZoomHandler;
 }
 
-/** The series colors, in the order series are given them. Validated against
- *  the dashboard's dark surface for contrast and color-blind separation. */
-export const SERIES_COLORS = ["#3987e5", "#d95926", "#199e70"] as const;
+/** The series colors, in the order series are given them: the `--af-series-*`
+ *  tokens, chosen against the dashboard's dark surface for contrast and
+ *  color-blind separation. */
+export const SERIES_COLORS = ["var(--af-series-1)", "var(--af-series-2)", "var(--af-series-3)"] as const;

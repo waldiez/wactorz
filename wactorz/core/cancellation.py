@@ -2,8 +2,10 @@
 """Stopping a task that may not notice it was asked to."""
 
 import asyncio
-from collections.abc import Iterable
-from typing import Any
+from collections.abc import Awaitable, Iterable
+from typing import Any, TypeVar
+
+T = TypeVar("T")
 
 #: How long a cancelled task gets to unwind before it is asked again. Long enough
 #: for ordinary cleanup, such as closing a connection, to finish undisturbed,
@@ -64,3 +66,34 @@ async def cancel_all_until_done(
         return []
     stopped = await asyncio.gather(*(cancel_until_done(task, timeout=timeout) for task in running))
     return [task for task, done in zip(running, stopped, strict=True) if not done]
+
+
+async def wait_bounded(awaitable: Awaitable[T], timeout: float | None) -> T:
+    """Await ``awaitable``, abandoned after ``timeout`` seconds; None waits as long as it takes.
+
+    What ``asyncio.wait_for`` is for, without its fault on Python 3.11: there, a
+    ``wait_for`` whose guarded future completes in the same instant the caller is
+    cancelled returns the result from inside its own ``CancelledError`` handler, and
+    the caller never learns it was cancelled. A loop over a call that finishes at
+    once is almost always in that instant, so it can be cancelled for as long as
+    anyone likes and carry on. Waits with ``asyncio.wait`` instead, and hands a
+    cancellation on once it has been passed down.
+
+    Raises ``TimeoutError`` once ``timeout`` runs out, the awaitable cancelled and
+    finished first.
+    """
+    if timeout is None:
+        return await awaitable
+    task = asyncio.ensure_future(awaitable)
+    try:
+        done, _pending = await asyncio.wait({task}, timeout=timeout)
+    except BaseException:
+        # Cancelled while waiting: the awaitable is ours, and asyncio.wait leaves it
+        # running. Hand the cancellation on once it has been passed down.
+        task.cancel()
+        raise
+    if not done:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise TimeoutError
+    return task.result()

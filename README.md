@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/waldiez/wactorz/main/.github/assets/logo.svg" width="120" alt="Wactorz" />
+  <img src="https://raw.githubusercontent.com/waldiez/wactorz/dev/.github/assets/wactorz-mark.svg" width="120" alt="Wactorz" />
 </p>
 <p align="center">
   <picture>
@@ -39,7 +39,7 @@ listen to sensors and MQTT topics, act through Home Assistant or other services,
 keep state across restarts, and run on another machine when the job belongs closer
 to the hardware.
 
-Bring a hosted model from Anthropic, OpenAI, Gemini, or NVIDIA NIM, or keep model
+Bring a hosted model from Anthropic, OpenAI, Gemini, Amazon Bedrock, or NVIDIA NIM, or keep model
 inference local with Ollama. The runtime, agent state, dashboard, and MQTT control
 plane remain on hardware you control.
 
@@ -75,10 +75,14 @@ The most predictable first run uses Docker Compose. You need Git, Docker with th
 Compose plugin, and an API key for your chosen model provider.
 
 ```bash
-git clone https://github.com/waldiez/wactorz
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 cp .env.template .env
 ```
+
+`--depth 1` fetches the current version without the project's history, which is most
+of a full clone's size; `git pull` still updates it, and `git fetch --unshallow` brings
+the history in later if you want it.
 
 Open `.env` and set at least these values:
 
@@ -196,13 +200,15 @@ with every hosted provider, or you can use its provider-specific variable.
 | OpenAI | `openai` | `gpt-5.4-mini` | `OPENAI_API_KEY` |
 | Google Gemini | `gemini` | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
 | NVIDIA NIM | `nim` | `meta/llama-3.3-70b-instruct` | `NIM_API_KEY` |
+| Amazon Bedrock | `bedrock` | `global.amazon.ergo-1.0` | No key; AWS credentials and `BEDROCK_REGION` |
 | Ollama | `ollama` | `llama3` | No key; configure `OLLAMA_URL` |
 
 Wactorz logs the resolved provider and model at startup. Advanced setups can
 [route different jobs to different models](https://docs.waldiez.io/wactorz/guide/architecture.html#per-call-site-overrides)
 and use the [evaluation harness](https://github.com/waldiez/wactorz/blob/main/docs/evaluation.md)
 before choosing them. Optional `LLM_TEMPERATURE`, `LLM_MAX_RETRIES`, and
-`LLM_TIMEOUT_S` settings are documented in `.env.template`.
+`LLM_TIMEOUT_S` settings are described with every other setting in
+[Configuration](https://docs.waldiez.io/wactorz/guide/configuration.html).
 
 ---
 

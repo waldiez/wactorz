@@ -58,6 +58,7 @@ from .questions import (
     book_frame,
     book_of,
     checked_id,
+    closing_reason,
     context_text,
     questions_in,
     questions_topic,
@@ -403,6 +404,20 @@ class NoAnswerError(asyncio.TimeoutError):
         """
         waited = "" if timeout is None else f" within {timeout:g}s"
         return cls(f"[{asker}] no answer to {text[:60]!r}{waited}")
+
+
+class QuestionClosedError(LookupError):
+    """A question was closed by the agent that asked it, so no answer is coming.
+
+    A `LookupError`, as for a question not there to wait on: code catching
+    `TimeoutError` for a person who never answered does not take a close for one.
+    """
+
+    def __init__(self, question_id: str, reason: str) -> None:
+        super().__init__(f"question {question_id!r} was closed: {reason}")
+        #: The question closed, and why, as :meth:`Actor.close_question` was told.
+        self.question_id = question_id
+        self.reason = reason
 
 
 class UnnamedModelError(KeyError):
@@ -2353,6 +2368,8 @@ class Actor(ABC):
         question = self.questions().get(question_id)
         if question is None:
             raise NotFoundError.question(self.name, question_id)
+        if question.closed:
+            raise QuestionClosedError(question_id, question.answer or "")
         if question.answer is not None:
             return question.answer
         self._hear_answers()
@@ -2421,17 +2438,66 @@ class Actor(ABC):
             )
 
     async def close_permission(self, question_id: str, option: str) -> None:
-        """End the question ``question_id`` with ``option``, in the book and on every dashboard."""
+        """End the permission ``question_id`` with ``option``, as :meth:`close_question` does."""
+        await self.close_question(question_id, option)
+
+    async def close_question(self, question_id: str, reason: str) -> bool:
+        """Close the open question ``question_id``, which no answer is wanted for any more.
+
+        For a question this actor asked, with :meth:`ask_operator` or
+        :meth:`ask_permission`: when what asked it has ended, say, and the
+        person should not answer into nothing. It is recorded in the book as
+        closed, with ``reason``, then every dashboard is told, which shows the
+        reason where the question was. A question that went to a chat channel
+        cannot be taken back there, so that chat is told it is no longer needed.
+
+        Whoever waits for its answer gets :class:`QuestionClosedError`, now or
+        on asking for it later; :meth:`on_operator_answer` is not called, and a
+        pick that comes after is ignored. Returns whether it was closed now:
+        False for a question already answered or closed, or never asked here.
+        """
+        question = self.questions().get(question_id)
+        if question is None or not question.open:
+            return False
+        why = closing_reason(reason)
+        await self._write_question(answered(question, why, CLOSED_INDEX, self.name))
+        # After the book: a dashboard shows a close only as the book has recorded it.
         closing = Answer(
             id=question_id,
             agent_id=self.actor_id,
-            option=option,
+            option=why,
             index=CLOSED_INDEX,
             channel=self.name,
             timestamp=time.time(),
         )
-        await self.permission_answered(closing)
         await self._mqtt_publish(closing.topic, closing.to_payload(), qos=1)
+        waiting = self._answer_waiters.pop(question_id, None)
+        if waiting is not None and not waiting[0].done():
+            waiting[0].set_exception(QuestionClosedError(question_id, why))
+        if question.channel != DASHBOARD:
+            await self._say_no_longer_needed(question, why)
+        return True
+
+    async def _say_no_longer_needed(self, question: Question, reason: str) -> None:
+        """Tell the chat ``question`` went to that it is closed; a failure is logged, not raised.
+
+        The question is closed by then whatever this does: the chat is told as a
+        courtesy, so a person does not answer a question nobody waits for.
+        """
+        try:
+            await self.notify_user(
+                f"No longer needed ({reason}): {question.text}",
+                channel=question.channel,
+                user=question.user,
+            )
+        except Exception as exc:
+            logger.warning(
+                "[%s] could not tell %s that %r is closed: %s",
+                self.name,
+                question.channel,
+                question.id,
+                exc,
+            )
 
     async def on_operator_answer(self, question: Question, option: str) -> None:
         """Called with the person's pick when nothing awaits it.

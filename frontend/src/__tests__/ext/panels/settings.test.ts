@@ -8,6 +8,7 @@ import { PANELS_KEY, register } from "../../../ext/panels";
 import { PanelView, type PanelServices } from "../../../ext/panels/PanelView";
 import {
     PanelSettings,
+    numberRange,
     readSettings,
     settingsSection,
     settingsSectionKey,
@@ -279,6 +280,38 @@ describe("a panel's section of Settings", () => {
             expect(settings.get("keep")).toBe(800);
             expect(keep.value).toBe("800");
         }
+    });
+
+    it("says what it did not keep and what the setting takes, until a number it can hold is typed", () => {
+        const settings = store();
+        const { body } = drawn(settings);
+        const keep = byRole(body, "spinbutton", "Points kept") as HTMLInputElement;
+
+        keep.value = "9000";
+        keep.dispatchEvent(new Event("change"));
+        const said = document.getElementById(keep.getAttribute("aria-describedby")!.split(" ").at(-1)!)!;
+        expect(said.textContent).toBe(
+            "9000 was not kept: Points kept takes a number from 50 to 2000. It is still 400.",
+        );
+        expect(keep.getAttribute("aria-invalid")).toBe("true");
+
+        keep.value = "";
+        keep.dispatchEvent(new Event("change"));
+        expect(said.textContent).toMatch(/^That was not kept/);
+
+        keep.value = "600";
+        keep.dispatchEvent(new Event("change"));
+        expect(said.hidden).toBe(true);
+        expect(keep.hasAttribute("aria-invalid")).toBe(false);
+    });
+
+    it("names the range a number setting takes, from either end or both", () => {
+        const base = { key: "n", label: "N", hint: "", kind: "number" as const, default: 1 };
+
+        expect(numberRange(base)).toBe("a number");
+        expect(numberRange({ ...base, min: 1 })).toBe("a number from 1");
+        expect(numberRange({ ...base, max: 9 })).toBe("a number up to 9");
+        expect(numberRange({ ...base, min: 1, max: 9 })).toBe("a number from 1 to 9");
     });
 });
 

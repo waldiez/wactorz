@@ -1,0 +1,90 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Forced colours (Windows high contrast). The browser draws the page in the
+ * theme's own few colours and drops every fill, glow and tint, so a state the
+ * dashboard marks with one of those (the chosen tab, section, option or box, a
+ * switch that is on) looks like every other. Here each is filled with the
+ * theme's highlight colour and its words with the text that goes on it, as
+ * the system marks a selected item. `forced-color-adjust: none` lets the fill
+ * through; what is inside takes its colour, so nothing keeps a colour of the
+ * dashboard's own on it. Loaded last, so it wins over each view's own rule.
+ */
+@media (forced-colors: active) {
+  .af-view-btn.active,
+  .af-bottom-tab.active,
+  .af-settings-link.open,
+  .af-model-row.open,
+  .af-code-row.open,
+  .af-wire-node[aria-pressed="true"],
+  .af-wire-list-row[aria-pressed="true"],
+  .af-wire-segment-btn[aria-pressed="true"],
+  .af-wire-chip[aria-pressed="true"],
+  .af-wire-zoom-btn.fit[aria-pressed="true"],
+  .af-code-compare[aria-pressed="true"],
+  .af-trend-window[aria-pressed="true"],
+  .af-chart-mode[aria-checked="true"],
+  .af-segment input:checked + span,
+  .af-mention-chip.active,
+  .af-command-option.active,
+  .af-chat-agent-row.active,
+  .af-switch:checked {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .af-view-btn.active *,
+  .af-bottom-tab.active *,
+  .af-settings-link.open *,
+  .af-model-row.open *,
+  .af-code-row.open *,
+  .af-wire-node[aria-pressed="true"] *,
+  .af-wire-list-row[aria-pressed="true"] *,
+  .af-wire-segment-btn[aria-pressed="true"] *,
+  .af-wire-chip[aria-pressed="true"] *,
+  .af-wire-zoom-btn.fit[aria-pressed="true"] *,
+  .af-code-compare[aria-pressed="true"] *,
+  .af-trend-window[aria-pressed="true"] *,
+  .af-chart-mode[aria-checked="true"] *,
+  .af-segment input:checked + span *,
+  .af-mention-chip.active *,
+  .af-command-option.active *,
+  .af-chat-agent-row.active * {
+    color: inherit;
+    border-color: currentColor;
+  }
+  .af-switch:checked::before {
+    background: HighlightText;
+  }
+
+  /* A colour to choose is shown in its own colour, and the chosen one ringed: filling it would hide the colour. */
+  .af-avatar-colour {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+  }
+  .af-avatar-colour.chosen {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* So is a chosen theme tile: filling it would hide its preview. */
+  .af-theme-tile:has(input:checked) {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* A model's step, and the version that runs, are marked in green: the highlight colour instead. */
+  .af-model-step.active,
+  tr.active .af-model-role,
+  .af-model-move.active::before {
+    color: Highlight;
+  }
+  .af-model-step.active .af-model-dot,
+  .af-model-step.active .af-model-mark {
+    border-color: Highlight;
+  }
+}

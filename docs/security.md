@@ -132,7 +132,9 @@ the broker. Anything that can publish to it can drive Wactorz.
   publish under by convention. Every other node's topics, `agents/+/commands`,
   `system/` and anything else on the broker — `zigbee2mqtt/`, Home Assistant's
   discovery — are closed to it. `WACTORZ_NODE_TOPICS` opens more data topics to
-  every node. Once a node is deployed, an account the list does not name has no
+  every node, and `WACTORZ_NODE_EXTENSION_TOPICS` one extension's own
+  `extensions/<name>/` topics, for reading and publishing. Once a node is
+  deployed, an account the list does not name has no
   access, so list any other system that shares the broker in
   `WACTORZ_BROKER_ACCOUNTS`. It takes effect for a node at its next `/deploy`,
   so rotate the shared password once the last one has moved. A node's agents
@@ -230,6 +232,9 @@ the broker. Anything that can publish to it can drive Wactorz.
 - **Chat history, uploaded files and agent state** are stored unencrypted in the
   state directory. Protect it with filesystem permissions; anyone who can read
   it can read every conversation.
+- **A file attached in the chat and handed to an agent on a node is copied to
+  that node,** over the broker, and kept in the node's state directory until a
+  day after a task last named it. It is encrypted on the way only when MQTT TLS is on.
 - **The browser is never given your API key.** Signing in exchanges it for a
   session cookie that can be revoked on its own, so signing out does not disturb
   scripts and integrations using the key directly.

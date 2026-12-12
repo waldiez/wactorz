@@ -11,12 +11,14 @@ stated here rather than left to emerge from anything.
 """
 
 from .agents import (
+    agent_versions,
     copy_agent,
     delete_agent,
     list_agents,
     migrate_agent_cmd,
     remove_agent,
     restart_agent,
+    rollback_agent_code,
     start_agent,
     stop_agent,
 )
@@ -74,6 +76,8 @@ registry.add(migrate_agent_cmd)
 registry.add(deploy_node)
 registry.add(restart_agent)
 registry.add(copy_agent)
+registry.add(agent_versions)
+registry.add(rollback_agent_code)
 registry.add(remove_node)
 registry.add(restart_node)
 registry.add(run_on_node)

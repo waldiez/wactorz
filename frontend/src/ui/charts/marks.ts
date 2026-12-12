@@ -12,11 +12,12 @@
  * the legend names it, so none is told apart by color alone.
  */
 import { el } from "../dom";
+import { token } from "../colour";
 import { CHART_H, CHART_PAD, CHART_W, SVG_NS, type Frame, type Scales } from "./geometry";
 import type { Band, ChartOptions, Mark, MarkShape, Series, Threshold } from "./types";
 
 /** A threshold's color when it names none: warm, apart from the series colors. */
-export const THRESHOLD_COLOR = "#e5484d";
+export const THRESHOLD_COLOR = token("danger");
 
 /** How close in time a mark is to the pointer to be listed, as a share of the window. */
 const NEAR = 0.015;
@@ -51,7 +52,7 @@ export function drawUnder(root: SVGSVGElement, options: ChartOptions, frame: Fra
         rule.setAttribute("y1", y);
         rule.setAttribute("y2", y);
         rule.setAttribute("class", "af-chart-threshold");
-        rule.setAttribute("stroke", threshold.color ?? THRESHOLD_COLOR);
+        rule.style.stroke = threshold.color ?? THRESHOLD_COLOR;
         root.appendChild(rule);
     }
 }

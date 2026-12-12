@@ -41,7 +41,7 @@ Reachy. Installing with pip resolves only the requested extras and does not appl
 the universal lock.
 
 ```bash
-git clone https://github.com/waldiez/wactorz.git
+git clone --depth 1 https://github.com/waldiez/wactorz
 cd wactorz
 uv sync --locked --extra anthropic --extra reachy
 uv run --no-sync wactorz

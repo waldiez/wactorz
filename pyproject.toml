@@ -53,6 +53,9 @@ dependencies = [
 anthropic = ["anthropic>=0.86.0"]
 openai    = ["openai>=2.29.0"]
 google    = ["google-genai>=1.7.0"]
+# Amazon Bedrock, every model it serves, through the Converse API: async botocore.
+# botocore's `crt` extra is what an `aws login` profile's credentials need.
+bedrock   = ["aiobotocore>=3.10.0", "botocore[crt]"]
 discord   = ["discord.py>=2.7.1"]
 telegram  = ["python-telegram-bot>=21.0"]
 whatsapp  = ["twilio>=9.10.4"]
@@ -60,7 +63,7 @@ whatsapp  = ["twilio>=9.10.4"]
 # can take it from the same place as `torch` (see `[tool.uv.sources]`, which
 # reaches only what is named here): the two are built against each other.
 ml        = ["ultralytics>=8.0.0", "torch>=2.5.0", "torchvision>=0.20.0", "numpy>=1.24.0"]
-mcp       = ["mcp>=1.0.0,<2"]
+mcp       = ["mcp>=2.3,<3", "httpx2>=2.10.0"]
 tts       = ["edge-tts>=7.3.1"]
 cron      = ["croniter>=2.0.0"]
 # Bluetooth for Flic buttons. Out of `all`: it needs 3.12, and a host with
@@ -83,8 +86,9 @@ reachy    = [
 ]
 
 # A LangGraph graph or a LangChain chain as an agent, with its spend reported
-# through `wactorz.core.integrations.langchain`.
-langgraph = ["langgraph>=1.0", "langchain-core>=1.0"]
+# through `wactorz.core.integrations.langchain`. These floors keep the graph
+# and tracing SDKs on releases that use meteorjson.
+langgraph = ["langgraph>=1.3.2", "langchain-core>=1.9.4"]
 # AG2 agents as a Wactorz agent, on the system's model, with their spend
 # reported through `wactorz.core.integrations.ag2`. AG2 1.x (`import ag2`);
 # the provider's own SDK comes from the matching Wactorz extra.
@@ -147,6 +151,7 @@ all = [
     "wactorz[anthropic]",
     "wactorz[openai]",
     "wactorz[google]",
+    "wactorz[bedrock]",
     "wactorz[discord]",
     "wactorz[telegram]",
     "wactorz[whatsapp]",
@@ -200,6 +205,16 @@ constraint-dependencies = [
     "gstreamer-plugins-libs!=1.28.8",
     "gstreamer-plugins-restricted!=1.28.8",
 ]
+
+# The LangGraph and LangSmith SDK updates replace orjson after its December
+# 2026 advisories. Remove these cutoffs once the admitted releases are older
+# than the window.
+[tool.uv.exclude-newer-package]
+langgraph = "2026-12-11T00:00:00Z"
+langchain-core = "2026-12-11T00:00:00Z"
+langgraph-sdk = "2026-12-11T00:00:00Z"
+langsmith = "2026-12-11T00:00:00Z"
+meteorjson = "2026-12-10T00:00:00Z"
 
 # PyGObject's metadata build requires native Cairo and introspection libraries.
 # Use its published runtime requirements so resolving the opt-in Reachy extra
@@ -263,20 +278,10 @@ timeout = 60
 # all that is reported is that the worker died: with this, the log also holds
 # the line each thread was on. It only prints; the timeout still decides.
 faulthandler_timeout = 45
-# `mcp.server.fastmcp`'s own settings model declares `lifespan` with a forward
-# reference it never resolves, so newer pydantic-settings warns once per run
-# about a model that is not ours and a value we never set from the environment.
-# Matched on the message alone: the warning class is `IncompleteFieldDefinitionWarning`,
-# which only exists in the newer pydantic-settings that CI resolves — naming it
-# here would fail at startup for anyone on an older one. The message is specific
-# enough to stay narrow, and no model in this codebase has a `lifespan` field, so
-# this cannot hide the same warning raised against something of ours.
-#
 # Each entry names one third-party warning we can neither fix nor act on, and is
 # matched on its own message so it cannot grow into a blanket rule. A warning
 # raised by our own code — including one of these shapes — is still reported.
 filterwarnings = [
-    "ignore:Field 'lifespan' has an incomplete definition",
     # google-genai builds a Union alias the way Python 3.14 deprecated. Emitted
     # at import, so it appears once per run on 3.14 and not at all below it.
     "ignore:'_UnionGenericAlias' is deprecated",

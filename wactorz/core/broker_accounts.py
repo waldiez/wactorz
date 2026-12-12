@@ -34,7 +34,10 @@ under the install's namespace when one is set (`wactorz.core.topics`):
   model on trial answers (``shadow/#``);
 - the data topics agents use by convention (`NODE_TOPICS`), and whatever
   ``WACTORZ_NODE_TOPICS`` adds. These are the world's and are never under a
-  namespace. Agent code picks its own topics, so one outside these is refused
+  namespace;
+- an extension's own ``extensions/<name>/#``, read and written, for each
+  extension ``WACTORZ_NODE_EXTENSION_TOPICS`` names, and no other: one granted
+  extension does not open another's, and none is open by default. Agent code picks its own topics, so one outside these is refused
   by the broker, silently, until its prefix is added: that is the price of a
   stolen node not reaching ``zigbee2mqtt/`` or anything else that shares the
   broker.
@@ -66,13 +69,16 @@ from typing import Literal
 
 from .node_signing import derive
 from .topics import (
+    EXTENSIONS,
     OWN_ROOTS,
     WORLD_ROOTS,
     agent_topic,
+    extension_topic,
     main_topic,
     model_topic,
     node_topic,
     pipeline_topic,
+    root_prefix,
     shadow_topic,
 )
 
@@ -227,6 +233,34 @@ def parse_node_topics(raw: str) -> list[tuple[str, str]]:
     return topics
 
 
+class ExtensionNameError(ValueError):
+    """A name in ``WACTORZ_NODE_EXTENSION_TOPICS`` that cannot be one topic level."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"WACTORZ_NODE_EXTENSION_TOPICS names {name!r}, which is not an extension's name: "
+            "one topic level, with no '/', '+', '#', '$' or whitespace."
+        )
+
+
+def parse_extension_topics(raw: str) -> list[tuple[str, str]]:
+    """The extensions' own topics a setting grants nodes, as (filter, access) pairs.
+
+    Comma-separated extension names, each granting ``extensions/<name>/#`` read
+    and written. Raises `ExtensionNameError` (a ``ValueError``) for a name that
+    could reach past its own subtree.
+    """
+    topics: list[tuple[str, str]] = []
+    for part in raw.split(","):
+        name = part.strip()
+        if not name:
+            continue
+        if _UNSAFE_IN_TOPIC.search(name) or any(c in name for c in "/+#$"):
+            raise ExtensionNameError(name)
+        topics.append((extension_topic(name, "#"), "readwrite"))
+    return list(dict.fromkeys(topics))
+
+
 def parse_accounts(raw: str) -> list[str]:
     """The account names a setting lists, comma-separated."""
     return [name.strip() for name in raw.split(",") if name.strip()]
@@ -243,7 +277,8 @@ def _topic_error(topic: str) -> str | None:
         return (
             f"Topic filter {topic!r} would give every node what the access list keeps from "
             f"it: a data topic may not be '#', start with $, or reach {roots} -- at the first "
-            "level, or under another install's namespace."
+            "level, or under another install's namespace. An extension's own topics are "
+            "granted by its name, in WACTORZ_NODE_EXTENSION_TOPICS."
         )
     return None
 
@@ -256,8 +291,15 @@ def _node_rule_groups(
     A rule is ``(access, filter)``, the access one of ``readwrite``, ``read``,
     ``write`` and ``deny``. The file a broker reads and the answer main gives
     about a topic (`node_may`) both come from here, so they cannot part ways.
+
+    ``node_topics`` carries the granted extensions' topics too; they get a group of
+    their own, written only when there is one, so an install that grants none
+    gets the same file as before.
     """
-    return [
+    extension_prefix = root_prefix(EXTENSIONS)
+    granted = [(t, a) for t, a in node_topics if t.startswith(extension_prefix)]
+    data = [(t, a) for t, a in node_topics if not t.startswith(extension_prefix)]
+    groups = [
         ("Its own control topics and reports.", [("readwrite", node_topic(node, "#"))]),
         (
             "What every host's agents share, except the commands that stop the server's.",
@@ -280,8 +322,17 @@ def _node_rule_groups(
                 ("readwrite", shadow_topic("#")),
             ],
         ),
-        ("Data its agents publish and read.", [(access, topic) for topic, access in node_topics]),
+        ("Data its agents publish and read.", [(access, topic) for topic, access in data]),
     ]
+    if granted:
+        groups.append(
+            (
+                "The extensions granted to nodes (WACTORZ_NODE_EXTENSION_TOPICS): each one's\n"
+                "# own topics, read and written.",
+                [(access, topic) for topic, access in granted],
+            )
+        )
+    return groups
 
 
 def node_rules(

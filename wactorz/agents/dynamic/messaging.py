@@ -286,6 +286,15 @@ class MessagingMixin(_Host):
         """
         return await self._actor.wait_for_answer(question_id, timeout=timeout)
 
+    async def close_question(self, question_id: str, reason: str) -> bool:
+        """Close an open question no answer is wanted for any more, with ``reason`` (see Actor.close_question).
+
+        Whoever waits for it gets ``QuestionClosedError``; a pick after it is
+        ignored. Returns whether it was closed now: False for one already
+        answered or closed, or never asked here.
+        """
+        return await self._actor.close_question(question_id, reason)
+
     def open_questions(self) -> list[dict[str, Any]]:
         """The questions still waiting for an answer, oldest first, as dicts (SYNC, no await)."""
         return [q.to_dict() for q in self._actor.open_questions()]

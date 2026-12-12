@@ -541,6 +541,8 @@ class TestNoCatastrophicBacktracking:
             pytest.param("{'api_key': '" + "x" * 20_000, id="dict-open"),
             pytest.param("Bearer " + "-" * 20_000, id="bearer"),
             pytest.param(" " * 20_000 + "password=x", id="leading-space"),
+            pytest.param("\n" * 100_000, id="blank-lines"),
+            pytest.param(" \n" * 50_000, id="blank-lines-indented"),
             pytest.param("/bot" + "1" * 20_000, id="telegram-id"),
             pytest.param("/bot123:" + "a" * 20_000, id="telegram-token"),
             pytest.param("eyJ" + "a" * 20_000 + ".eyJ" + "b" * 20_000, id="jwt-open"),
@@ -580,6 +582,15 @@ class TestDeployPositional:
 
     def test_the_word_deploy_in_prose_is_left_alone(self) -> None:
         assert scrub("can you /deploy something for me") == "can you /deploy something for me"
+
+    def test_an_indented_command_is_redacted(self) -> None:
+        assert scrub("\t  /deploy rpi 10.0.0.5 pi hunter2") == f"\t  /deploy rpi {REDACTED}"
+
+    def test_a_command_after_blank_lines_is_redacted(self) -> None:
+        out = scrub("\n\n  \n/deploy rpi 10.0.0.5 pi hunter2")
+
+        assert "hunter2" not in out
+        assert out.startswith("\n\n  \n/deploy rpi ")
 
     def test_only_the_offending_line_is_touched(self) -> None:
         out = scrub("hello\n/deploy rpi 10.0.0.5 pi hunter2\nbye")

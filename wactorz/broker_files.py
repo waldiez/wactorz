@@ -3,8 +3,9 @@
 
 :func:`prepare_broker_files` makes this server's broker TLS ready, and writes the
 node accounts and their access list beside the certificate when those are on;
-see :mod:`wactorz.core.broker_tls` and :mod:`wactorz.core.broker_accounts`. The
-same files are issued before such a broker starts by
+see :mod:`wactorz.core.broker_tls` and :mod:`wactorz.core.broker_accounts`. It
+writes nothing into a folder another install's files are in
+(:mod:`wactorz.core.broker_folder`). The same files are issued before such a broker starts by
 ``python -m wactorz.broker_certificates``, which reads them from here.
 
 Kept apart from that command so the server can import this without loading the
@@ -16,8 +17,8 @@ import socket
 from pathlib import Path
 
 from .config import CONFIG, MODEL_CODE_NODE, RESERVED_NODE_NAMES
-from .core import broker_accounts, broker_tls
-from .core.mqtt_tls import SYSTEM_TRUST, client_context, generated_ca_path, tls_enabled
+from .core import broker_accounts, broker_folder, broker_tls
+from .core.mqtt_tls import CA_FILE, SYSTEM_TRUST, client_context, generated_ca_path, tls_enabled
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -39,12 +40,51 @@ def prepare_broker_files() -> str:
     Returns why the server cannot start, or ``""``. The accounts are written first
     and never stop a start: a broker that has not read them yet refuses a node, not
     this server.
+
+    The broker's folder is claimed and written under its lock, so no other writer
+    can claim it, or write into it, in between.
     """
-    _write_node_accounts()
-    return _prepare_server_tls()
+    folder = _broker_folder_to_write()
+    if folder is None:
+        return _prepare_server_tls(None)
+    try:
+        with broker_folder.locked(folder):
+            claimed = _claimed(folder)
+            _write_node_accounts(claimed)
+            return _prepare_server_tls(claimed)
+    except OSError as exc:
+        # TimeoutError included: another writer held the folder too long.
+        logger.warning("[mqtt-broker] Could not write to the broker's folder %s: %s", folder, exc)
+        return _prepare_server_tls(None)
 
 
-def _write_node_accounts() -> None:
+def _broker_folder_to_write() -> Path | None:
+    """``MQTT_BROKER_DIR``, when this server has something to write there.
+
+    None with no folder, and with accounts off and no certificate of ours to copy.
+    """
+    if not CONFIG.mqtt_broker_dir:
+        return None
+    writes_certificate = tls_enabled(CONFIG.mqtt_tls) and not CONFIG.mqtt_tls_ca.strip()
+    if not (CONFIG.node_accounts or writes_certificate):
+        return None
+    return Path(CONFIG.mqtt_broker_dir).expanduser()
+
+
+def _claimed(folder: Path) -> Path | None:
+    """``folder``, when it is this install's; None, said once, when it is another's.
+
+    Neither stops the start: the broker keeps what it has. Raises ``OSError`` when
+    the folder cannot be read or written.
+    """
+    refusal = broker_folder.claim(folder, generated_ca_path())
+    if refusal:
+        logger.warning("[mqtt-broker] %s", refusal.message())
+        return None
+    return folder
+
+
+def _write_node_accounts(folder: Path | None) -> None:
     """Write the node accounts and access list, when they are on and there is somewhere to.
 
     The nodes are the deploy targets: adding one is a configuration change, which
@@ -52,9 +92,9 @@ def _write_node_accounts() -> None:
     starts or when it is told to read them again, so a change is worth one line in
     the log.
     """
-    if not (CONFIG.node_accounts and CONFIG.mqtt_broker_dir):
+    if not (CONFIG.node_accounts and folder):
         return
-    directory = Path(CONFIG.mqtt_broker_dir).expanduser()
+    directory = folder
     nodes = account_nodes()
     try:
         full_access = full_access_accounts()
@@ -133,11 +173,19 @@ def full_access_accounts() -> list[str]:
 
 
 def node_data_topics() -> list[tuple[str, str]]:
-    """The data topics a node may use: the conventional ones, and those the setting adds."""
-    return [*broker_accounts.NODE_TOPICS, *broker_accounts.parse_node_topics(CONFIG.node_topics)]
+    """The topics a node may use beyond its own: the conventional data topics, those
+    ``WACTORZ_NODE_TOPICS`` adds, and the extensions ``WACTORZ_NODE_EXTENSION_TOPICS`` grants.
+
+    Raises ``ValueError`` for a setting that cannot be used.
+    """
+    return [
+        *broker_accounts.NODE_TOPICS,
+        *broker_accounts.parse_node_topics(CONFIG.node_topics),
+        *broker_accounts.parse_extension_topics(CONFIG.node_extension_topics),
+    ]
 
 
-def _prepare_server_tls() -> str:
+def _prepare_server_tls(folder: Path | None) -> str:
     """Make this server's broker TLS ready at startup; why it cannot be, or ``""``.
 
     Nothing to do with ``MQTT_TLS`` off. With the CA Wactorz generates
@@ -158,8 +206,8 @@ def _prepare_server_tls() -> str:
             files = broker_tls.ensure(broker_names())
         except (OSError, ValueError) as exc:
             return f"MQTT_TLS is on, but the broker's TLS certificate could not be issued: {exc}"
-        if CONFIG.mqtt_broker_dir:
-            _write_for_broker(files, Path(CONFIG.mqtt_broker_dir).expanduser())
+        if folder is not None:
+            _write_for_broker(files, folder)
     try:
         client_context(ca, CONFIG.mqtt_tls_check_hostname)
     except OSError as exc:
@@ -176,7 +224,11 @@ def _prepare_server_tls() -> str:
 
 
 def _write_for_broker(files: broker_tls.BrokerFiles, directory: Path) -> None:
-    """Write the broker's certificate and key to ``directory``, when they changed.
+    """Write the broker's certificate, its key and the CA to ``directory``, when they changed.
+
+    The CA is there for a client that shares the broker without being this install,
+    which trusts it with ``MQTT_TLS_CA=<directory>/ca.crt``; its key stays in this
+    install's state.
 
     Unchanged files are left alone, so a restart of this server does not tell anyone
     to restart the broker for nothing. Not fatal when it fails: the broker may get its
@@ -186,7 +238,8 @@ def _write_for_broker(files: broker_tls.BrokerFiles, directory: Path) -> None:
     key = files.key.read_bytes()
     cert_path = directory / broker_tls.BROKER_CERT_FILE
     key_path = directory / broker_tls.BROKER_KEY_FILE
-    if _holds(cert_path, chain) and _holds(key_path, key):
+    ca = files.ca.read_bytes()
+    if _holds(cert_path, chain) and _holds(key_path, key) and _holds(directory / CA_FILE, ca):
         return
     try:
         broker_tls.export(
@@ -194,6 +247,7 @@ def _write_for_broker(files: broker_tls.BrokerFiles, directory: Path) -> None:
             directory,
             cert_name=broker_tls.BROKER_CERT_FILE,
             key_name=broker_tls.BROKER_KEY_FILE,
+            ca_name=CA_FILE,
         )
     except OSError as exc:
         logger.warning(

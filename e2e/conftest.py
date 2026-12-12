@@ -129,20 +129,26 @@ def _loop_that_can_start_processes() -> Iterator[None]:
             asyncio.set_event_loop_policy(before)
 
 
-@pytest.fixture(scope="session", name="chromium")
-def chromium_fixture() -> Iterator[object]:
+@pytest.fixture(scope="session", name="playwright")
+def playwright_fixture() -> Iterator[object]:
+    """Playwright, once for the run: Chromium for every journey, and the other browsers for the one that asks."""
     from playwright.sync_api import sync_playwright  # the optional extra
 
     with _loop_that_can_start_processes():
         playwright = sync_playwright().start()
     try:
-        chromium = playwright.chromium.launch()
-        try:
-            yield chromium
-        finally:
-            chromium.close()
+        yield playwright
     finally:
         playwright.stop()
+
+
+@pytest.fixture(scope="session", name="chromium")
+def chromium_fixture(playwright: object) -> Iterator[object]:
+    chromium = playwright.chromium.launch()  # type: ignore[attr-defined]
+    try:
+        yield chromium
+    finally:
+        chromium.close()
 
 
 @pytest.fixture(scope="session", name="dashboard")

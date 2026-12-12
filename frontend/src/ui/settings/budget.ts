@@ -12,6 +12,7 @@
 
 import type { CostLimitInfo } from "../../io/costApi";
 import { button, el, named, option } from "../dom";
+import { withError, type FieldError } from "../fieldError";
 import { confirmDialog } from "../shell/confirmDialog";
 import { settingGroup, settingRow } from "./layout";
 
@@ -124,8 +125,25 @@ function withBusy(btn: HTMLButtonElement, run: () => Promise<void> | void): void
     });
 }
 
+/**
+ * What is wrong with the limit as typed, or null for one that can be saved.
+ * Empty is no limit, as 0 is; a field the browser could not read as a number
+ * is empty to the page, so its validity says so.
+ */
+export function limitProblem(input: HTMLInputElement): string | null {
+    const value = parseFloat(input.value || "0");
+    if (input.validity.badInput || isNaN(value)) {
+        return "Type the limit as a number of dollars, such as 5 or 12.50; 0 for no limit.";
+    }
+    if (value < 0) {
+        return "A limit cannot be below 0: type 0 for no limit, or the dollars to stop at.";
+    }
+    return null;
+}
+
 function buildCostActions(
     limitInput: HTMLInputElement,
+    limitError: FieldError,
     periodSelect: HTMLSelectElement,
     cb: CostLimitCallbacks,
 ): HTMLElement {
@@ -133,11 +151,14 @@ function buildCostActions(
 
     const saveBtn = button("af-mini-btn primary", "Save limit");
     withBusy(saveBtn, async () => {
-        const v = parseFloat(limitInput.value || "0");
-        if (isNaN(v) || v < 0) {
+        const problem = limitProblem(limitInput);
+        if (problem) {
+            limitError.say(problem);
+            limitInput.focus();
             return;
         }
-        await cb.onSaveLimit(v, periodSelect.value);
+        limitError.clear();
+        await cb.onSaveLimit(parseFloat(limitInput.value || "0"), periodSelect.value);
     });
     actions.appendChild(saveBtn);
 
@@ -166,16 +187,17 @@ export function buildBudgetSection(info: CostLimitInfo | null, cb: CostLimitCall
     const body = el("div", "af-settings-body");
 
     const limitInput = buildLimitInput(info?.limit_usd ?? 0);
+    const limit = withError(limitInput);
     const periodSelect = buildPeriodSelect(periodOf(info));
     const spend = buildSpend(info);
     body.append(
         settingGroup(
             "Spend limit",
-            settingRow("Limit", "In US dollars; 0 for no limit.", limitInput),
+            settingRow("Limit", "In US dollars; 0 for no limit.", limit.node),
             settingRow("Period", "When the spend starts again from zero.", periodSelect),
         ),
         spend.node,
-        buildCostActions(limitInput, periodSelect, cb),
+        buildCostActions(limitInput, limit.error, periodSelect, cb),
     );
     return { body, showSpend: spend.show };
 }

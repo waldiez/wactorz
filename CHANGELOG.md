@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 
 - Generated agents that call `agent.stop()` finish shutting down and disappear from the dashboard. An agent that stops itself while handling a task still sends its reply.
+- The dashboard header wraps its connection status when space is tight so Sign out and the other controls stay visible.
 
 ## [0.8.2] - 2026-12-12
 

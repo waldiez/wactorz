@@ -172,17 +172,14 @@ class TestCalledFromInsideTheProgram:
     async def test_a_process_that_stops_itself_ends_its_own_loop(self, tmp_path: Path) -> None:
         """The process loop is the task calling this, so the wind-down has to
         leave it alone and let it exit on the state it just set."""
-        agent, _registry, dropped, _broker = make_agent(tmp_path, STOPPING_PROCESS)
+        agent, _registry, dropped, broker = make_agent(tmp_path, STOPPING_PROCESS)
         agent._start_program()
-
-        for _ in range(200):
-            await asyncio.sleep(0)
-            if agent.state == ActorState.STOPPED:
-                break
+        (task,) = agent._program_tasks
+        await task
 
         assert agent.state == ActorState.STOPPED
         assert dropped == ["finisher"]
-        await asyncio.gather(*agent._program_tasks, return_exceptions=True)
+        assert broker.withdrawn() == [f"agents/{agent.actor_id}/manifest"]
 
     async def test_code_after_stop_still_runs(self, tmp_path: Path) -> None:
         """stop() is not exit. The prompt teaches `await agent.stop()` then
@@ -200,7 +197,11 @@ class TestCalledFromInsideTheProgram:
         agent, registry, _dropped, _broker = make_agent(tmp_path, STOPPING_HANDLE_TASK)
         msg = Message(type=MessageType.TASK, sender_id="asker", payload={})
 
-        await agent._invoke_handle_task(msg, None, None, lambda payload: payload)
+        task = asyncio.create_task(
+            agent._invoke_handle_task(msg, None, None, lambda payload: payload)
+        )
+        agent._tasks.append(task)
+        await task
 
         assert registry.delivered == [("asker", {"result": "all done"})]
 

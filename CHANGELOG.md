@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Generated agents that call `agent.stop()` finish shutting down and disappear from the dashboard. An agent that stops itself while handling a task still sends its reply.
+
 ## [0.8.2] - 2026-12-12
 
 Wactorz 0.8.2 adds dashboard themes, version history and rollback for generated agents, and Amazon Bedrock support in both Home Assistant add-ons. It also improves dashboard accessibility and makes schedules, drift alerts, and shadow trials more reliable.

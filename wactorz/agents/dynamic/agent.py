@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from ...core import topic_bus
 from ...core.actor import Actor, ActorState, Message, MessageType
-from ...core.cancellation import cancel_all_until_done, wait_bounded
+from ...core.cancellation import cancel_all_until_done
 from ...core.code_versions import RAN_CLEANLY, REPAIR
 from ...core.heartbeats import DynamicAgentHeartbeat
 from ...core.paths import resolve_state_dir
@@ -58,16 +58,7 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class _ProgramHalted(Exception):
-    """A `BaseException` out of generated code, boxed as a plain `Exception`.
-
-    On Python < 3.12 `asyncio.wait_for` runs the guarded coroutine in its own
-    task, and a `SystemExit` or `KeyboardInterrupt` leaving that task is
-    re-raised into the event loop whatever the awaiting frame goes on to catch —
-    the loop ends and the process follows. Boxing it this side of the task
-    boundary is the only way it reaches the handler that owns it; a plain
-    `Exception` crosses the boundary quietly on every version, and the caller
-    unwraps and decides.
-    """
+    """Keep an exception from generated code distinct from the caller's timeout."""
 
     def __init__(self, original: BaseException) -> None:
         super().__init__(repr(original))
@@ -75,27 +66,20 @@ class _ProgramHalted(Exception):
 
 
 async def _bounded_call(call: Any, timeout: float) -> Any:
-    """A generated call under ``timeout``, with anything it raises boxed.
+    """Run generated code with a deadline in the task that owns the call.
 
-    Through `wait_bounded`, never ``wait_for``: a process() that returns at once is
-    almost always finishing when a deploy or a stop cancels its loop, the instant in
-    which Python 3.11's ``wait_for`` loses the cancellation, and the old program would
-    go on running beside the new one.
-
-    `KeyboardInterrupt` is boxed as well and re-raised by the caller, which
-    sends it through coroutine awaits rather than across a task boundary —
-    the same meaning, without the detour through the event loop.
+    An agent can call `stop()` here. Shutdown spares its calling task, so the
+    callback must keep the identity of the actor task that is running it.
+    `asyncio.timeout` applies the deadline in place and preserves external
+    cancellation even when the callback completes at the same time.
     """
-
-    async def invoke() -> Any:
+    async with asyncio.timeout(timeout):
         try:
             return await call
         except (asyncio.CancelledError, GeneratorExit):
             raise
         except BaseException as e:
             raise _ProgramHalted(e) from e
-
-    return await wait_bounded(invoke(), timeout)
 
 
 #: How much of one error message goes into a repair prompt: enough to name the
@@ -1418,9 +1402,8 @@ class DynamicAgent(Actor):
             except asyncio.CancelledError:
                 break
             except _ProgramHalted as halted:
-                # Boxed because it crossed a task boundary to get here; see
-                # _ProgramHalted. An interrupt is unboxed and passed on, an
-                # exit is a bug in the program that raised it.
+                # An interrupt is unboxed and passed on. An exit is a bug in
+                # the program that raised it.
                 if isinstance(halted.original, KeyboardInterrupt):
                     raise halted.original from None
                 if await self._process_failed(halted.original):

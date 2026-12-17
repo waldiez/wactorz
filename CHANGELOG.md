@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Wactorz supports Python 3.15.** The Reachy Mini agent does not run on it yet, because the robot's SDK needs packages with no Python 3.15 build: keep to Python 3.13 for the robot.
+
 ## [0.8.2] - 2026-12-12
 
 Wactorz 0.8.2 adds dashboard themes, version history and rollback for generated agents, and Amazon Bedrock support in both Home Assistant add-ons. It also improves dashboard accessibility and makes schedules, drift alerts, and shadow trials more reliable.

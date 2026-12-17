@@ -57,6 +57,11 @@ from wactorz.web.app import build_app
 
 T0 = 1_760_000_000.0
 DAY = 86400.0
+#: How far into a day from ``T0`` its readings start: on the hour, so that they share a file, and far
+#: from the day's edges, so that a check a few minutes later still has them in its window.
+MIDDAY = 43_600.0
+#: Seconds between two readings: a day of them fits in the hour.
+EVERY = 10.0
 SOURCE = "sensors/imu"
 SCORES = "anomalies/imu"
 
@@ -367,6 +372,15 @@ def store_fixture(tmp_path: Path) -> ArtifactStore:
     return store
 
 
+def _times(since: float, per_day: int, *, days: int = 1) -> list[float]:
+    """When ``per_day`` readings of each of ``days`` days from ``since`` were made, all in one hour of the day.
+
+    The recorder files every hour apart, and a check is about which day a reading is in: readings
+    spread over the day would be a file an hour for nothing, which a slow disk takes long to write.
+    """
+    return [since + d * DAY + MIDDAY + i * EVERY for d in range(days) for i in range(per_day)]
+
+
 def _record(source: str, ts: list[float], **columns: list[Any]) -> None:
     writer = Writer(data_root(resolve_state_dir()), source)
     for row in _rows(ts, **columns):
@@ -377,16 +391,16 @@ def _record(source: str, ts: list[float], **columns: list[Any]) -> None:
 @pytest.fixture(name="recorded")
 def recorded_fixture() -> None:
     """A week of readings the version learned from, and a day after ``T0`` that looks the same."""
-    week = [T0 - 7 * DAY + i * 600 for i in range(7 * 144)]
+    week = _times(T0 - 7 * DAY, 144, days=7)
     _record(SOURCE, week, ax=_normal(1, len(week)), ay=_normal(2, len(week)))
     _record(SCORES, week, score=_normal(3, len(week), 1.0, 0.2))
-    day = [T0 + i * 300 for i in range(288)]
+    day = _times(T0, 288)
     _record(SOURCE, day, ax=_normal(4, 288), ay=_normal(5, 288))
     _record(SCORES, day, score=_normal(6, 288, 1.0, 0.2))
 
 
 def _record_a_shifted_day(since: float, *, ay_mean: float = 3.0, score_mean: float = 1.0) -> None:
-    day = [since + i * 300 for i in range(288)]
+    day = _times(since, 288)
     _record(SOURCE, day, ax=_normal(7, 288), ay=_normal(8, 288, mean=ay_mean))
     _record(SCORES, day, score=_normal(9, 288, score_mean, 0.2))
 
@@ -509,7 +523,7 @@ class TestTheAgentChecks:
         _record_a_shifted_day(T0 + DAY)
         await agent.check(now=T0 + 2 * DAY)
         raised = len(alarms_of(graph, "imu"))
-        day = [T0 + 2 * DAY + i * 300 for i in range(288)]
+        day = _times(T0 + 2 * DAY, 288)
         _record(SOURCE, day, ax=_normal(10, 288), ay=_normal(11, 288))
         _record(SCORES, day, score=_normal(12, 288, 1.0, 0.2))
 
@@ -629,7 +643,7 @@ class TestTheAgentChecks:
         self, tmp_path: Path, store: ArtifactStore, recorded: None
     ) -> None:
         other = "sensors/imu-bench"
-        week = [T0 - 7 * DAY + i * 600 for i in range(7 * 144)]
+        week = _times(T0 - 7 * DAY, 144, days=7)
         _record(other, week, ax=_normal(13, len(week)))
         agent = DriftAgent(
             name="drift",
@@ -721,8 +735,8 @@ class TestTheAgentChecks:
         feed: list[dict[str, Any]],
     ) -> None:
         """The inputs' ``score`` moved and the model's scores did not: neither settles nor hides the other."""
-        week = [T0 - 7 * DAY + i * 600 for i in range(7 * 144)]
-        day = [T0 + i * 300 for i in range(288)]
+        week = _times(T0 - 7 * DAY, 144, days=7)
+        day = _times(T0, 288)
         _record(SOURCE, week, score=_normal(1, len(week)))
         _record(SCORES, week, score=_normal(3, len(week), 1.0, 0.2))
         _record(SOURCE, day, score=_normal(4, 288, mean=3.0))
@@ -755,14 +769,15 @@ class TestTheAgentChecks:
     async def test_unsaid_now_is_the_sources_newest_reading_held_back(
         self, agent: DriftAgent, recorded: None, db: WactorzDB
     ) -> None:
-        newest = T0 + 287 * 300
+        newest = _times(T0, 288)[-1]
 
         readings = await agent.check()
 
-        # Held back a minute: the window ends before the newest reading, which
-        # the next check will find, with whatever arrives late beside it.
+        # Held back a minute: the window ends before the newest readings, which
+        # the next check will find, with whatever arrives late beside them.
         assert agent.checked_at == newest - DEFAULT_LATENESS_S
-        assert readings[0].rows == {"reference": 7 * 144, "current": 287}
+        held_back = 1 + int(DEFAULT_LATENESS_S / EVERY)
+        assert readings[0].rows == {"reference": 7 * 144, "current": 288 - held_back}
         agent.lateness_s = 0.0
         await agent.check()
         assert agent.checked_at == newest

@@ -3,7 +3,7 @@
   "version": "0.8.2",
   "description": "Wactorz dashboard",
   "private": true,
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

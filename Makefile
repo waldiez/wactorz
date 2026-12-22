@@ -359,7 +359,11 @@ lock: ## Re-resolve uv.lock after changing dependencies in pyproject.toml (needs
 	uv lock
 
 # Advisories the audit passes over, each listed here with the reason it is accepted.
-AUDIT_IGNORE :=
+# GHSA-rr9w-vmjp-9cg9: Pillow's ImageMath can crash the process on a crafted
+# signed 32-bit image divided by -1, and no Pillow release fixes it. Wactorz never
+# calls ImageMath; only a generated agent's own code could, and that code runs
+# whatever it is given already. Remove it once Pillow ships a fix.
+AUDIT_IGNORE := GHSA-rr9w-vmjp-9cg9
 
 audit: ## Known vulnerabilities in the locked dependencies (needs uv)
 	$(require-uv)

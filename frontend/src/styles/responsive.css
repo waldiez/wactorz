@@ -19,6 +19,11 @@
     padding: 6px 10px;
     gap: 6px;
   }
+  /* When the connection status is wide, wrap it so the controls stay in reach. */
+  .af-header-left {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+  }
   .af-header-center {
     display: none;
   }

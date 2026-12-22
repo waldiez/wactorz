@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Wactorz supports Python 3.15.** The Reachy Mini agent does not run on it yet, because the robot's SDK needs packages with no Python 3.15 build: keep to Python 3.13 for the robot.
+
 ### Fixed
 
 - Generated agents that call `agent.stop()` finish shutting down and disappear from the dashboard. An agent that stops itself while handling a task still sends its reply.

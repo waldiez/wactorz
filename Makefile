@@ -401,10 +401,10 @@ test-py: ## Run Python tests (pytest)
 	$(PYTHON) -m pytest tests -n auto
 
 # The Python versions `test-py-versions` runs on: those pyproject.toml supports,
-# as CI's matrix. Narrow it for a quicker look, e.g. PYTHONS="3.11 3.14", the
+# as CI's matrix. Narrow it for a quicker look, e.g. PYTHONS="3.11 3.15", the
 # oldest and newest. Opt-in only: nothing else runs it, since each
 # version takes about as long as `make test-py`.
-PYTHONS ?= 3.11 3.12 3.13 3.14
+PYTHONS ?= 3.11 3.12 3.13 3.14 3.15
 
 test-py-versions: ## Run the Python tests on each supported version (PYTHONS=...), in throwaway uv environments (needs uv)
 	$(require-uv)

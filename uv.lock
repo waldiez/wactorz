@@ -34,13 +34,6 @@ resolution-markers = [
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P7D"
 
-[options.exclude-newer-package]
-langchain-core = "2026-12-11T00:00:00Z"
-langgraph = "2026-12-11T00:00:00Z"
-langgraph-sdk = "2026-12-11T00:00:00Z"
-langsmith = "2026-12-11T00:00:00Z"
-meteorjson = "2026-12-10T00:00:00Z"
-
 [manifest]
 constraints = [
     { name = "gstreamer-plugins", specifier = "!=1.28.8" },

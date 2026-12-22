@@ -207,16 +207,6 @@ constraint-dependencies = [
     "gstreamer-plugins-restricted!=1.28.8",
 ]
 
-# The LangGraph and LangSmith SDK updates replace orjson after its December
-# 2026 advisories. Remove these cutoffs once the admitted releases are older
-# than the window.
-[tool.uv.exclude-newer-package]
-langgraph = "2026-12-11T00:00:00Z"
-langchain-core = "2026-12-11T00:00:00Z"
-langgraph-sdk = "2026-12-11T00:00:00Z"
-langsmith = "2026-12-11T00:00:00Z"
-meteorjson = "2026-12-10T00:00:00Z"
-
 # PyGObject's metadata build requires native Cairo and introspection libraries.
 # Use its published runtime requirements so resolving the opt-in Reachy extra
 # does not require those system libraries on development or CI hosts.

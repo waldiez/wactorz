@@ -26,7 +26,9 @@ import re
 import secrets
 import time
 import traceback
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from ...core import topic_bus
@@ -65,6 +67,14 @@ class _ProgramHalted(Exception):
         self.original = original
 
 
+#: The deadline of the generated call a task is running, with that task. A task the
+#: program starts copies the context, so the task is kept with it: the deadline is
+#: only ever the running call's own to set aside.
+_call_deadline: ContextVar[tuple[asyncio.Task[Any] | None, asyncio.Timeout] | None] = ContextVar(
+    "_call_deadline", default=None
+)
+
+
 async def _bounded_call(call: Any, timeout: float) -> Any:
     """Run generated code with a deadline in the task that owns the call.
 
@@ -73,13 +83,41 @@ async def _bounded_call(call: Any, timeout: float) -> Any:
     `asyncio.timeout` applies the deadline in place and preserves external
     cancellation even when the callback completes at the same time.
     """
-    async with asyncio.timeout(timeout):
+    async with asyncio.timeout(timeout) as deadline:
+        held = _call_deadline.set((asyncio.current_task(), deadline))
         try:
             return await call
         except (asyncio.CancelledError, GeneratorExit):
             raise
         except BaseException as e:
             raise _ProgramHalted(e) from e
+        finally:
+            _call_deadline.reset(held)
+
+
+@contextmanager
+def _outside_the_calls_deadline() -> Iterator[None]:
+    """Set aside the deadline of the generated call this task is running, for as long as the block takes.
+
+    An agent's ending runs inside the call that asked for it, and takes as long
+    as the program's own cleanup(). A deadline landing in it would cut it short
+    before the manifest is withdrawn, and nothing would try again. The time the
+    block took is added to the deadline afterwards, so what the program does
+    after it is bounded as before.
+    """
+    held = _call_deadline.get()
+    deadline = held[1] if held is not None and held[0] is asyncio.current_task() else None
+    when = None if deadline is None or deadline.expired() else deadline.when()
+    if deadline is None or when is None:
+        yield
+        return
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    deadline.reschedule(None)
+    try:
+        yield
+    finally:
+        deadline.reschedule(when + loop.time() - began)
 
 
 #: How much of one error message goes into a repair prompt: enough to name the
@@ -409,11 +447,19 @@ class DynamicAgent(Actor):
         as a card. Main reacts to that withdrawal, which is what makes this work
         identically for an agent running on a node.
 
-        Safe to call twice: every step is a no-op the second time.
+        Safe to call twice: every step is a no-op the second time. Called from
+        inside a generated call, as `agent.stop()` is, the call's deadline is set
+        aside while it runs: see `_outside_the_calls_deadline`.
         """
         if self._ending:
             return
         self._ending = True
+        with _outside_the_calls_deadline():
+            await self._end()
+        logger.info("[%s] Ended itself.", self.name)
+
+    async def _end(self) -> None:
+        """The steps of `end_self`, in their order."""
         self._leave_supervision()
         registry = self._registry
         if registry is not None:
@@ -429,7 +475,6 @@ class DynamicAgent(Actor):
                 logger.debug("[%s] Could not unregister", self.name, exc_info=True)
         await self.stop()
         await self.withdraw_manifest()
-        logger.info("[%s] Ended itself.", self.name)
 
     async def _tear_down_program(self) -> None:
         """Stop everything the current program left running, before it is replaced.

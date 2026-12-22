@@ -46,6 +46,44 @@ async def process(agent):
 """
 
 
+#: A program whose ending outlasts its call's deadline: the tests give the call less
+#: time than cleanup() takes, so the deadline lands in the ending wherever the
+#: runner is slow.
+LATE_STOP_PROCESS = """
+import asyncio
+
+async def process(agent):
+    await agent.stop()
+    return
+
+async def cleanup(agent):
+    await asyncio.sleep(1.5)
+"""
+
+LATE_STOP_HANDLE_TASK = """
+import asyncio
+
+async def process(agent):
+    pass
+
+async def handle_task(agent, payload):
+    await agent.stop()
+    return {'result': 'all done'}
+
+async def cleanup(agent):
+    await asyncio.sleep(1.5)
+"""
+
+#: A program that goes on waiting after it has ended itself, against the advice.
+STOP_THEN_HANG = """
+import asyncio
+
+async def process(agent):
+    await agent.stop()
+    await asyncio.Event().wait()
+"""
+
+
 class Registry:
     def __init__(self) -> None:
         self.unregistered: list[str] = []
@@ -204,6 +242,56 @@ class TestCalledFromInsideTheProgram:
         await task
 
         assert registry.delivered == [("asker", {"result": "all done"})]
+
+
+class TestTheCallsDeadlineIsNotTheEndings:
+    """The ending runs inside the program's call, under its deadline, and takes
+    as long as the program's own cleanup(). A deadline landing in it would cut
+    the withdrawal short and leave the agent on the dashboard for good."""
+
+    async def test_a_late_self_stop_in_process_still_withdraws(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        agent, _registry, dropped, broker = make_agent(tmp_path, LATE_STOP_PROCESS)
+        agent._PROCESS_TIMEOUT = 0.5
+        agent._start_program()
+        (task,) = agent._program_tasks
+        await asyncio.wait_for(task, 10)
+
+        assert agent.state == ActorState.STOPPED
+        assert dropped == ["finisher"]
+        assert broker.withdrawn() == [f"agents/{agent.actor_id}/manifest"]
+        assert "timed out" not in caplog.text
+
+    async def test_a_late_self_stop_in_handle_task_still_withdraws_and_replies(
+        self, tmp_path: Path
+    ) -> None:
+        agent, registry, dropped, broker = make_agent(tmp_path, LATE_STOP_HANDLE_TASK)
+        agent._HANDLE_TASK_TIMEOUT = 0.5
+        msg = Message(type=MessageType.TASK, sender_id="asker", payload={})
+
+        task = asyncio.create_task(
+            agent._invoke_handle_task(msg, None, None, lambda payload: payload)
+        )
+        agent._tasks.append(task)
+        await asyncio.wait_for(task, 10)
+
+        assert dropped == ["finisher"]
+        assert broker.withdrawn() == [f"agents/{agent.actor_id}/manifest"]
+        assert registry.delivered == [("asker", {"result": "all done"})]
+
+    async def test_what_the_program_does_after_the_ending_is_still_bounded(
+        self, tmp_path: Path
+    ) -> None:
+        """Only the ending's own time is set aside: a program that waits on after it
+        would otherwise outlive the agent, in a task nothing tracks any more."""
+        agent, _registry, _dropped, broker = make_agent(tmp_path, STOP_THEN_HANG)
+        agent._PROCESS_TIMEOUT = 0.5
+        agent._start_program()
+        (task,) = agent._program_tasks
+        await asyncio.wait_for(task, 10)
+
+        assert broker.withdrawn() == [f"agents/{agent.actor_id}/manifest"]
 
 
 class TestItIsSafeToRepeat:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3
+
+- Generated agents that stop themselves finish shutting down and disappear from the dashboard. Agents that stop during a task still send their reply.
+- The dashboard header wraps its connection status on narrow screens so Sign out and the other controls stay visible.
+
 ## 0.8.2
 
 - Choose light, dark, or high-contrast dashboard themes and follow your device's appearance. Keyboard navigation and layouts on small screens are easier to use.

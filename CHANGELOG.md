@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-23
+
+Wactorz 0.8.3 adds Python 3.15 support, fixes shutdown for generated agents that stop themselves, and keeps dashboard controls accessible on narrow screens.
+
+### Added
+
+- **Wactorz supports Python 3.15.** The Reachy Mini agent does not run on it yet, because the robot's SDK needs packages with no Python 3.15 build: keep to Python 3.13 for the robot.
+
+### Fixed
+
+- Generated agents that call `agent.stop()` finish shutting down and disappear from the dashboard. An agent that stops itself while handling a task still sends its reply.
+- The dashboard header wraps its connection status when space is tight so Sign out and the other controls stay visible.
+
 ## [0.8.2] - 2026-12-12
 
 Wactorz 0.8.2 adds dashboard themes, version history and rollback for generated agents, and Amazon Bedrock support in both Home Assistant add-ons. It also improves dashboard accessibility and makes schedules, drift alerts, and shadow trials more reliable.
@@ -2554,7 +2567,8 @@ Wactorz 0.6.1 is about staying up: agents and nodes now come through restarts, r
 - Docker Compose stacks (dev and production)
 - `pyproject.toml` with optional dependency groups
 
-[Unreleased]: https://github.com/waldiez/wactorz/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/waldiez/wactorz/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/waldiez/wactorz/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/waldiez/wactorz/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/waldiez/wactorz/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/waldiez/wactorz/compare/v0.7.2...v0.8.0

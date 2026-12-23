@@ -26,12 +26,14 @@ import re
 import secrets
 import time
 import traceback
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from ...core import topic_bus
 from ...core.actor import Actor, ActorState, Message, MessageType
-from ...core.cancellation import cancel_all_until_done, wait_bounded
+from ...core.cancellation import cancel_all_until_done
 from ...core.code_versions import RAN_CLEANLY, REPAIR
 from ...core.heartbeats import DynamicAgentHeartbeat
 from ...core.paths import resolve_state_dir
@@ -58,44 +60,64 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 
 class _ProgramHalted(Exception):
-    """A `BaseException` out of generated code, boxed as a plain `Exception`.
-
-    On Python < 3.12 `asyncio.wait_for` runs the guarded coroutine in its own
-    task, and a `SystemExit` or `KeyboardInterrupt` leaving that task is
-    re-raised into the event loop whatever the awaiting frame goes on to catch —
-    the loop ends and the process follows. Boxing it this side of the task
-    boundary is the only way it reaches the handler that owns it; a plain
-    `Exception` crosses the boundary quietly on every version, and the caller
-    unwraps and decides.
-    """
+    """Keep an exception from generated code distinct from the caller's timeout."""
 
     def __init__(self, original: BaseException) -> None:
         super().__init__(repr(original))
         self.original = original
 
 
+#: The deadline of the generated call a task is running, with that task. A task the
+#: program starts copies the context, so the task is kept with it: the deadline is
+#: only ever the running call's own to set aside.
+_call_deadline: ContextVar[tuple[asyncio.Task[Any] | None, asyncio.Timeout] | None] = ContextVar(
+    "_call_deadline", default=None
+)
+
+
 async def _bounded_call(call: Any, timeout: float) -> Any:
-    """A generated call under ``timeout``, with anything it raises boxed.
+    """Run generated code with a deadline in the task that owns the call.
 
-    Through `wait_bounded`, never ``wait_for``: a process() that returns at once is
-    almost always finishing when a deploy or a stop cancels its loop, the instant in
-    which Python 3.11's ``wait_for`` loses the cancellation, and the old program would
-    go on running beside the new one.
-
-    `KeyboardInterrupt` is boxed as well and re-raised by the caller, which
-    sends it through coroutine awaits rather than across a task boundary —
-    the same meaning, without the detour through the event loop.
+    An agent can call `stop()` here. Shutdown spares its calling task, so the
+    callback must keep the identity of the actor task that is running it.
+    `asyncio.timeout` applies the deadline in place and preserves external
+    cancellation even when the callback completes at the same time.
     """
-
-    async def invoke() -> Any:
+    async with asyncio.timeout(timeout) as deadline:
+        held = _call_deadline.set((asyncio.current_task(), deadline))
         try:
             return await call
         except (asyncio.CancelledError, GeneratorExit):
             raise
         except BaseException as e:
             raise _ProgramHalted(e) from e
+        finally:
+            _call_deadline.reset(held)
 
-    return await wait_bounded(invoke(), timeout)
+
+@contextmanager
+def _outside_the_calls_deadline() -> Iterator[None]:
+    """Set aside the deadline of the generated call this task is running, for as long as the block takes.
+
+    An agent's ending runs inside the call that asked for it, and takes as long
+    as the program's own cleanup(). A deadline landing in it would cut it short
+    before the manifest is withdrawn, and nothing would try again. The time the
+    block took is added to the deadline afterwards, so what the program does
+    after it is bounded as before.
+    """
+    held = _call_deadline.get()
+    deadline = held[1] if held is not None and held[0] is asyncio.current_task() else None
+    when = None if deadline is None or deadline.expired() else deadline.when()
+    if deadline is None or when is None:
+        yield
+        return
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    deadline.reschedule(None)
+    try:
+        yield
+    finally:
+        deadline.reschedule(when + loop.time() - began)
 
 
 #: How much of one error message goes into a repair prompt: enough to name the
@@ -425,11 +447,19 @@ class DynamicAgent(Actor):
         as a card. Main reacts to that withdrawal, which is what makes this work
         identically for an agent running on a node.
 
-        Safe to call twice: every step is a no-op the second time.
+        Safe to call twice: every step is a no-op the second time. Called from
+        inside a generated call, as `agent.stop()` is, the call's deadline is set
+        aside while it runs: see `_outside_the_calls_deadline`.
         """
         if self._ending:
             return
         self._ending = True
+        with _outside_the_calls_deadline():
+            await self._end()
+        logger.info("[%s] Ended itself.", self.name)
+
+    async def _end(self) -> None:
+        """The steps of `end_self`, in their order."""
         self._leave_supervision()
         registry = self._registry
         if registry is not None:
@@ -445,7 +475,6 @@ class DynamicAgent(Actor):
                 logger.debug("[%s] Could not unregister", self.name, exc_info=True)
         await self.stop()
         await self.withdraw_manifest()
-        logger.info("[%s] Ended itself.", self.name)
 
     async def _tear_down_program(self) -> None:
         """Stop everything the current program left running, before it is replaced.
@@ -1418,9 +1447,8 @@ class DynamicAgent(Actor):
             except asyncio.CancelledError:
                 break
             except _ProgramHalted as halted:
-                # Boxed because it crossed a task boundary to get here; see
-                # _ProgramHalted. An interrupt is unboxed and passed on, an
-                # exit is a bug in the program that raised it.
+                # An interrupt is unboxed and passed on. An exit is a bug in
+                # the program that raised it.
                 if isinstance(halted.original, KeyboardInterrupt):
                     raise halted.original from None
                 if await self._process_failed(halted.original):

@@ -26,6 +26,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Libraries :: Application Frameworks",
@@ -144,7 +145,7 @@ dev       = [
 # suite - and with no dependency lock in this project, nothing else would catch
 # that. Same reasoning as the `docs` extra above pins markdown and pygments: the
 # dependency decides the thing being compared.
-e2e       = ["playwright==1.65.2"]
+e2e       = ["playwright==1.66.0"]
 
 # Everything except ML (heavy torch dep) — suitable for `pip install wactorz[all]`
 all = [
@@ -205,16 +206,6 @@ constraint-dependencies = [
     "gstreamer-plugins-libs!=1.28.8",
     "gstreamer-plugins-restricted!=1.28.8",
 ]
-
-# The LangGraph and LangSmith SDK updates replace orjson after its December
-# 2026 advisories. Remove these cutoffs once the admitted releases are older
-# than the window.
-[tool.uv.exclude-newer-package]
-langgraph = "2026-12-11T00:00:00Z"
-langchain-core = "2026-12-11T00:00:00Z"
-langgraph-sdk = "2026-12-11T00:00:00Z"
-langsmith = "2026-12-11T00:00:00Z"
-meteorjson = "2026-12-10T00:00:00Z"
 
 # PyGObject's metadata build requires native Cairo and introspection libraries.
 # Use its published runtime requirements so resolving the opt-in Reachy extra

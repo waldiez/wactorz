@@ -6,6 +6,7 @@ import time
 from harness import backend, broker, browser, waiting
 from harness.probe import NODE_POLL_S
 from harness.run import NODE_NAME, Run
+from playwright.sync_api import expect
 
 LIVE = "● live"
 
@@ -17,6 +18,14 @@ def test_the_page_says_when_the_broker_is_gone(dashboard: browser.Dashboard, run
 
     waiting.until(lambda: dashboard.connection() != LIVE, what="the header to stop saying live")
     assert dashboard.connection() == "◎ Disconnected…"
+
+    # The longer status must leave the session control in reach at 400% zoom.
+    dashboard.at_size(*browser.NARROW_SIZES["reflow"])
+    try:
+        sign_out = dashboard.page.get_by_role("button", name="Sign out", exact=True)
+        expect(sign_out).to_be_in_viewport(ratio=1)
+    finally:
+        dashboard.at_desktop_size()
 
 
 def test_main_still_answers_without_it(dashboard: browser.Dashboard) -> None:

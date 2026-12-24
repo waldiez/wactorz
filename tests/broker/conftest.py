@@ -11,12 +11,14 @@ anonymous clients. ``make test-broker`` starts one and runs these.
 """
 
 import asyncio
+import faulthandler
 import os
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
+from _pytest.faulthandler import fault_handler_stderr_fd_key
 
 from wactorz.agents.lookup import find_main_actor
 from wactorz.agents.main.actor import MainActor
@@ -50,6 +52,34 @@ async def until(condition: Callable[[], object], what: str, timeout: float = WAI
         await asyncio.wait_for(poll(), timeout)
     except TimeoutError:
         pytest.fail(f"within {timeout:g}s, never: {what}")
+
+
+@pytest.fixture(name="stacks_before_the_timeout", autouse=True)
+def stacks_before_the_timeout_fixture(request: pytest.FixtureRequest) -> None:
+    """Print every thread's stack at the same share of a test's own timeout as the suite does of its own.
+
+    The suite prints them at ``faulthandler_timeout``, a little short of its
+    ``timeout``, so a test on its way to that limit says where it is. A test here
+    sets a longer limit of its own and may run past the suite's moment without
+    being stuck: it would print every stack and then pass. pytest arms the dump
+    before each test and cancels it after, so it is moved here, in between, to
+    the stderr pytest kept from before it began capturing: written to the
+    captured one, the stacks of a test that goes on to pass are never shown. A
+    test may still move it again itself, as the soak does.
+    """
+    mark = request.node.get_closest_marker("timeout")
+    if mark is None:
+        return
+    own = mark.kwargs.get("timeout", mark.args[0] if mark.args else None)
+    suite = float(request.config.getini("timeout") or 0)
+    dump_at = float(request.config.getini("faulthandler_timeout") or 0)
+    if own is None or not suite or not dump_at:
+        return
+    faulthandler.cancel_dump_traceback_later()
+    faulthandler.dump_traceback_later(
+        float(own) * dump_at / suite,
+        file=request.config.stash[fault_handler_stderr_fd_key],
+    )
 
 
 @pytest.fixture(name="broker")

@@ -13,7 +13,7 @@ Include the version, how the deployment is exposed (loopback, LAN, Home Assistan
 | 0.8.x   | Yes       |
 | < 0.8   | No        |
 
-Security fixes are released on the current minor version. Earlier versions receive no backports. The properties described below are those of 0.8.1.
+Security fixes are released on the current minor version. Earlier versions receive no backports. The properties described below are those of 0.8.3.
 
 ## The surfaces
 

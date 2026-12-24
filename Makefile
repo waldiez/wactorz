@@ -359,7 +359,11 @@ lock: ## Re-resolve uv.lock after changing dependencies in pyproject.toml (needs
 	uv lock
 
 # Advisories the audit passes over, each listed here with the reason it is accepted.
-AUDIT_IGNORE :=
+# GHSA-rr9w-vmjp-9cg9: Pillow's ImageMath can crash the process on a crafted
+# signed 32-bit image divided by -1, and no Pillow release fixes it. Wactorz never
+# calls ImageMath; only a generated agent's own code could, and that code runs
+# whatever it is given already. Remove it once Pillow ships a fix.
+AUDIT_IGNORE := GHSA-rr9w-vmjp-9cg9
 
 audit: ## Known vulnerabilities in the locked dependencies (needs uv)
 	$(require-uv)
@@ -401,10 +405,10 @@ test-py: ## Run Python tests (pytest)
 	$(PYTHON) -m pytest tests -n auto
 
 # The Python versions `test-py-versions` runs on: those pyproject.toml supports,
-# as CI's matrix. Narrow it for a quicker look, e.g. PYTHONS="3.11 3.14", the
+# as CI's matrix. Narrow it for a quicker look, e.g. PYTHONS="3.11 3.15", the
 # oldest and newest. Opt-in only: nothing else runs it, since each
 # version takes about as long as `make test-py`.
-PYTHONS ?= 3.11 3.12 3.13 3.14
+PYTHONS ?= 3.11 3.12 3.13 3.14 3.15
 
 test-py-versions: ## Run the Python tests on each supported version (PYTHONS=...), in throwaway uv environments (needs uv)
 	$(require-uv)

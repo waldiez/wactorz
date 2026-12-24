@@ -105,6 +105,10 @@ updates:
       # equal. Moving it is checked against the simulator and the robot
       # (docs/reachy/developer-guide.md), so it is done by hand, both pins at once.
       - dependency-name: "reachy-mini"
+      # The Reachy Mini SDK caps websockets below 16, so a later major cannot
+      # resolve while the `reachy` extra pins it. It moves when the SDK does.
+      - dependency-name: "websockets"
+        update-types: ["version-update:semver-major"]
       # Pinned exactly in the docs extra so the committed static/docs is
       # reproducible: a bump changes the generated HTML, so it is made by hand
       # together with `make docs-build`.

@@ -14,6 +14,7 @@ ends, and writes the outcome; the routes show the comparison and the outcomes.
 import asyncio
 import dataclasses
 import json
+import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,12 +49,17 @@ from wactorz.core.shadow_trial import (
     series,
 )
 from wactorz.data import data_root, parquet
+from wactorz.data.files import hour_start
 from wactorz.data.parquet import Writer, frame
 from wactorz.monitoring import model_metrics
 from wactorz.web import api_models, runtime
 from wactorz.web.app import build_app
 
 T0 = 1_760_000_000.0
+#: How far into its hour the fixture's trial starts. The recorder files every hour apart, and the
+#: pairs a test writes from the trial's start, seconds apart, must share a file for the checks that
+#: count the files read: half an hour leaves room on both sides.
+MID_HOUR = 1800.0
 
 # ── The store ─────────────────────────────────────────────────────────────────
 
@@ -66,14 +72,21 @@ def state_fixture() -> Path:
 
 @pytest.fixture(name="store")
 def store_fixture(state: Path, tmp_path: Path) -> ArtifactStore:
-    """``imu`` in two versions of raw bytes: v1 active, v2 on trial as shadow."""
+    """``imu`` in two versions of raw bytes: v1 active, v2 on trial as shadow.
+
+    The trial began in the middle of the hour before this one: in the past, as a trial that is
+    checked has, and far from the hour's edges, wherever the clock is when the test runs.
+    """
     store = ArtifactStore.in_state_dir(state)
     for version in (1, 2):
         weights = tmp_path / f"imu-{version}.bin"
         weights.write_bytes(f"imu weights {version}".encode())
         store.add(weights, "imu", format_name="raw", metadata={"k_sigma": 7 - version})
-    store.move("active", "imu:1", by="test")
-    store.move("shadow", "imu:2", by="dashboard", reason="trying it")
+    began = hour_start(time.time()) - 3600.0 + MID_HOUR
+    with pytest.MonkeyPatch.context() as clock:
+        clock.setattr(time, "time", lambda: began)
+        store.move("active", "imu:1", by="test")
+        store.move("shadow", "imu:2", by="dashboard", reason="trying it")
     return store
 
 

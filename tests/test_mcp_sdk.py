@@ -26,6 +26,38 @@ def _normalize_descriptions(items: list[dict[str, Any]]) -> list[dict[str, Any]]
     return [{**item, "description": inspect.cleandoc(item["description"])} for item in items]
 
 
+def _untitled(schema: Any) -> Any:
+    """``schema`` without the ``title`` keywords the SDK derives from names, which only some of its versions write.
+
+    A client shows a title as a label; what a tool takes and returns is the rest. Inside
+    ``properties`` the keys are argument names, so one named ``title`` stays.
+    """
+    if isinstance(schema, list):
+        return [_untitled(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    return {
+        key: (
+            {name: _untitled(value) for name, value in value.items()}
+            if key in ("properties", "$defs") and isinstance(value, dict)
+            else _untitled(value)
+        )
+        for key, value in schema.items()
+        if key != "title"
+    }
+
+
+def _tools(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The tools as a client relies on them: descriptions cleaned, schemas without derived titles."""
+    return [
+        {
+            key: _untitled(value) if key in ("inputSchema", "outputSchema") else value
+            for key, value in item.items()
+        }
+        for item in _normalize_descriptions(items)
+    ]
+
+
 class _WactorzBackend:
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
@@ -52,9 +84,9 @@ async def test_stdio_preserves_tools_resources_and_calls() -> None:
             await client.initialize()
             tools = await client.list_tools()
             resources = await client.list_resources()
-            assert _normalize_descriptions(
+            assert _tools(
                 [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in tools.tools]
-            ) == _normalize_descriptions(expected["tools"])
+            ) == _tools(expected["tools"])
             assert _normalize_descriptions(
                 [
                     r.model_dump(mode="json", by_alias=True, exclude_none=True)

@@ -5,6 +5,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-23
+
+Wactorz 0.8.3 adds Python 3.15 support, fixes shutdown for generated agents that stop themselves, and keeps dashboard controls accessible on narrow screens.
+
+### Added
+
+- **Wactorz supports Python 3.15.** The Reachy Mini agent does not run on it yet, because the robot's SDK needs packages with no Python 3.15 build: keep to Python 3.13 for the robot.
+
+### Fixed
+
+- Generated agents that call `agent.stop()` finish shutting down and disappear from the dashboard. An agent that stops itself while handling a task still sends its reply.
+- The dashboard header wraps its connection status when space is tight so Sign out and the other controls stay visible.
+
+## [0.8.2] - 2026-12-12
+
+Wactorz 0.8.2 adds dashboard themes, version history and rollback for generated agents, and Amazon Bedrock support in both Home Assistant add-ons. It also improves dashboard accessibility and makes schedules, drift alerts, and shadow trials more reliable.
+
+### Before you upgrade
+
+- **Redeploy edge nodes before sending them chat attachments.** Run `/deploy <node>` to enable file transfer to agents on each node.
+- **Review extension MQTT settings if you use them.** `extensions` is now a reserved topic root. On a broker Wactorz configures, set `WACTORZ_NODE_EXTENSION_TOPICS` to grant nodes access by extension. See [MQTT accounts per node](https://docs.waldiez.io/wactorz/guide/remote-nodes.html#an-account-per-node).
+- **Preserve state if you used the old Docker Hub quickstart.** If your deployment has no volume mounted at `/app/state`, copy out its state before replacing the container. See [Upgrading a setup without the state volume](https://docs.waldiez.io/wactorz/guide/dockerhub.html#upgrading-a-setup-without-the-state-volume).
+
+### Highlights
+
+- **Make the dashboard easier to use.** Pick among eight themes, follow your system appearance, or keep the header dark. Keyboard navigation, contrast, and small-screen layouts have improved, and Safari can install the dashboard as a web app.
+- **Review and roll back an agent's code.** The Code view shows saved versions and their diffs. You can redeploy a version or roll back, and agents on main can keep their in-memory state when switching versions.
+- **Use Amazon Bedrock.** Select Bedrock as a model provider in Wactorz or either Home Assistant add-on. Model integrations handle unsupported reasoning settings and output limits more consistently.
+- **Run schedules and model checks reliably.** Interval schedules fire across long waits and clock changes. Drift checks avoid duplicate alerts, and shadow trials record outcomes and retry policy actions when needed.
+- **Keep work moving across agents and nodes.** Agents can close operator questions they no longer need, and agents on updated nodes can read chat attachments.
+- **Update the LangGraph extra.** It now uses LangGraph and LangChain Core releases that pull in MeteorJSON in place of orjson.
+
 ### Added
 
 - **Themes, and Settings grouped.** Settings → Theme draws the dashboard in one of eight themes, each shown as a tile drawn in it: Navy (as before, and the default), Graphite, Black and Contrast dark; Cloud, Porcelain, Paper and Contrast light. *System* follows the device's light or dark setting and changes when it does, drawing the light theme and the dark one picked for it (Cloud and Navy unless others are). With a light theme, *Dark header* draws the bar at the top dark. The choices are kept in this browser and are on the page before it is first drawn, so a light page does not flash dark as it loads. Every theme passes the checks the dark one always has: text at 4.5:1 on every surface, the edges of fields and the focus ring at 3:1, and axe on every view in a real browser. The list of Settings is grouped under headings: Appearance (Theme, Avatars), Behaviour (Tabs, Notices, Sound) and, last, Server (Budget), which changes the server for everyone; `#/settings` now opens Theme. The browser's own parts (scrollbars, menus, form controls) now follow the theme everywhere, so on the default theme they are drawn dark in every view, not only in Chat. A section an extension adds is listed under More, unless it names a heading.
@@ -120,6 +152,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **A schedule's waits hold across a change to or from summer time.** An interval of an hour, across the night the clocks go back, waited two hours, and a wait was worked out from the wall clock rather than from the moments themselves. Both are now worked out in UTC.
 
 - **An interval schedule longer than five minutes fires.** A scheduled agent or pipeline on `{"type": "interval", "seconds": 900}` never fired when it had not fired before, nor after a restart that missed a fire: the agent wakes at least every five minutes to check the clock, and each wake counted the interval from that moment again, so the next fire stayed ahead of it. An interval now counts from its last fire, or from when the agent started; a fire missed while it was down is still not caught up, and the next one comes a whole interval after the start.
+
+### Security
+
+- The `langgraph` extra requires LangGraph 1.3.2 and LangChain Core 1.9.4 or newer. These versions require SDKs that have moved off orjson, removing the affected package from the resolved dependencies.
 
 ## [0.8.1] - 2026-11-28
 
@@ -2533,7 +2569,9 @@ Wactorz 0.6.1 is about staying up: agents and nodes now come through restarts, r
 - Docker Compose stacks (dev and production)
 - `pyproject.toml` with optional dependency groups
 
-[Unreleased]: https://github.com/waldiez/wactorz/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/waldiez/wactorz/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/waldiez/wactorz/compare/v0.8.2...v0.8.3
+[0.8.2]: https://github.com/waldiez/wactorz/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/waldiez/wactorz/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/waldiez/wactorz/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/waldiez/wactorz/compare/v0.7.1...v0.7.2

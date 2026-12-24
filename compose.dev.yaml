@@ -435,7 +435,7 @@ services:
   prometheus:
     # depends_on wactorz, so it shares the `app` profile (can't run without it).
     profiles: [app]
-    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: wactorz-prometheus
     restart: unless-stopped
     mem_limit: 1g
@@ -524,7 +524,7 @@ services:
   blackbox-exporter:
     # Feeds prometheus; shares the `app` profile.
     profiles: [app]
-    image: prom/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     container_name: wactorz-blackbox
     restart: unless-stopped
     mem_limit: 256m

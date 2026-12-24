@@ -520,7 +520,7 @@ async def run_eval(
     rows returned are also written to ``summary.csv`` there. A spec whose provider cannot be
     built is skipped, with an error logged.
     """
-    from .llm_factory import create_provider
+    from .llm_factory import close_provider, create_provider
 
     systems = _system_prompts(profile)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -535,28 +535,33 @@ async def run_eval(
                 logger.error("[eval] Skipping %r — no provider", spec)
                 continue
             logger.info("[eval] Model %s: %d cases x %d reps", spec, len(cases), repeat)
-            for case in cases:
-                for rep in range(repeat):
-                    record = await run_case(
-                        provider,
-                        systems[case["category"]],
-                        case,
-                        rep,
-                        spec,
-                        temperature=temperature,
-                    )
-                    records.append(record)
-                    sink.write(json.dumps(record) + "\n")
-                    sink.flush()
-                    status = "PASS" if record["passed"] else ("ERR " if record["error"] else "fail")
-                    logger.info(
-                        "[eval]   %s %s rep%d %s (%.1fs)",
-                        spec,
-                        case["id"],
-                        rep,
-                        status,
-                        record["latency_s"] or 0.0,
-                    )
+            try:
+                for case in cases:
+                    for rep in range(repeat):
+                        record = await run_case(
+                            provider,
+                            systems[case["category"]],
+                            case,
+                            rep,
+                            spec,
+                            temperature=temperature,
+                        )
+                        records.append(record)
+                        sink.write(json.dumps(record) + "\n")
+                        sink.flush()
+                        status = (
+                            "PASS" if record["passed"] else ("ERR " if record["error"] else "fail")
+                        )
+                        logger.info(
+                            "[eval]   %s %s rep%d %s (%.1fs)",
+                            spec,
+                            case["id"],
+                            rep,
+                            status,
+                            record["latency_s"] or 0.0,
+                        )
+            finally:
+                await close_provider(provider)
 
     rows = summarize(records)
     with (out_dir / "summary.csv").open("w", newline="") as fh:

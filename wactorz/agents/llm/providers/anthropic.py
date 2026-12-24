@@ -4,9 +4,10 @@
 import inspect
 import logging
 from collections.abc import AsyncIterator
+from functools import partial
 from typing import Any
 
-from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
+from ..base import ClientProvider, ToolCall, ToolCompletion, _temp_params
 from ..pricing import calc_cost
 from ..retry import attempt_timeout
 
@@ -292,7 +293,7 @@ def _replayable_block(block: Any) -> dict[str, Any] | None:
     return None
 
 
-class AnthropicProvider(LLMProvider):
+class AnthropicProvider(ClientProvider):
     """Anthropic's Messages API, through the ``anthropic`` package."""
 
     def __init__(self, model: str = "claude-sonnet-4-6", api_key: str | None = None) -> None:
@@ -302,8 +303,13 @@ class AnthropicProvider(LLMProvider):
         # for every provider, and the two would multiply. The timeout is the
         # configured one for the same reason: left to the SDK's default, a
         # setting of "no limit" would still be cut off at the SDK's.
-        self.client: Any = anthropic.AsyncAnthropic(
-            api_key=api_key, max_retries=0, timeout=attempt_timeout()
+        self._keep_client(
+            partial(
+                anthropic.AsyncAnthropic,
+                api_key=api_key,
+                max_retries=0,
+                timeout=attempt_timeout(),
+            )
         )
         self.model = model
 

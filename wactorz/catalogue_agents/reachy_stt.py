@@ -373,7 +373,10 @@ class OpenAIBackend:
         kwargs: dict[str, Any] = {"file": file_arg, "model": config.model}
         if config.language:
             kwargs["language"] = config.language
-        result = await client.audio.transcriptions.create(**kwargs)
+        try:
+            result = await client.audio.transcriptions.create(**kwargs)
+        finally:
+            await client.close()
         return str(getattr(result, "text", "") or "").strip()
 
 

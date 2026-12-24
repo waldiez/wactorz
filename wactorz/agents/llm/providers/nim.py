@@ -3,6 +3,7 @@
 
 import logging
 from collections.abc import AsyncIterator
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
@@ -10,7 +11,7 @@ if TYPE_CHECKING:
     # SDK's own parameter types are attached here, at the one call that needs them.
     from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolUnionParam
 
-from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
+from ..base import ClientProvider, ToolCall, ToolCompletion, _temp_params
 from ..openai_shape import (
     REASONING_KNOBS,
     TEMPERATURE,
@@ -43,7 +44,7 @@ class NIMToolsError(RuntimeError):
         )
 
 
-class NIMProvider(LLMProvider):
+class NIMProvider(ClientProvider):
     """NVIDIA NIM — OpenAI-compatible API hosted at integrate.api.nvidia.com.
     Free tier: 1000 requests/month per model. No local GPU required.
 
@@ -78,11 +79,14 @@ class NIMProvider(LLMProvider):
         # for every provider, and the two would multiply. The timeout is the
         # configured one for the same reason: left to the SDK's default, a
         # setting of "no limit" would still be cut off at the SDK's.
-        self.client: Any = openai.AsyncOpenAI(
-            api_key=api_key or "dummy",  # NIM free tier may not require a key locally
-            base_url=base_url,
-            max_retries=0,
-            timeout=attempt_timeout(),
+        self._keep_client(
+            partial(
+                openai.AsyncOpenAI,
+                api_key=api_key or "dummy",  # NIM free tier may not require a key locally
+                base_url=base_url,
+                max_retries=0,
+                timeout=attempt_timeout(),
+            )
         )
 
     @classmethod

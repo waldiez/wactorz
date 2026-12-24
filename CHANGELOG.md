@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- The OpenAI, Anthropic, NIM and Gemini providers close their connections when they are closed. They kept them open, and
+  after many were made and dropped a later call could hang until `LLM_TIMEOUT_S`. The evaluation harness and Reachy's
+  OpenAI transcription now close theirs too.
 - Flic: buttons come back after a restart. The agent looked for a sleeping button only now and then, so the press meant to
   wake it was often missed; it now listens for as long as one is away. A connection left open by a Wactorz that was
   killed, which kept the button from being found at all, is closed at the next start.

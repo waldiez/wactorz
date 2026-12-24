@@ -207,6 +207,43 @@ class LLMProvider:
         yield ""  # pragma: no cover - unreachable, makes this an async generator
 
 
+class ClientProvider(LLMProvider):
+    """A provider that sends its requests through an SDK client it keeps open.
+
+    An SDK client refuses requests once it is closed, so ``aclose`` lets go of it
+    and the next request opens another. A provider passes what opens one to
+    ``_keep_client`` and uses ``self.client``.
+    """
+
+    _client: Any = None
+    _open_client: Callable[[], Any]
+
+    def _keep_client(self, open_client: Callable[[], Any]) -> None:
+        """Open a client now, so bad settings fail here, and again after a close."""
+        self._open_client = open_client
+        self._client = open_client()
+
+    @property
+    def client(self) -> Any:
+        """The SDK's client, opened again if this provider was closed."""
+        if self._client is None:
+            self._client = self._open_client()
+        return self._client
+
+    @client.setter
+    def client(self, client: Any) -> None:
+        self._client = client
+
+    async def aclose(self) -> None:
+        """Close the client and its connections; the next request opens another."""
+        client, self._client = self._client, None
+        if client is not None:
+            await self._close_client(client)
+
+    async def _close_client(self, client: Any) -> None:
+        await client.close()
+
+
 @dataclass
 class ToolCall:
     """Provider-neutral LLM tool request."""

@@ -18,7 +18,7 @@ import logging
 import re
 import sys
 import time
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import AsyncIterator, Callable, Collection, Iterable
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from pathlib import Path
@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from ..core.actor import Actor, Message, MessageType
 from ..core.atomic_io import write_private_json
+from ..core.cancellation import cancel_until_done
 
 if TYPE_CHECKING:
     from pyflic_ble import FlicClient  # pyright: ignore[reportMissingImports]
@@ -38,6 +39,9 @@ GESTURES = ("click", "double_click", "hold")
 #: What a Flic 2/Duo advertises, and a Twist next to it: what a scan looks for.
 FLIC_SERVICE_UUID = "00420000-8f59-4420-870d-84f3b617e493"
 TWIST_SERVICE_UUID = "00c90000-2cbd-4f2a-a725-5ccd960ffb7d"
+#: How every Flic 2's address starts. Only a button in pairing mode advertises
+#: its service; one that was just pressed sends nothing but its address.
+FLIC_ADDRESS_PREFIX = "80:e4:da:"
 SCAN_TIMEOUT_S = 15.0
 CONNECT_TIMEOUT_S = 45.0
 PAIRING_TIMEOUT_S = 120.0
@@ -51,11 +55,19 @@ PAIR_INSTRUCTIONS = (
 STOP_TIMEOUT_S = 20.0
 #: How long to wait before the one retry of a scan BlueZ would not start.
 SCAN_RETRY_PAUSE_S = 2.0
-#: How long to look for one known button before starting its session, and how
-#: often to look again for a button that is out of range, backing off to the cap.
+#: How long `listen` looks for one known button before leaving it to the search.
 FIND_TIMEOUT_S = 10.0
+#: One round of the search for buttons that are away. It listens without a
+#: break, since a button advertises for well under two minutes after a press.
+#: Rounds, because a controller that resets ends a scan without saying so, and
+#: only a new scan hears again: short enough that a press outlasts a deaf one.
+LISTEN_ROUND_S = 30.0
+#: How long the search keeps the radio quiet for a button it has just heard. Long
+#: enough for one attempt to connect to run out and the library to make another.
+CONNECT_QUIET_S = 25.0
+CONNECT_POLL_S = 0.25
+#: The search's pause while scanning fails, and after a connection drops.
 FIND_INTERVAL_S = 30.0
-FIND_MAX_INTERVAL_S = 300.0
 #: The kind a connection change travels under on the press queue, beside the
 #: gestures. Not a gesture, so it can never be mistaken for a press.
 CONNECTION_EVENT = "_connection"
@@ -285,8 +297,11 @@ class FlicAgent(Actor):
         self._finder: asyncio.Task[None] | None = None
         #: BlueZ keeps one discovery per client. A scan started while another is
         #: stopping gets "No discovery started" when it stops its own, so every
-        #: scan and lookup here takes turns.
+        #: scan and lookup here takes turns. See `_radio`.
         self._scan_lock = asyncio.Lock()
+        #: Buttons not looked at since this agent started, whose link an earlier
+        #: run may have left open; see `release_link`.
+        self._maybe_held: set[str] = set()
         #: Whether the background search's last scan failed, so the failure is
         #: logged when it starts and when it ends rather than every round.
         self._scan_failing = False
@@ -363,6 +378,7 @@ class FlicAgent(Actor):
         for button in self._known_buttons:
             if button.key not in self._clients:
                 self._clients[button.key] = self._new_client(button, None)
+                self._maybe_held.add(button.address)
         self._ensure_finder()
 
     async def _announce(self) -> None:
@@ -540,16 +556,27 @@ class FlicAgent(Actor):
         and some controllers fail at switching off under that load.
         """
         await self.notify_user(PAIR_INSTRUCTIONS)
+        async with self._radio():
+            return await self._pair_one(name)
+
+    async def _pair_one(self, name: str) -> str:
+        """The pairing itself, with the radio already taken."""
         paired = {button.address.lower() for button in self._known_buttons}
+        pressed: set[str] = set()
         try:
-            async with self._scan_lock:
-                found = await watch_for_buttons(PAIR_WAIT_S, paired)
+            found = await watch_for_buttons(PAIR_WAIT_S, paired, pressed)
         except Exception as exc:
             LOG.exception("[%s] Scan before pairing failed", self.name)
             return f"Could not scan for buttons: {exc}"
         candidates = [
             device for device in found if str(getattr(device, "address", "")).lower() not in paired
         ]
+        if not candidates and pressed:
+            return (
+                "Heard a Flic button being pressed, but it never came into pairing mode. "
+                "Hold it down without letting go for at least 7 seconds, and ask again. "
+                "If it never does, try a new battery: a weak one can still send a press."
+            )
         if not candidates:
             seen = {str(getattr(device, "address", "")).lower() for device in found}
             already = [b.name for b in self._known_buttons if b.address.lower() in seen]
@@ -665,11 +692,12 @@ class FlicAgent(Actor):
             await self._remember()
         connected: list[str] = []
         waiting: list[str] = []
-        for button in self._known_buttons:
-            (connected if await self._start_button(button) else waiting).append(button.name)
+        async with self._radio():
+            for button in self._known_buttons:
+                (connected if await self._start_button(button) else waiting).append(button.name)
         if waiting:
-            # Asking to listen is asking for the buttons now: the search looks
-            # at once rather than whenever its back-off next comes round.
+            # Asking to listen is asking for the buttons now: the search looks at
+            # once, rather than when a pause it may be in is over.
             self._restart_finder()
         return listening_reply(connected, waiting, self.late_presses)
 
@@ -683,9 +711,7 @@ class FlicAgent(Actor):
         if remember:
             self._paused = True
             await self._remember()
-        finder, self._finder = self._finder, None
-        if finder:
-            finder.cancel()
+        await self._pause_finder()
         listened = [button for button in self._known_buttons if button.key in self._clients]
         # Every client at once, a client for a button no longer known included.
         # A controller that has stopped answering makes each close wait out its
@@ -769,7 +795,7 @@ class FlicAgent(Actor):
             LOG.exception("[%s] Pairing with %s failed", self.name, address)
             return None
         finally:
-            await self._disconnect(client)
+            await self._hang_up(client)
 
         taken = {button.slug for button in self._known_buttons}
         return FlicButton(
@@ -797,12 +823,15 @@ class FlicAgent(Actor):
         keeps looking and hands the device over once the button is in range. One
         button out of range therefore never stops the others, and comes back
         without anyone asking.
+
+        The caller holds the radio (`_radio`), so nothing scans meanwhile.
         """
         if self._client_cls is None:
             return False
         if button.key in self._clients:
             return bool(getattr(self._clients[button.key], "is_connected", False))
         if device is None:
+            await release_link(button.address)
             device = await self._locate(button.address)
         client = self._new_client(button, device)
         self._clients[button.key] = client
@@ -848,25 +877,43 @@ class FlicAgent(Actor):
 
     async def _discover(self) -> list[Any]:
         """Flic buttons in range, one scan at a time."""
-        async with self._scan_lock:
-            return await discover_buttons(SCAN_TIMEOUT_S)
+        async with self._radio():
+            return await discover_buttons(
+                SCAN_TIMEOUT_S, {button.address for button in self._known_buttons}
+            )
 
     async def _locate(self, address: str) -> Any:
         """The `BLEDevice` for one known button, or None when it cannot be found."""
         try:
-            return await self._look_up(address)
+            return await find_button(address, FIND_TIMEOUT_S)
         except Exception:
             LOG.debug("[%s] Looking for %s failed", self.name, address, exc_info=True)
             return None
 
-    async def _look_up(self, address: str) -> Any:
-        """The `BLEDevice` for one known button, or None when it is not in range.
+    @contextlib.asynccontextmanager
+    async def _radio(self) -> AsyncIterator[None]:
+        """The radio to oneself: the search makes way, and goes on afterwards.
 
-        Raises when the scan itself cannot run — no adapter, or a controller
-        refusing — which says nothing about where the button is.
+        For whatever scans or connects because someone asked. The search listens
+        for as long as a button is away, so waiting for it to finish could take
+        for ever, and a scan beside a connection being made can knock it down.
         """
-        async with self._scan_lock:
-            return await find_button(address, FIND_TIMEOUT_S)
+        paused = await self._pause_finder()
+        try:
+            async with self._scan_lock:
+                yield
+        finally:
+            if paused:
+                self._ensure_finder()
+
+    async def _pause_finder(self) -> bool:
+        """Stop the search, its scan included. False when none was running."""
+        finder, self._finder = self._finder, None
+        if finder is None or finder.done():
+            return False
+        if not await cancel_until_done(finder, timeout=STOP_TIMEOUT_S):
+            LOG.warning("[%s] The search for buttons did not stop", self.name)
+        return True
 
     def _ensure_finder(self, hold_off: bool = False) -> None:
         """Start looking for unconnected buttons, unless something already is.
@@ -878,7 +925,7 @@ class FlicAgent(Actor):
             self._finder = asyncio.create_task(self._find_missing(hold_off))
 
     def _restart_finder(self) -> None:
-        """Start the search over: an immediate look, and its back-off from the start."""
+        """Start the search over, out of any pause it is in."""
         finder, self._finder = self._finder, None
         if finder:
             finder.cancel()
@@ -897,65 +944,65 @@ class FlicAgent(Actor):
         self._ensure_finder(hold_off=True)
 
     async def _find_missing(self, hold_off: bool = False) -> None:
-        """Hand a fresh device to every listening client that is not connected.
+        """Listen for every button that is away, and have each one connected when heard.
 
-        Home Assistant does this from every advertisement it hears; here it is a
-        lookup by address, backing off while a button stays away. A device that
-        went stale while the button was gone is replaced the same way. Ends when
-        every button is connected, and starts again when one drops.
+        Without a break, because a button sleeps until it is pressed and then
+        advertises only for a while: a search that rests misses the press that
+        was meant to bring the button back. Ends when every button is connected,
+        and starts again when one drops.
 
-        A scan that fails is not a button away. When the adapter is gone the
-        search keeps its shortest interval rather than backing off, so the
-        buttons come back soon after the adapter does instead of after the
-        longest wait.
+        A scan that fails is not a button away. It is tried again after a pause,
+        so the buttons come back soon after the adapter does.
         """
         if hold_off:
             await asyncio.sleep(FIND_INTERVAL_S)
-        delay = FIND_INTERVAL_S
         while self._listening:
-            waiting = [
-                (key, client)
+            waiting = {
+                button.address.lower(): client
                 for key, client in self._clients.items()
                 if not getattr(client, "is_connected", False)
-            ]
+                and (button := self._by_key(key)) is not None
+            }
             if not waiting:
                 return
-            if await self._hand_over_devices(waiting):
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, FIND_MAX_INTERVAL_S)
-            else:
-                await asyncio.sleep(FIND_INTERVAL_S)
-                delay = FIND_INTERVAL_S
-
-    async def _hand_over_devices(self, waiting: list[tuple[str, Any]]) -> bool:
-        """Give each waiting client the device a lookup finds. False if Bluetooth failed.
-
-        The first failed scan ends the round: every other lookup would fail
-        the same way. The failure is logged once when it starts and once when
-        it ends, rather than on every round in between.
-        """
-        for key, client in waiting:
-            button = self._by_key(key)
-            if button is None:
-                continue
+            while self._maybe_held:
+                await release_link(self._maybe_held.pop())
             try:
-                device = await self._look_up(button.address)
+                async with self._scan_lock:
+                    device = await hear_button(waiting, LISTEN_ROUND_S)
             except Exception as exc:
-                if not self._scan_failing:
-                    self._scan_failing = True
-                    LOG.warning(
-                        "[%s] Bluetooth scanning is failing (%s); trying again every %.0fs",
-                        self.name,
-                        exc,
-                        FIND_INTERVAL_S,
-                    )
-                return False
-            if device is not None and self._clients.get(key) is client:
-                client.set_ble_device(device)
+                await self._scan_failed(exc)
+                continue
+            if self._scan_failing:
+                self._scan_failing = False
+                LOG.info("[%s] Bluetooth scanning works again", self.name)
+            if device is not None:
+                await self._hand_over(device, waiting[device.address.lower()])
+
+    async def _scan_failed(self, exc: Exception) -> None:
+        """Wait before the next scan, the failure logged when it starts and not every round."""
         if self._scan_failing:
-            self._scan_failing = False
-            LOG.info("[%s] Bluetooth scanning works again", self.name)
-        return True
+            await asyncio.sleep(FIND_INTERVAL_S)
+            return
+        self._scan_failing = True
+        LOG.warning(
+            "[%s] Bluetooth scanning is failing (%s); trying again every %.0fs",
+            self.name,
+            exc,
+            FIND_INTERVAL_S,
+        )
+        # The first time soon: BlueZ refuses a scan while an earlier one is stopping.
+        await asyncio.sleep(SCAN_RETRY_PAUSE_S)
+
+    async def _hand_over(self, device: Any, client: Any) -> None:
+        """Give a client the device just heard, and keep the radio quiet while it connects."""
+        if client not in self._clients.values():
+            return
+        client.set_ble_device(device)
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(CONNECT_QUIET_S):
+                while not getattr(client, "is_connected", False):
+                    await asyncio.sleep(CONNECT_POLL_S)
 
     async def _stop_button(self, button: FlicButton) -> None:
         """Stop listening to one button, leaving its pairing alone."""
@@ -977,12 +1024,18 @@ class FlicAgent(Actor):
             LOG.warning("[%s] '%s' did not stop cleanly", self.name, key, exc_info=True)
 
     @staticmethod
-    async def _disconnect(client: Any) -> None:
-        """Hang up on a client used for one exchange."""
+    async def _hang_up(client: Any) -> None:
+        """Hang up for good on a client used for one exchange.
+
+        `stop()` rather than `disconnect()`: a link that drops during the
+        exchange starts the library's reconnect loop, which a disconnect leaves
+        running. It would go on connecting to the button, in the way of the
+        next attempt to pair it.
+        """
         try:
-            await asyncio.wait_for(client.disconnect(), timeout=STOP_TIMEOUT_S)
+            await asyncio.wait_for(client.stop(), timeout=STOP_TIMEOUT_S)
         except Exception:
-            LOG.debug("Disconnect did not complete cleanly", exc_info=True)
+            LOG.debug("Hanging up did not complete cleanly", exc_info=True)
 
     def _make_press_handler(self, key: str) -> Callable[[str, dict[str, Any]], None]:
         """A callback for one button's presses.
@@ -1195,30 +1248,49 @@ class FlicAgent(Actor):
             LOG.exception("[%s] Failed to store known buttons", self.name)
 
 
-async def discover_buttons(timeout: float) -> list[Any]:
-    """Flic buttons advertising in range.
+def in_pairing_mode(advertisement: Any) -> bool:
+    """Whether an advert offers a Flic service, as only a button in pairing mode does."""
+    offered = getattr(advertisement, "service_uuids", None) or ()
+    return FLIC_SERVICE_UUID in offered or TWIST_SERVICE_UUID in offered
 
-    Filtered on the service they advertise, so a scan does not return every
-    piece of Bluetooth in the building.
+
+async def discover_buttons(timeout: float, known: Collection[str] = ()) -> list[Any]:
+    """Flic buttons advertising in range, those at the `known` addresses included.
+
+    Told apart here rather than by a filter on the scan: a button that was only
+    pressed advertises no service, so a filter would hide the paired ones.
     """
     # Optional dependency, arriving with pyflic-ble: a host without the extra
     # never reaches this, because every command that would, checks first.
     from bleak import BleakScanner  # pyright: ignore[reportMissingImports]
 
-    service_uuids = [FLIC_SERVICE_UUID, TWIST_SERVICE_UUID]
     found = await asyncio.wait_for(
-        BleakScanner.discover(timeout=timeout, service_uuids=service_uuids),
+        BleakScanner.discover(timeout=timeout, return_adv=True),
         timeout=timeout * 2,
     )
-    return list(found)
+    ours = {address.lower() for address in known}
+    return [
+        device
+        for device, advertisement in found.values()
+        if in_pairing_mode(advertisement) or is_flic_address(device.address, ours)
+    ]
 
 
-async def watch_for_buttons(timeout: float, skip: Collection[str]) -> list[Any]:
-    """Flic buttons advertising, watched for until one not in `skip` shows up.
+def is_flic_address(address: str, known: Collection[str]) -> bool:
+    """Whether an address is one of `known` (lower case), or one Flic makes."""
+    return address.lower() in known or address.lower().startswith(FLIC_ADDRESS_PREFIX)
+
+
+async def watch_for_buttons(
+    timeout: float, skip: Collection[str], pressed: set[str] | None = None
+) -> list[Any]:
+    """Flic buttons advertising, watched for until one not in `skip` is in pairing mode.
 
     One scan, however long it runs, that ends as soon as a button whose address
-    is not in `skip` appears or `timeout` passes. Returns every Flic button seen
-    by then, first seen first. A scan that will not stop is logged and what it
+    is not in `skip` can be paired or `timeout` passes. Returns those in `skip`
+    and those in pairing mode seen by then, first seen first. A new button that
+    was only pressed cannot be paired: its address goes in `pressed`, so the
+    caller can say what was missing. A scan that will not stop is logged and what it
     found is kept: the buttons it saw are real whether or not the controller
     acknowledges the stop.
     """
@@ -1229,21 +1301,22 @@ async def watch_for_buttons(timeout: float, skip: Collection[str]) -> list[Any]:
     seen: dict[str, Any] = {}
     arrived = asyncio.Event()
 
-    def detected(device: Any, _advertisement: Any) -> None:
+    def detected(device: Any, advertisement: Any) -> None:
         address = str(getattr(device, "address", "")).lower()
-        seen.setdefault(address, device)
-        if address not in ignored:
+        if address in ignored:
+            seen.setdefault(address, device)
+        elif in_pairing_mode(advertisement):
+            seen.setdefault(address, device)
             arrived.set()
+        elif pressed is not None and is_flic_address(address, ()):
+            pressed.add(address)
 
     # BlueZ refuses to start a scan while it is still stopping an earlier one
     # ("Operation already in progress"), which a stop moments before leaves
     # behind: the agent restarting, or its own search. One more try, a moment
     # later, before the person is told it failed.
     for attempt in range(2):
-        scanner = BleakScanner(
-            detection_callback=detected,
-            service_uuids=[FLIC_SERVICE_UUID, TWIST_SERVICE_UUID],
-        )
+        scanner = BleakScanner(detection_callback=detected)
         try:
             await asyncio.wait_for(scanner.start(), timeout=STOP_TIMEOUT_S)
             break
@@ -1256,11 +1329,63 @@ async def watch_for_buttons(timeout: float, skip: Collection[str]) -> list[Any]:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(arrived.wait(), timeout=timeout)
     finally:
-        try:
-            await asyncio.wait_for(scanner.stop(), timeout=STOP_TIMEOUT_S)
-        except Exception:
-            LOG.warning("Stopping the Bluetooth scan failed; keeping what it saw", exc_info=True)
+        await stop_scan(scanner)
     return list(seen.values())
+
+
+async def stop_scan(scanner: Any) -> None:
+    """End a scan, keeping what it saw when it cannot be ended.
+
+    BlueZ says "No discovery started" for a scan the controller has already lost.
+    """
+    try:
+        await asyncio.wait_for(scanner.stop(), timeout=STOP_TIMEOUT_S)
+    except Exception:
+        LOG.warning("Stopping the Bluetooth scan failed; keeping what it saw", exc_info=True)
+
+
+async def hear_button(addresses: Collection[str], timeout: float) -> Any:
+    """The `BLEDevice` for the first of `addresses` (lower case) to advertise, or None.
+
+    By address and nothing else: a paired button that is pressed advertises no
+    name and no service.
+    """
+    # Optional dependency, as in `discover_buttons`.
+    from bleak import BleakScanner  # pyright: ignore[reportMissingImports]
+
+    heard: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+
+    def detected(device: Any, _advertisement: Any) -> None:
+        if device.address.lower() in addresses and not heard.done():
+            heard.set_result(device)
+
+    scanner = BleakScanner(detection_callback=detected)
+    await asyncio.wait_for(scanner.start(), timeout=STOP_TIMEOUT_S)
+    try:
+        return await asyncio.wait_for(heard, timeout=timeout)
+    except TimeoutError:
+        return None
+    finally:
+        await stop_scan(scanner)
+
+
+async def release_link(address: str) -> None:
+    """Close a connection to a button that nothing here is using any more.
+
+    BlueZ keeps a link open when the process that made it is killed. The button
+    then counts as connected, so it never advertises, and no scan can find it.
+    Once let go it advertises at its next press. Only BlueZ does this; elsewhere
+    there is nothing to close.
+    """
+    # Optional dependency, arriving with pyflic-ble.
+    from bleak_retry_connector import (  # pyright: ignore[reportMissingImports]
+        close_stale_connections_by_address,
+    )
+
+    try:
+        await asyncio.wait_for(close_stale_connections_by_address(address), timeout=STOP_TIMEOUT_S)
+    except Exception:
+        LOG.warning("Could not close an old connection to %s", address, exc_info=True)
 
 
 async def find_button(address: str, timeout: float) -> Any:

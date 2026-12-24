@@ -158,8 +158,13 @@ class Published:
 #: Addresses a lookup does not find, as if those buttons were out of range.
 OUT_OF_RANGE: set[str] = set()
 
-#: The real lookup, kept before the autouse fixture swaps it for a stand-in.
+#: Addresses whose old connection was closed.
+RELEASED: list[str] = []
+
+#: The real ones, kept before the autouse fixture swaps them for stand-ins.
 FIND_BUTTON = flic_agent.find_button
+HEAR_BUTTON = flic_agent.hear_button
+RELEASE_LINK = flic_agent.release_link
 
 
 @pytest.fixture(autouse=True)
@@ -170,12 +175,29 @@ def _reset_fake_clients(monkeypatch: pytest.MonkeyPatch) -> None:
     # A lookup by address is a real Bluetooth scan; here every button is in
     # range unless a test says otherwise.
     monkeypatch.setattr(flic_agent, "find_button", _lookup)
+    monkeypatch.setattr(flic_agent, "hear_button", _hear)
+    monkeypatch.setattr(flic_agent, "release_link", _release)
+    monkeypatch.setattr(flic_agent, "SCAN_RETRY_PAUSE_S", 0.0)
+    RELEASED.clear()
     # No waiting for a button to come into pairing mode unless a test is about it.
     monkeypatch.setattr(flic_agent, "PAIR_WAIT_S", 0.0)
 
 
 async def _lookup(address: str, _timeout: float) -> FakeDevice | None:
     return None if address in OUT_OF_RANGE else FakeDevice(address)
+
+
+async def _hear(addresses: Collection[str], _timeout: float) -> Any:
+    """One round of the search: whichever button a lookup finds, after a moment."""
+    for address in addresses:
+        if (device := await flic_agent.find_button(address.upper(), 0)) is not None:
+            return device
+    await asyncio.sleep(0.01)
+    return None
+
+
+async def _release(address: str) -> None:
+    RELEASED.append(address)
 
 
 def make_agent(
@@ -623,7 +645,7 @@ class TestKeepingAPairing:
 def _found(*addresses: str) -> Callable[..., Any]:
     """A stand-in for `discover_buttons` or `watch_for_buttons` that sees these."""
 
-    async def discover(_timeout: float, _skip: Collection[str] = ()) -> list[Any]:
+    async def discover(_timeout: float, _skip: Collection[str] = (), *_more: Any) -> list[Any]:
         return [FakeDevice(address) for address in addresses]
 
     return discover
@@ -1041,32 +1063,48 @@ class TestScanning:
 
         assert "no adapter" in await agent._handle_cmd(FlicAgentCommand.SCAN)
 
-    async def test_only_flic_buttons_are_asked_for(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_only_flic_buttons_are_listed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # A scan that returned every piece of Bluetooth in the building would
-        # be a list nobody can read.
-        asked: dict[str, Any] = {}
+        # be a list nobody can read. One that kept only what offers a Flic
+        # service would leave out every button that was pressed, not held.
+        monkeypatch.setitem(
+            sys.modules,
+            "bleak",
+            _bleak_hearing(
+                ("AA:BB:CC:DD:EE:01", [flic_agent.FLIC_SERVICE_UUID]),
+                ("AA:BB:CC:DD:EE:02", [flic_agent.TWIST_SERVICE_UUID]),
+                ("80:E4:DA:00:00:03", []),
+                ("AA:BB:CC:DD:EE:04", []),
+                ("AA:BB:CC:DD:EE:05", ["0000fd50-0000-1000-8000-00805f9b34fb"]),
+            ),
+        )
 
-        class FakeScanner:
-            @staticmethod
-            async def discover(timeout: float, service_uuids: list[str]) -> list[Any]:
-                asked.update(timeout=timeout, service_uuids=service_uuids)
-                return [FakeDevice("AA:BB:CC:DD:EE:FF")]
+        found = await flic_agent.discover_buttons(2.0, {"aa:bb:cc:dd:ee:04"})
 
-        module = types.ModuleType("bleak")
-        module.BleakScanner = FakeScanner  # pyright: ignore[reportAttributeAccessIssue]
-        monkeypatch.setitem(sys.modules, "bleak", module)
+        assert [device.address[-2:] for device in found] == ["01", "02", "03", "04"]
 
-        found = await flic_agent.discover_buttons(2.0)
 
-        assert asked["service_uuids"] == [
-            flic_agent.FLIC_SERVICE_UUID,
-            flic_agent.TWIST_SERVICE_UUID,
-        ]
-        assert [device.address for device in found] == ["AA:BB:CC:DD:EE:FF"]
+def advert(*service_uuids: str) -> Any:
+    """What bleak says of one advert; no services is a button that was only pressed."""
+    return types.SimpleNamespace(service_uuids=list(service_uuids))
+
+
+def _bleak_hearing(*heard: tuple[str, list[str]]) -> types.ModuleType:
+    """A `bleak` whose scan returns these addresses, each offering those services."""
+
+    class Scanner:
+        @staticmethod
+        async def discover(timeout: float, return_adv: bool) -> dict[str, tuple[Any, Any]]:
+            assert return_adv
+            return {address: (FakeDevice(address), advert(*uuids)) for address, uuids in heard}
+
+    module = types.ModuleType("bleak")
+    module.BleakScanner = Scanner  # pyright: ignore[reportAttributeAccessIssue]
+    return module
 
 
 def _raises(error: BaseException) -> Callable[..., Any]:
-    async def discover(_timeout: float, _skip: Collection[str] = ()) -> list[Any]:
+    async def discover(_timeout: float, _skip: Collection[str] = (), *_more: Any) -> list[Any]:
         raise error
 
     return discover
@@ -1103,6 +1141,24 @@ class TestSayingWhyNot:
 
         assert reply.startswith("No button came into pairing mode")
 
+    async def test_pairing_with_a_button_that_was_only_pressed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent, _published = make_agent(tmp_path, monkeypatch)
+
+        async def watch(_timeout: float, _skip: Collection[str], pressed: set[str]) -> list[Any]:
+            pressed.add("80:e4:da:00:00:01")
+            return []
+
+        monkeypatch.setattr(flic_agent, "watch_for_buttons", watch)
+
+        reply = await agent._handle_cmd(FlicAgentCommand.PAIR)
+
+        assert "never came into pairing mode" in reply
+        assert "without letting go" in reply
+        assert "battery" in reply
+        assert FakeClient.instances == []
+
     async def test_a_scan_that_fails_before_pairing_is_reported(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1126,7 +1182,8 @@ class TestSayingWhyNot:
 
         assert "Pairing failed" in reply
         assert agent._known_buttons == []
-        assert FakeClient.instances[-1].disconnected is True
+        # Stopped, not only disconnected: a disconnect leaves the library reconnecting.
+        assert FakeClient.instances[-1].stopped is True
 
     async def test_listing_and_listening_with_nothing_paired(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1401,26 +1458,6 @@ class TestButtonsThatAreNotFlic2:
         assert published.messages == []
         assert [r for r in records if "rotate_clockwise" in r].__len__() == 1
         assert [r for r in records if "swipe_left" in r].__len__() == 1
-
-    async def test_a_twist_is_looked_for_too(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        asked: dict[str, Any] = {}
-
-        class FakeScanner:
-            @staticmethod
-            async def discover(timeout: float, service_uuids: list[str]) -> list[Any]:
-                asked.update(service_uuids=service_uuids)
-                return []
-
-        module = types.ModuleType("bleak")
-        module.BleakScanner = FakeScanner  # pyright: ignore[reportAttributeAccessIssue]
-        monkeypatch.setitem(sys.modules, "bleak", module)
-
-        await flic_agent.discover_buttons(1.0)
-
-        assert asked["service_uuids"] == [
-            flic_agent.FLIC_SERVICE_UUID,
-            flic_agent.TWIST_SERVICE_UUID,
-        ]
 
 
 @contextlib.contextmanager
@@ -1742,7 +1779,7 @@ class TestOneScanAtATime:
         running = 0
         most = 0
 
-        async def discover(_timeout: float) -> list[Any]:
+        async def discover(_timeout: float, _known: Collection[str]) -> list[Any]:
             nonlocal running, most
             running += 1
             most = max(most, running)
@@ -1751,12 +1788,12 @@ class TestOneScanAtATime:
             return []
 
         async def lookup(address: str, _timeout: float) -> Any:
-            return await discover(_timeout)
+            return await discover(_timeout, ())
 
         monkeypatch.setattr(flic_agent, "discover_buttons", discover)
         monkeypatch.setattr(flic_agent, "find_button", lookup)
 
-        await asyncio.gather(agent._discover(), agent._discover(), agent._locate("AA"))
+        await asyncio.gather(agent._discover(), agent._discover(), agent._listen())
 
         assert most == 1
 
@@ -1770,7 +1807,7 @@ class TestTellingThePersonHowToPair:
         agent, _published = make_agent(tmp_path, monkeypatch)
         order: list[str] = []
 
-        async def discover(_timeout: float, _skip: Collection[str]) -> list[Any]:
+        async def discover(_timeout: float, _skip: Collection[str], *_more: Any) -> list[Any]:
             order.append("scan")
             return [FakeDevice("AA:BB:CC:DD:EE:FF")]
 
@@ -1797,7 +1834,7 @@ class TestTellingThePersonHowToPair:
         agent._known_buttons = [button("hall", "11:22:33:44:55:66")]
         asked: list[tuple[float, set[str]]] = []
 
-        async def watch(timeout: float, skip: Collection[str]) -> list[Any]:
+        async def watch(timeout: float, skip: Collection[str], *_more: Any) -> list[Any]:
             asked.append((timeout, set(skip)))
             return [FakeDevice("11:22:33:44:55:66"), FakeDevice("AA:BB:CC:DD:EE:FF")]
 
@@ -1849,7 +1886,7 @@ class TestFromTheReview:
         # can be running together.
         agent, _published = make_agent(tmp_path, monkeypatch)
 
-        async def discover(_timeout: float, _skip: Collection[str]) -> list[Any]:
+        async def discover(_timeout: float, _skip: Collection[str], *_more: Any) -> list[Any]:
             # A real scan waits on the radio, which is when the other request
             # gets to run.
             await asyncio.sleep(0.01)
@@ -1876,7 +1913,7 @@ class TestFromTheReview:
         release = asyncio.Event()
         said: list[str] = []
 
-        async def watch(_timeout: float, _skip: Collection[str]) -> list[Any]:
+        async def watch(_timeout: float, _skip: Collection[str], *_more: Any) -> list[Any]:
             watching.set()
             await release.wait()
             return [FakeDevice("AA:BB:CC:DD:EE:FF")]
@@ -2133,11 +2170,8 @@ class FakeScanner:
     #: How many starts fail before one succeeds.
     fail_to_start: ClassVar[int] = 0
 
-    def __init__(
-        self, detection_callback: Callable[[Any, Any], None], service_uuids: list[str]
-    ) -> None:
+    def __init__(self, detection_callback: Callable[[Any, Any], None]) -> None:
         self.callback = detection_callback
-        self.service_uuids = service_uuids
         self.started = 0
         self.stopped = 0
         FakeScanner.instances.append(self)
@@ -2153,8 +2187,9 @@ class FakeScanner:
         if FakeScanner.fail_to_stop:
             raise OSError("[org.bluez.Error.InProgress] Operation already in progress")
 
-    def advertise(self, address: str) -> None:
-        self.callback(FakeDevice(address), None)
+    def advertise(self, address: str, *, pairing: bool = True) -> None:
+        offered = [flic_agent.FLIC_SERVICE_UUID] if pairing else []
+        self.callback(FakeDevice(address), advert(*offered))
 
 
 class TestWatchingForAButton:
@@ -2187,10 +2222,24 @@ class TestWatchingForAButton:
 
         assert [device.address for device in found] == ["AA:BB:CC:DD:EE:FF"]
         assert (scanner.started, scanner.stopped) == (1, 1)
-        assert scanner.service_uuids == [
-            flic_agent.FLIC_SERVICE_UUID,
-            flic_agent.TWIST_SERVICE_UUID,
-        ]
+
+    async def test_a_new_button_only_pressed_is_noted_and_waited_on(self) -> None:
+        # A button advertises from the moment it is touched, and can be paired
+        # only once it has been held; connecting before that spoils the hold.
+        pressed: set[str] = set()
+        watch = asyncio.create_task(flic_agent.watch_for_buttons(30.0, set(), pressed))
+        scanner = await self._scanner()
+
+        scanner.advertise("80:E4:DA:00:00:01", pairing=False)
+        scanner.advertise("AA:BB:CC:DD:EE:FF", pairing=False)
+        await asyncio.sleep(0.01)
+        assert not watch.done()
+        assert pressed == {"80:e4:da:00:00:01"}
+
+        scanner.advertise("80:E4:DA:00:00:01")
+        found = await asyncio.wait_for(watch, timeout=1)
+
+        assert [device.address for device in found] == ["80:E4:DA:00:00:01"]
 
     async def test_a_button_it_already_knows_does_not_end_it(self) -> None:
         watch = asyncio.create_task(flic_agent.watch_for_buttons(30.0, {"aa:bb:cc:dd:ee:ff"}))
@@ -2259,7 +2308,6 @@ class TestWhenBluetoothFails:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(flic_agent, "FIND_INTERVAL_S", 0.01)
-        monkeypatch.setattr(flic_agent, "FIND_MAX_INTERVAL_S", 10.0)
         agent, _published = make_agent(tmp_path, monkeypatch)
         agent._known_buttons = [button()]
         lookups = 0
@@ -2306,3 +2354,162 @@ class TestWhenBluetoothFails:
         assert len([r for r in records if "scanning is failing" in r]) == 1
         assert len([r for r in records if "works again" in r]) == 1
         await agent._stop(remember=False)
+
+
+class TestComingBackAfterARestart:
+    """A button sleeps until it is pressed, and advertises only for a while after."""
+
+    @pytest.fixture
+    def scanner(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        FakeScanner.instances = []
+        FakeScanner.fail_to_stop = False
+        FakeScanner.fail_to_start = 0
+        module = types.ModuleType("bleak")
+        module.BleakScanner = FakeScanner  # pyright: ignore[reportAttributeAccessIssue]
+        monkeypatch.setitem(sys.modules, "bleak", module)
+
+    async def test_a_link_an_earlier_run_left_open_is_closed_before_listening(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # While it is open the button counts as connected and never advertises.
+        agent, _published = make_agent(tmp_path, monkeypatch)
+        agent._known_buttons = [button()]
+        order: list[str] = []
+
+        async def release(address: str) -> None:
+            order.append(f"release {address}")
+
+        async def hear(_addresses: Collection[str], _timeout: float) -> Any:
+            order.append("listen")
+            await asyncio.sleep(0.01)
+
+        monkeypatch.setattr(flic_agent, "release_link", release)
+        monkeypatch.setattr(flic_agent, "hear_button", hear)
+        agent._watch_all()
+        await until(lambda: len(order) > 3, "a few rounds of the search")
+        await agent.on_stop()
+
+        # Once: later on, an open link is one the library is making.
+        assert order[:3] == ["release AA:BB:CC:DD:EE:FF", "listen", "listen"]
+        assert order.count("release AA:BB:CC:DD:EE:FF") == 1
+
+    async def test_the_search_never_rests_while_a_button_is_away(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Any pause between rounds would be this long, and the test would time out.
+        monkeypatch.setattr(flic_agent, "FIND_INTERVAL_S", 3600.0)
+        agent, _published = make_agent(tmp_path, monkeypatch)
+        agent._known_buttons = [button()]
+        OUT_OF_RANGE.add("AA:BB:CC:DD:EE:FF")
+        rounds = 0
+
+        async def hear(addresses: Collection[str], timeout: float) -> Any:
+            nonlocal rounds
+            rounds += 1
+            return await _hear(addresses, timeout)
+
+        monkeypatch.setattr(flic_agent, "hear_button", hear)
+        agent._watch_all()
+        await until(lambda: rounds > 5, "round after round")
+        OUT_OF_RANGE.clear()
+        client = _client(agent, "kitchen")
+        await until(lambda: client.devices_given, "the button being handed over")
+        await agent.on_stop()
+
+    async def test_the_radio_is_quiet_while_a_button_connects(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(flic_agent, "CONNECT_POLL_S", 0.001)
+        agent, _published = make_agent(tmp_path, monkeypatch)
+        agent._known_buttons = [button(), button("hall", "11:22:33:44:55:66")]
+        OUT_OF_RANGE.add("11:22:33:44:55:66")
+        asked: list[set[str]] = []
+
+        async def hear(addresses: Collection[str], timeout: float) -> Any:
+            asked.append(set(addresses))
+            return await _hear(addresses, timeout)
+
+        monkeypatch.setattr(flic_agent, "hear_button", hear)
+        agent._watch_all()
+        client = _client(agent, "kitchen")
+        await until(lambda: client.devices_given, "the first button being heard")
+        await asyncio.sleep(0.05)
+        assert len(asked) == 1
+
+        client.is_connected = True
+        await until(lambda: len(asked) > 1, "the search going on for the other")
+        assert asked[1] == {"11:22:33:44:55:66"}
+        await agent.on_stop()
+
+    async def test_pairing_does_not_wait_for_the_search_and_starts_it_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent, _published = make_agent(tmp_path, monkeypatch)
+        agent._known_buttons = [button("hall", "11:22:33:44:55:66")]
+        listening = 0
+
+        async def hear(_addresses: Collection[str], _timeout: float) -> Any:
+            nonlocal listening
+            listening += 1
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                listening -= 1
+
+        during: list[int] = []
+
+        async def watch(_timeout: float, _skip: Collection[str], *_more: Any) -> list[Any]:
+            during.append(listening)
+            return [FakeDevice("AA:BB:CC:DD:EE:FF")]
+
+        monkeypatch.setattr(flic_agent, "hear_button", hear)
+        monkeypatch.setattr(flic_agent, "watch_for_buttons", watch)
+        agent._watch_all()
+        await until(lambda: listening, "the search listening")
+
+        reply = await asyncio.wait_for(agent.chat("pair kitchen"), timeout=5)
+
+        assert reply.startswith("Paired 'kitchen'")
+        assert during == [0]
+        await until(lambda: listening, "the search listening again")
+        await agent.on_stop()
+        assert listening == 0
+
+    @pytest.mark.usefixtures("scanner")
+    async def test_a_pressed_button_is_heard_by_its_address_alone(self) -> None:
+        hearing = asyncio.create_task(HEAR_BUTTON({"aa:bb:cc:dd:ee:ff"}, 30.0))
+        scanner = await TestWatchingForAButton._scanner()
+
+        scanner.advertise("11:22:33:44:55:66")
+        await asyncio.sleep(0.01)
+        assert not hearing.done()
+        scanner.advertise("AA:BB:CC:DD:EE:FF", pairing=False)
+
+        assert (await asyncio.wait_for(hearing, timeout=1)).address == "AA:BB:CC:DD:EE:FF"
+        assert scanner.stopped == 1
+
+    @pytest.mark.usefixtures("scanner")
+    async def test_a_scan_the_controller_lost_ends_the_round_and_no_more(self) -> None:
+        # A controller that resets mid-scan makes BlueZ refuse the stop.
+        FakeScanner.fail_to_stop = True
+
+        assert await HEAR_BUTTON({"aa:bb:cc:dd:ee:ff"}, 0.01) is None
+
+    async def test_a_link_that_will_not_close_is_said_and_left(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[str] = []
+
+        async def close(address: str) -> None:
+            asked.append(address)
+            raise OSError("not connected")
+
+        module = types.ModuleType("bleak_retry_connector")
+        module.close_stale_connections_by_address = close  # pyright: ignore[reportAttributeAccessIssue]
+        monkeypatch.setitem(sys.modules, "bleak_retry_connector", module)
+
+        with caplog_at_info() as records:
+            await RELEASE_LINK("AA:BB:CC:DD:EE:FF")
+
+        assert asked == ["AA:BB:CC:DD:EE:FF"]
+        assert any("Could not close an old connection" in record for record in records)

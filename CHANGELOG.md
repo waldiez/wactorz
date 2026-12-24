@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Flic: buttons come back after a restart. The agent looked for a sleeping button only now and then, so the press meant to
+  wake it was often missed; it now listens for as long as one is away. A connection left open by a Wactorz that was
+  killed, which kept the button from being found at all, is closed at the next start.
+- Flic: a pairing that failed kept reconnecting to the button in the background, in the way of the next attempt; it now
+  stops. `pair` says when a button was pressed but not held long enough to pair, and `scan` lists buttons that were only
+  pressed, which it left out.
+
 ## [0.8.3] - 2026-12-23
 
 Wactorz 0.8.3 adds Python 3.15 support, fixes shutdown for generated agents that stop themselves, and keeps dashboard controls accessible on narrow screens.

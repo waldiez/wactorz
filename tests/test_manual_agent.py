@@ -10,6 +10,7 @@ the network or waits.
 """
 
 import asyncio
+import json
 import sys
 import types
 import urllib.parse
@@ -108,6 +109,14 @@ async def _ready(llm: Any = None, *, background: bool = True, notify: bool = Tru
     agent = kind(llm)
     await NS["setup"](agent)
     return agent
+
+
+async def _restart(agent: _Agent) -> _Agent:
+    """Restart from the JSON a node can keep, without any of the running state."""
+    resumed = _Agent()
+    resumed.saved = json.loads(json.dumps(agent.saved))
+    await NS["setup"](resumed)
+    return resumed
 
 
 def _loaded(agent: _Agent, text: str = "To descale, fill the tank. " * 40) -> None:
@@ -629,6 +638,7 @@ class TestRememberingTheManual:
         request = {"action": "load_manual", "device": "Philips EP2200/10"}
         loaded = await NS["handle_task"](first, request)
         assert loaded["success"] is True
+        await NS["handle_task"](first, {**request, "device": "Bosch WAT28371"})
         failed = await NS["handle_task"](
             first, {**request, "device": "Other 9000", "url": "https://a.example/missing.pdf"}
         )
@@ -645,10 +655,11 @@ class TestRememberingTheManual:
         status = await NS["handle_task"](resumed, {"action": "status"})
         assert (status["status"], status["device"], status["url"], status["pages"]) == (
             "loaded",
-            "Philips EP2200/10",
+            "Bosch WAT28371",
             url,
             1,
         )
+        assert await NS["handle_task"](resumed, request) == loaded
         llm = _Llm(
             "Fill the tank.",
             '{"tool": "load_manual", "device": "Philips EP2200/10"}',
@@ -668,6 +679,11 @@ class TestRememberingTheManual:
         await actor._save_persistent_state()
         _, cleared = await restart()
         assert (await NS["handle_task"](cleared, {"action": "status"}))["status"] == "idle"
+        assert (await NS["handle_task"](cleared, {**request, "device": "Bosch WAT28371"}))[
+            "url"
+        ] == url
+        assert "philips ep2200/10" not in cleared.state["url_cache"]
+        assert cleared.state["url_cache"]["bosch wat28371"] == [url]
 
     async def test_clear_wins_over_a_load_already_in_progress(
         self, search: list[str], monkeypatch: pytest.MonkeyPatch
@@ -718,6 +734,17 @@ class TestRememberingTheManual:
         result = await NS["handle_task"](agent, request)
         assert result["url"] == second_url
 
+    @pytest.mark.parametrize("letter", ["α", "Ж", "水"])
+    async def test_a_manual_that_fits_in_utf8_survives_restart(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch, letter: str
+    ) -> None:
+        _found("https://a.example/m.pdf")
+        agent = await _ready()
+        monkeypatch.setitem(NS, "_extract_text", lambda *_args: (letter * 180_000, 60))
+        result = await NS["handle_task"](agent, {"action": "load_manual", "device": "Bosch"})
+        assert result["saved"] is True
+        assert (await _restart(agent)).state["manual_text"] == letter * 180_000
+
     async def test_an_oversized_manual_stays_available_until_restart(
         self, search: list[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -726,13 +753,162 @@ class TestRememberingTheManual:
         await NS["handle_task"](agent, {"action": "load_manual", "device": "First 100"})
         assert agent.recall("last_manual") is not None
 
-        monkeypatch.setitem(NS, "_MAX_SAVED_MANUAL_BYTES", 200)
+        monkeypatch.setitem(NS, "_MAX_SAVED_MANUAL_BYTES", 250)
         monkeypatch.setitem(NS, "_extract_text", lambda *_args: ("é" * 100, 1))
         result = await NS["handle_task"](agent, {"action": "load_manual", "device": "Second 200"})
 
         assert result["success"] is True
         assert result["chars"] == 100
-        assert agent.recall("last_manual") is None
+        assert result["saved"] is False
+        assert "not saved" in result["result"]
+        assert any("not saved" in line for line in agent.logs)
+        assert agent.state["manual_text"] == "é" * 100
+        assert (await NS["handle_task"](agent, "status"))["saved"] is False
+        assert (await NS["handle_task"](agent, "load the manual for Second 200")) == result
+        resumed = await _restart(agent)
+        assert resumed.state["manual_device"] == "First 100"
+        assert resumed.state["manual_text"] == "Descaling: fill the tank."
+
+    async def test_a_background_load_reports_when_the_text_is_only_in_memory(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _found("https://a.example/m.pdf")
+        agent = await _ready()
+        monkeypatch.setitem(NS, "_MAX_SAVED_MANUAL_BYTES", 1)
+        await NS["handle_task"](agent, "load the manual for Bosch")
+        await agent.finish_background()
+        assert "not saved" in agent.notified[0]
+        assert (await _restart(agent)).state["manual_text"] is None
+
+    async def test_the_ten_most_recent_models_survive_in_order(self, search: list[str]) -> None:
+        agent = await _ready()
+        for i in range(10):
+            url = f"https://a.example/{i}.pdf"
+            _found(url)
+            await NS["handle_task"](
+                agent, {"action": "load_manual", "device": f"M {i}", "url": url}
+            )
+        resumed = await _restart(agent)
+        request = {"action": "load_manual", "device": "m   0"}
+        assert (await NS["handle_task"](resumed, request))["device"] == "M 0"
+        assert (await _restart(resumed)).state["manual_device"] == "M 0"
+        _found("https://a.example/10.pdf")
+        await NS["handle_task"](
+            resumed, {"action": "load_manual", "device": "M 10", "url": "https://a.example/10.pdf"}
+        )
+        resumed = await _restart(resumed)
+        search.clear()
+        for number in [0, *range(2, 11)]:
+            hit = await NS["handle_task"](resumed, {**request, "device": f"M {number}"})
+            assert hit["url"] == f"https://a.example/{number}.pdf"
+        assert "m 1" not in resumed.state["url_cache"]
+        assert "error" in await NS["handle_task"](resumed, {**request, "device": "M 1"})
+
+    async def test_a_manual_evicted_for_migration_can_still_use_its_url(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent = await _ready()
+        monkeypatch.setitem(NS, "_MAX_CACHE_WIRE_BYTES", 1_000)
+        monkeypatch.setitem(NS, "_extract_text", lambda *_args: ("Ж" * 100, 1))
+        for model in ("Bosch", "Philips"):
+            url = f"https://a.example/{model}.pdf"
+            _found(url)
+            await NS["handle_task"](agent, {"action": "load_manual", "device": model, "url": url})
+        resumed = await _restart(agent)
+        assert resumed.state["manual_device"] == "Philips"
+        assert "bosch" not in resumed.state["saved_manuals"]
+        search.clear()
+        result = await NS["handle_task"](resumed, {"action": "load_manual", "device": "Bosch"})
+        assert result["url"] == "https://a.example/Bosch.pdf"
+
+    async def test_a_write_failure_is_visible_and_keeps_the_previous_save(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _found("https://a.example/m.pdf")
+        agent = await _ready()
+        request = {"action": "load_manual", "device": "Bosch"}
+        original = await NS["handle_task"](agent, request)
+
+        def fail_save(*_args: Any) -> NoReturn:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(agent, "persist", fail_save)
+        reply = await NS["handle_task"](agent, {**request, "device": "Philips"})
+        assert reply["saved"] is False
+        assert "not saved" in reply["result"]
+        assert any("not saved" in line for line in agent.logs)
+        assert await NS["handle_task"](await _restart(agent), request) == original
+
+    @pytest.mark.parametrize(
+        ("message", "decision"),
+        [
+            ("refresh the manual", None),
+            ("redownload the manual for Bosch", None),
+            ("get me a new edition", '{"tool":"load_manual","device":"Bosch","refresh":true}'),
+        ],
+    )
+    async def test_chat_refresh_downloads_a_new_copy_in_the_background(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch, message: str, decision: str | None
+    ) -> None:
+        _found("https://a.example/m.pdf")
+        agent = await _ready(_Llm(decision) if decision else None)
+        await NS["handle_task"](agent, {"action": "load_manual", "device": "Bosch"})
+        monkeypatch.setitem(NS, "_extract_text", lambda *_args: ("A new edition", 2))
+        assert (await NS["handle_task"](agent, message))["status"] == "loading"
+        await agent.finish_background()
+        assert agent.state["manual_text"] == "A new edition"
+        assert agent.state["manual_device"] == "Bosch"
+        assert (await _restart(agent)).state["manual_text"] == "A new edition"
+
+    async def test_refresh_retries_known_addresses_before_search_and_updates_the_text(
+        self, search: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent = await _ready()
+        first, second = "https://a.example/m.pdf", "https://b.example/m.pdf"
+        _found(first, second)
+        request = {"action": "load_manual", "device": "Bosch"}
+        for url in (first, second):
+            await NS["handle_task"](agent, {**request, "url": url})
+        agent = await _restart(agent)
+        assert agent.state["url_cache"]["bosch"] == [second, first]
+        calls: list[str] = []
+
+        async def download(_agent: Any, url: str) -> bytes:
+            calls.append(url)
+            return PDF if url == first else b""
+
+        def unexpected(*_args: Any) -> NoReturn:
+            pytest.fail("A working address is enough to get a new copy")
+
+        monkeypatch.setitem(NS, "_find_manual_candidates", unexpected)
+        monkeypatch.setitem(NS, "_download_pdf", download)
+        monkeypatch.setitem(NS, "_extract_text", lambda *_args: ("New edition", 2))
+        assert (await NS["handle_task"](agent, {**request, "refresh": False}))["url"] == second
+        assert calls == []
+        result = await NS["handle_task"](agent, {"action": "load_manual", "refresh": True})
+        assert result["preview"] == "New edition"
+        assert calls == [second, first]
+        resumed = await _restart(agent)
+        assert resumed.state["manual_text"] == "New edition"
+        assert resumed.state["url_cache"]["bosch"] == [first, second]
+
+    async def test_failed_refresh_leaves_the_saved_manual_usable(self, search: list[str]) -> None:
+        url = "https://a.example/m.pdf"
+        _found(url)
+        agent = await _ready()
+        request = {"action": "load_manual", "device": "Bosch"}
+        original = await NS["handle_task"](agent, request)
+        _AsyncClient.files.pop(url)
+        assert "error" in await NS["handle_task"](agent, {**request, "force": True})
+        assert await NS["handle_task"](await _restart(agent), request) == original
+
+    async def test_the_single_record_from_an_earlier_agent_still_loads(self) -> None:
+        agent = _Agent()
+        _loaded(agent)
+        agent.persist("last_manual", agent.state.copy())
+        resumed = await _restart(agent)
+        assert resumed.state["manual_device"] == "Philips 2200"
+        assert resumed.state["url_cache"] == {"philips 2200": ["https://m.example/a.pdf"]}
 
     async def test_an_incomplete_record_is_ignored(self) -> None:
         agent = _Agent()

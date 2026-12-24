@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The manual agent remembers up to ten models across restarts.** Load a saved model by name to switch back without searching or downloading. Say `refresh the manual` to fetch a new copy, or use `clear` to forget just the active model. The agent measures each manual in UTF-8 bytes and tells you when it can keep the text only for this session. The last saved manual is still there after a restart.
+
 ## [0.8.3] - 2026-12-23
 
 Wactorz 0.8.3 adds Python 3.15 support, fixes shutdown for generated agents that stop themselves, and keeps dashboard controls accessible on narrow screens.
@@ -72,8 +76,6 @@ Wactorz 0.8.2 adds dashboard themes, version history and rollback for generated 
 - **A scheduled agent's manual trigger fires at once, and does not move the schedule.** `{"action": "trigger"}` publishes the fire (marked `manual`) before it replies "Manual trigger fired"; an interval still counts from the schedule's own last fire, as the trigger's description always said.
 
 ### Fixed
-
-- **The manual agent remembers its last manual after a restart.** It saves the extracted text and source, so questions and repeat loads for the same model can use the manual straight away. Giving a URL loads that address, and `clear` forgets the saved manual.
 
 - **The drift agent says when a window holds nothing, raises a shift once, and keeps two sources' episodes apart.** A `reference` window given at spawn without a `source`, on a `drift` agent spawned without one so that it reads the source its served version names, was read from no source at all: every check read zero reference rows, no drift was measured, and nothing said so. Such a window is now of the source the check resolved. Any window that holds no rows is said once on the feed, and at every such check in `notes`, in the `check` task's reply and in `status`. A `check` task that overlapped the scheduled check could raise the same episode twice, with two observations and two messages on `models/<name>/drift`, so a retrain rule could fire twice; one check now runs at a time, and the second waits. An episode was keyed by test and column alone, so an input column named as the score column is (`score` by default) shared its episode with the model's scores: one could settle the other, or keep it from being raised. `Reading.key`, the keys `raised_episodes` returns and the entries of `status`'s `raised` now carry the source, and `observation_id` takes it as `source=`. Episodes already in the graph are read back with their source, so nothing is raised again after upgrading.
 

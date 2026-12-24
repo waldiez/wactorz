@@ -3,6 +3,7 @@
 
 import logging
 from collections.abc import AsyncIterator
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
@@ -10,7 +11,7 @@ if TYPE_CHECKING:
     # SDK's own parameter types are attached here, at the one call that needs them.
     from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolUnionParam
 
-from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
+from ..base import ClientProvider, ToolCall, ToolCompletion, _temp_params
 from ..openai_shape import (
     MAX_COMPLETION_TOKENS,
     REASONING_EFFORT,
@@ -41,7 +42,7 @@ DEFAULT_MAX_TOKENS = 16384
 _DROPPABLE = (TEMPERATURE, REASONING_EFFORT, TEMPLATE_THINKING, MAX_COMPLETION_TOKENS, STREAM_USAGE)
 
 
-class OpenAIProvider(LLMProvider):
+class OpenAIProvider(ClientProvider):
     """OpenAI's Chat Completions API, through the ``openai`` package, or any server that speaks
     it at ``base_url``.
     """
@@ -60,10 +61,16 @@ class OpenAIProvider(LLMProvider):
         # configured one for the same reason: left to the SDK's default, a
         # setting of "no limit" would still be cut off at the SDK's.
         timeout = attempt_timeout()
-        self.client: Any = (
-            openai.AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0, timeout=timeout)
+        self._keep_client(
+            partial(
+                openai.AsyncOpenAI,
+                api_key=api_key,
+                base_url=base_url,
+                max_retries=0,
+                timeout=timeout,
+            )
             if base_url
-            else openai.AsyncOpenAI(api_key=api_key, max_retries=0, timeout=timeout)
+            else partial(openai.AsyncOpenAI, api_key=api_key, max_retries=0, timeout=timeout)
         )
         self.model = model
         self.base_url: str | None = base_url or None

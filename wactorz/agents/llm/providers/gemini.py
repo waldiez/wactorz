@@ -5,10 +5,11 @@ import asyncio
 import logging
 import queue
 from collections.abc import AsyncIterator
+from functools import partial
 from typing import Any
 
 from ..attachments import UNREADABLE
-from ..base import LLMProvider, ToolCall, ToolCompletion, _temp_params
+from ..base import ClientProvider, ToolCall, ToolCompletion, _temp_params
 from ..pricing import calc_cost, served_as
 from ..refusals import Droppable, drop_refused, leave_out_learned, refuses_field, send_dropping
 
@@ -152,7 +153,7 @@ def _gemini_parts(blocks: list[Any]) -> list[dict[str, Any]]:
     return parts
 
 
-class GeminiProvider(LLMProvider):
+class GeminiProvider(ClientProvider):
     """Google Gemini via the official google-genai SDK.
     Install: pip install google-genai
 
@@ -176,8 +177,19 @@ class GeminiProvider(LLMProvider):
         from google.genai import types as genai_types  # optional dependency: the `google` extra
 
         self.model_name = model
-        self.client: genai.Client = genai.Client(api_key=api_key) if api_key else genai.Client()
+        self._keep_client(partial(genai.Client, api_key=api_key) if api_key else genai.Client)
         self._types = genai_types
+
+    async def _close_client(self, client: Any) -> None:
+        """Close both halves: streaming goes through the sync client, the rest through ``aio``.
+
+        A stream still arriving is read in a thread, and ends when its next data does.
+        An SDK too old to have either method closes its connections when dropped.
+        """
+        if hasattr(client, "close"):
+            client.close()
+        if hasattr(client.aio, "aclose"):
+            await client.aio.aclose()
 
     def _thinking(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """``thinking_config`` for a request that asks for no reasoning, else nothing."""

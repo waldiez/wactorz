@@ -141,7 +141,8 @@ class ProviderAbstractionTest(unittest.TestCase):
     def test_openai_backend_posts_named_wav(self) -> None:
         create = mock.AsyncMock(return_value=types.SimpleNamespace(text=" hosted words "))
         client = types.SimpleNamespace(
-            audio=types.SimpleNamespace(transcriptions=types.SimpleNamespace(create=create))
+            audio=types.SimpleNamespace(transcriptions=types.SimpleNamespace(create=create)),
+            close=mock.AsyncMock(),
         )
         module = types.SimpleNamespace(AsyncOpenAI=mock.Mock(return_value=client))
         config = reachy_stt.STTConfig("openai", "whisper-1", "en")
@@ -152,6 +153,7 @@ class ProviderAbstractionTest(unittest.TestCase):
             text = asyncio.run(reachy_stt.OpenAIBackend().transcribe(b"RIFFmock", config))
 
         self.assertEqual(text, "hosted words")
+        client.close.assert_awaited_once_with()
         # Bounded by the same setting as every hosted backend.
         module.AsyncOpenAI.assert_called_once_with(api_key="test-only", timeout=60.0)
         kwargs = create.await_args_list[-1].kwargs

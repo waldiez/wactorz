@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The manual agent remembers up to ten models across restarts.** Load a saved model by name to switch back without searching or downloading. Say `refresh the manual` to fetch a new copy, or use `clear` to forget just the active model. The agent measures each manual in UTF-8 bytes and tells you when it can keep the text only for this session. The last saved manual is still there after a restart.
+
 ### Fixed
 
 - The OpenAI, Anthropic, NIM and Gemini providers close their connections when they are closed. They kept them open, and

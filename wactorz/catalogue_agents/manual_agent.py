@@ -189,6 +189,18 @@ class _Manual(TypedDict):
     manual_text: str
 
 
+def _manual_record(manual: _Manual) -> dict[str, Any]:
+    """Keep the text readable unless escaped JSON would take more room than Base64."""
+    record: dict[str, Any] = dict(manual)
+    text = manual["manual_text"]
+    if not text.isascii():
+        packed = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        if encoded_size({"manual_text_b64": packed}) < encoded_size({"manual_text": text}):
+            del record["manual_text"]
+            record["manual_text_b64"] = packed
+    return record
+
+
 def _read_manual(value: Any) -> _Manual | None:
     if not isinstance(value, dict):
         return None
@@ -196,6 +208,14 @@ def _read_manual(value: Any) -> _Manual | None:
     url = value.get("manual_url")
     pages = value.get("manual_pages")
     text = value.get("manual_text")
+    packed = value.get("manual_text_b64")
+    if text is None and isinstance(packed, str):
+        if len(packed) > 4 * ((_MAX_SAVED_MANUAL_BYTES + 2) // 3):
+            return None
+        try:
+            text = base64.b64decode(packed, validate=True).decode("utf-8")
+        except ValueError:
+            return None
     if (
         isinstance(device, str)
         and device
@@ -257,7 +277,7 @@ async def _restore_manual(agent: AgentAPI) -> None:
     async with _manual_lock(agent):
         if "saved_manuals" not in agent.state:
             saved = await asyncio.to_thread(agent.recall, _LAST_MANUAL)
-            manuals, urls, active = _read_cache(saved)
+            manuals, urls, active = await asyncio.to_thread(_read_cache, saved)
             agent.state.update(saved_manuals=manuals, url_cache=urls, saved_device=active)
             _set_active_manual(agent, manuals.get(active) if active else None)
 
@@ -291,10 +311,11 @@ def _persist_manual(
             if len(manuals) > _MAX_SAVED_MANUALS:
                 del manuals[next(iter(manuals))]
 
-    record = {"manuals": list(manuals.values()), "url_cache": urls, "active": active}
+    records = [_manual_record(entry) for entry in manuals.values()]
+    record = {"manuals": records, "url_cache": urls, "active": active}
     while len(manuals) > 1 and encoded_size(record) > _MAX_CACHE_WIRE_BYTES:
         del manuals[next(iter(manuals))]
-        record["manuals"] = list(manuals.values())
+        records.pop(0)
     agent.persist(_LAST_MANUAL, record if manuals or urls else None)
     return active, warning
 

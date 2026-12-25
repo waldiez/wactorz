@@ -33,9 +33,11 @@ by name, and the agent starts idle if you restart it just after clearing.
 Each saved record can hold up to 1 MiB of UTF-8 JSON, including the source and
 page count. If a manual is too large, the reply and the agent log say so. You
 can ask about it in this session, and the previous save survives a restart.
-The cache drops the least recently used text first when it reaches the model
-limit or the 7 MiB budget for migration. It remembers up to five working
-addresses per model for the ten most recent models.
+The agent stores the text as UTF-8 in Base64 when that takes less space than
+escaped JSON. Ten Greek manuals of 180,000 characters each fit this way. When
+the cache reaches the model limit or the 7 MiB migration budget, it drops the
+least recently used text first. It keeps up to five working addresses per model
+for the ten most recent models.
 
 An agent spawned from an earlier recipe needs the updated program to enable this.
 

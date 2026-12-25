@@ -25,6 +25,7 @@ import pytest
 from tests.programs import program_namespace
 from wactorz.agents.dynamic.agent import DynamicAgent
 from wactorz.agents.dynamic.api import AgentAPI
+from wactorz.core.state_snapshot import encoded_size
 from wactorz.node.agent import NodeAgent
 from wactorz.node.runner import NodeRunner
 
@@ -616,25 +617,26 @@ class TestLoading:
         assert result["url"] == "https://given.example/m.pdf"
 
 
+async def _start_manual_agent(tmp_path: Path, on_node: bool) -> tuple[DynamicAgent, AgentAPI]:
+    if on_node:
+        runner = NodeRunner("localhost", 1883, "manual-node", state_dir=str(tmp_path))
+        actor = NodeAgent({"name": "manual-agent"}, runner)
+    else:
+        actor = DynamicAgent(name="manual-agent", code="", persistence_dir=str(tmp_path))
+    await actor._load_persistent_state()
+    api = AgentAPI(actor)
+    await NS["setup"](api)
+    return actor, api
+
+
 class TestRememberingTheManual:
     @pytest.mark.parametrize("on_node", [False, True], ids=["main", "node"])
     async def test_a_fresh_agent_can_use_and_forget_its_last_manual(
         self, tmp_path: Path, search: list[str], monkeypatch: pytest.MonkeyPatch, on_node: bool
     ) -> None:
-        async def restart() -> tuple[DynamicAgent, AgentAPI]:
-            if on_node:
-                runner = NodeRunner("localhost", 1883, "manual-node", state_dir=str(tmp_path))
-                actor = NodeAgent({"name": "manual-agent"}, runner)
-            else:
-                actor = DynamicAgent(name="manual-agent", code="", persistence_dir=str(tmp_path))
-            await actor._load_persistent_state()
-            api = AgentAPI(actor)
-            await NS["setup"](api)
-            return actor, api
-
         url = "https://a.example/m.pdf"
         _found(url)
-        first_actor, first = await restart()
+        first_actor, first = await _start_manual_agent(tmp_path, on_node)
         request = {"action": "load_manual", "device": "Philips EP2200/10"}
         loaded = await NS["handle_task"](first, request)
         assert loaded["success"] is True
@@ -651,7 +653,7 @@ class TestRememberingTheManual:
         for name in ("_find_manual_candidates", "_download_pdf", "_extract_text"):
             monkeypatch.setitem(NS, name, unexpected)
 
-        actor, resumed = await restart()
+        actor, resumed = await _start_manual_agent(tmp_path, on_node)
         status = await NS["handle_task"](resumed, {"action": "status"})
         assert (status["status"], status["device"], status["url"], status["pages"]) == (
             "loaded",
@@ -677,7 +679,7 @@ class TestRememberingTheManual:
         assert await NS["handle_task"](resumed, "load the manual for philips  ep2200/10") == loaded
         assert (await NS["handle_task"](resumed, {"action": "clear"}))["status"] == "cleared"
         await actor._save_persistent_state()
-        _, cleared = await restart()
+        _, cleared = await _start_manual_agent(tmp_path, on_node)
         assert (await NS["handle_task"](cleared, {"action": "status"}))["status"] == "idle"
         assert (await NS["handle_task"](cleared, {**request, "device": "Bosch WAT28371"}))[
             "url"
@@ -745,6 +747,40 @@ class TestRememberingTheManual:
         assert result["saved"] is True
         assert (await _restart(agent)).state["manual_text"] == letter * 180_000
 
+    @pytest.mark.parametrize("on_node", [False, True], ids=["main", "node"])
+    async def test_ten_greek_manuals_survive_restart_without_network(
+        self, tmp_path: Path, search: list[str], monkeypatch: pytest.MonkeyPatch, on_node: bool
+    ) -> None:
+        actor, agent = await _start_manual_agent(tmp_path, on_node)
+        texts = [("Οδηγίες χρήσης " + letter * 180_000)[:180_000] for letter in "αβγδεζηθικ"]
+        copies = iter(texts)
+        monkeypatch.setitem(NS, "_extract_text", lambda *_args: (next(copies), 60))
+        for i in range(10):
+            url = f"https://a.example/{i}.pdf"
+            _found(url)
+            result = await NS["handle_task"](
+                agent, {"action": "load_manual", "device": f"Model {i}", "url": url}
+            )
+            assert result["saved"] is True
+        snapshot = {"last_manual": agent.recall("last_manual")}
+        assert encoded_size(snapshot) <= NS["_MAX_CACHE_WIRE_BYTES"]
+        await actor._save_persistent_state()
+
+        def unexpected(*_args: Any) -> NoReturn:
+            pytest.fail("A saved Greek manual should work offline without parsing a PDF")
+
+        for name in ("_find_manual_candidates", "_download_pdf", "_extract_text"):
+            monkeypatch.setitem(NS, name, unexpected)
+        _, resumed = await _start_manual_agent(tmp_path, on_node)
+        assert resumed.state["manual_device"] == "Model 9"
+        assert len(resumed.state["saved_manuals"]) == 10
+        for i, original in enumerate(texts):
+            hit = await NS["handle_task"](
+                resumed, {"action": "load_manual", "device": f"Model {i}"}
+            )
+            assert (hit["url"], hit["pages"]) == (f"https://a.example/{i}.pdf", 60)
+            assert resumed.state["manual_text"] == original
+
     async def test_an_oversized_manual_stays_available_until_restart(
         self, search: list[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -809,7 +845,7 @@ class TestRememberingTheManual:
     ) -> None:
         agent = await _ready()
         monkeypatch.setitem(NS, "_MAX_CACHE_WIRE_BYTES", 1_000)
-        monkeypatch.setitem(NS, "_extract_text", lambda *_args: ("Ж" * 100, 1))
+        monkeypatch.setitem(NS, "_extract_text", lambda *_args: ("A" * 600, 1))
         for model in ("Bosch", "Philips"):
             url = f"https://a.example/{model}.pdf"
             _found(url)
@@ -909,6 +945,19 @@ class TestRememberingTheManual:
         resumed = await _restart(agent)
         assert resumed.state["manual_device"] == "Philips 2200"
         assert resumed.state["url_cache"] == {"philips 2200": ["https://m.example/a.pdf"]}
+
+    @pytest.mark.parametrize("invalid", ["invalid!", "/w=="])
+    async def test_bad_encoded_text_does_not_hide_a_working_manual(self, invalid: str) -> None:
+        agent = _Agent()
+        _loaded(agent)
+        bad = {**agent.state, "manual_device": "Broken", "manual_text_b64": invalid}
+        del bad["manual_text"]
+        agent.persist(
+            "last_manual", {"manuals": [bad, agent.state.copy()], "active": "philips 2200"}
+        )
+        resumed = await _restart(agent)
+        assert list(resumed.state["saved_manuals"]) == ["philips 2200"]
+        assert resumed.state["manual_text"] == agent.state["manual_text"]
 
     async def test_an_incomplete_record_is_ignored(self) -> None:
         agent = _Agent()

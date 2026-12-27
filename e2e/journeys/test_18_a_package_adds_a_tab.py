@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from harness import backend, browser, guard, waiting
+from harness import backend, browser, waiting
 from playwright.sync_api import Locator
 
 DISTRIBUTION = "acme-panel"
@@ -76,22 +76,15 @@ def site_fixture(app: backend.Backend) -> Path:
 
 
 @pytest.fixture(scope="module", name="listed")
-def listed_fixture(app: backend.Backend, site: Path) -> Iterator[None]:
-    app.restart(extra={"PYTHONPATH": str(site), "WACTORZ_EXTENSIONS": DISTRIBUTION})
+def listed_fixture(
+    app: backend.Backend, site: Path, dashboard: browser.Dashboard
+) -> Iterator[None]:
+    dashboard.restart_and_reconnect(
+        app, extra={"PYTHONPATH": str(site), "WACTORZ_EXTENSIONS": DISTRIBUTION}
+    )
     yield
     # The journeys after this one see the install as it was.
-    app.restart()
-
-
-def _signed_in_again(dashboard: browser.Dashboard, unexpected: guard.Guard) -> None:
-    # While there is no server the page asks for it and is refused, which the
-    # browser reports on its console.
-    unexpected.allow_on_the_page(r"ERR_CONNECTION_REFUSED")
-    waiting.until(
-        lambda: not dashboard.at_sign_in and dashboard.connection() == "● live",
-        what="the page to be fed again",
-        timeout=60.0,
-    )
+    dashboard.restart_and_reconnect(app)
 
 
 def _tab(dashboard: browser.Dashboard) -> Locator:
@@ -100,10 +93,7 @@ def _tab(dashboard: browser.Dashboard) -> Locator:
 
 
 @pytest.mark.usefixtures("listed")
-def test_a_listed_package_opens_its_tab_with_what_it_serves(
-    dashboard: browser.Dashboard, unexpected: guard.Guard
-) -> None:
-    _signed_in_again(dashboard, unexpected)
+def test_a_listed_package_opens_its_tab_with_what_it_serves(dashboard: browser.Dashboard) -> None:
     dashboard.reload()
 
     _tab(dashboard).first.click()
@@ -147,12 +137,11 @@ def test_another_view_ends_it(dashboard: browser.Dashboard) -> None:
 
 
 def test_a_package_left_out_has_no_tab(
-    app: backend.Backend, site: Path, dashboard: browser.Dashboard, unexpected: guard.Guard
+    app: backend.Backend, site: Path, dashboard: browser.Dashboard
 ) -> None:
-    app.restart(extra={"PYTHONPATH": str(site)})
-    _signed_in_again(dashboard, unexpected)
+    dashboard.restart_and_reconnect(app, extra={"PYTHONPATH": str(site)})
     dashboard.reload()
 
     assert _tab(dashboard).count() == 0
     assert app.rest.raw("GET", "/api/ext/acme/panel.js").status == 404
-    app.restart()
+    dashboard.restart_and_reconnect(app)

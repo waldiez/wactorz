@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from harness import backend, browser, guard, waiting
+from harness import backend, browser, waiting
 from playwright.sync_api import Locator
 
 DISTRIBUTION = "acme-wiring"
@@ -78,31 +78,11 @@ def site_fixture(app: backend.Backend) -> Path:
 def installed_fixture(
     app: backend.Backend, site: Path, dashboard: browser.Dashboard
 ) -> Iterator[None]:
-    app.restart(extra={"PYTHONPATH": str(site), "WACTORZ_EXTENSIONS": DISTRIBUTION})
+    dashboard.restart_and_reconnect(
+        app, extra={"PYTHONPATH": str(site), "WACTORZ_EXTENSIONS": DISTRIBUTION}
+    )
     yield
-    # The journeys after this one see the install as it was, and the page fed
-    # again: what it reported while there was no server is this restart's doing,
-    # and the next journey's guard would otherwise count it as its own.
-    app.restart()
-    waiting.until(
-        lambda: not dashboard.at_sign_in and dashboard.connection() == "● live",
-        what="the page to be fed again after the install was put back",
-        timeout=60.0,
-    )
-    dashboard.page_errors[:] = [
-        e for e in dashboard.page_errors if "ERR_CONNECTION_REFUSED" not in e
-    ]
-
-
-def _signed_in_again(dashboard: browser.Dashboard, unexpected: guard.Guard) -> None:
-    # While there is no server the page asks for it and is refused, which the
-    # browser reports on its console.
-    unexpected.allow_on_the_page(r"ERR_CONNECTION_REFUSED")
-    waiting.until(
-        lambda: not dashboard.at_sign_in and dashboard.connection() == "● live",
-        what="the page to be fed again",
-        timeout=60.0,
-    )
+    dashboard.restart_and_reconnect(app)
 
 
 def _view(dashboard: browser.Dashboard) -> Locator:
@@ -161,10 +141,7 @@ def _overlapping(dashboard: browser.Dashboard) -> list[str]:
 
 
 @pytest.mark.usefixtures("installed")
-def test_two_agents_are_joined_by_their_topic(
-    dashboard: browser.Dashboard, unexpected: guard.Guard
-) -> None:
-    _signed_in_again(dashboard, unexpected)
+def test_two_agents_are_joined_by_their_topic(dashboard: browser.Dashboard) -> None:
     dashboard.reload()
     _opened(dashboard)
 

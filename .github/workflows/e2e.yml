@@ -5,7 +5,8 @@ name: End to end
 # and a browser. It takes minutes and needs Docker and a browser, so it runs
 # nightly and on request, not on every push. See e2e/README.md.
 on:
-  # Nightly. GitHub runs a schedule on the default branch only.
+  # Nightly, on main and on dev. GitHub reads a schedule from the default branch
+  # only, so the copy of this file on main is the one that decides.
   schedule:
     - cron: "43 3 * * *"
   workflow_dispatch:
@@ -15,12 +16,19 @@ permissions:
 
 jobs:
   e2e:
-    name: Journeys
+    name: Journeys (${{ matrix.ref || github.ref_name }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      # What fails on one branch says nothing about the other.
+      fail-fast: false
+      matrix:
+        # Empty for a run on request: the branch it was asked for.
+        ref: ${{ fromJSON(github.event_name == 'schedule' && '["main", "dev"]' || '[""]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.ref }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-uv
@@ -55,6 +63,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-run
+          name: e2e-run-${{ matrix.ref || 'requested' }}
           path: e2e/out
           if-no-files-found: ignore

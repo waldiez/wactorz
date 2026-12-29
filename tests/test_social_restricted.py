@@ -71,7 +71,8 @@ def make_main(*, intent="OTHER", chat_response="hello", agents=()) -> "_StubbedM
 
     m._handle_actuate_intent = _actuate  # pyright: ignore[reportAttributeAccessIssue]
 
-    async def _delegate_task(_name, _text, timeout=0) -> dict[str, str]:
+    async def _delegate_task(_name, task, timeout=0) -> dict[str, str]:
+        m.calls["asked"] = task
         return {"result": "home-assistant says ok"}
 
     m.delegation.delegate_task = _delegate_task  # pyright: ignore[reportAttributeAccessIssue]
@@ -239,6 +240,8 @@ def test_ha_intent_allowed() -> None:
     m = make_main(intent="HA")
     out = run(m.process_user_input_restricted("is the garage door closed?"))
     assert "home-assistant says ok" in out
+    # Told so, since the agent reads the text again and could find a delete in it.
+    assert m.calls["asked"] == {"text": "is the garage door closed?", "restricted": True}
 
 
 def test_plain_conversation_allowed() -> None:

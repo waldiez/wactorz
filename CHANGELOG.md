@@ -7,6 +7,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Home Assistant: "lights" with a room named means the lights in that room. It took every light in the home.
+- Home Assistant: lowering blinds or turning up the heating or the TV no longer changes a light instead, and the second
+  half of "turn off the kitchen light and lock the front door" is no longer dropped with a "Done".
+- Home Assistant: a colour goes only to lights that have colours, and the reply names those that do not. In a
+  request for several lights, each is given the colour asked of it, and not that of another. A light called
+  "Red Lamp" is no longer painted red when it is switched on, or switched on again when it is switched off.
+- Home Assistant: disabling an automation switches it off and keeps it. It was deleted. Enabling one works too, and
+  deleting one shows its configuration, so that it can be created again.
+- Home Assistant: requests from social channels and from Reachy Mini can no longer create, change or delete automations,
+  and Reachy Mini controls the same everyday devices as those channels. Use the dashboard for the rest.
 - One agent that fails to start no longer stops Wactorz from starting. It is logged and tried again while the others run,
   and one still starting after a minute no longer holds the others up. Main failing to start still ends the startup.
 - Stopping Wactorz lets every agent finish its cleanup and save. The stop request was repeated into the shutdown and could

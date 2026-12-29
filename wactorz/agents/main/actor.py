@@ -1020,7 +1020,7 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
             return note_prefix + response
 
         if intent == "HA":
-            response = await self.delegation.ask_home_assistant(text)
+            response = await self.delegation.ask_home_assistant(text, restricted=True)
             await self._record_external_exchange(text, response, ts_user=ts_user)
             return note_prefix + response
 

@@ -838,7 +838,7 @@ class HomeAssistantAgentEntrypointDispatchTest(unittest.IsolatedAsyncioTestCase)
         await agent.handle_message(
             Message(MessageType.TASK, "sender", {"text": "list", "_task_id": "t-1"})
         )
-        agent._process.assert_awaited_once_with("list")
+        agent._process.assert_awaited_once_with("list", restricted=False)
         sent_payload = agent.send.await_args_list[-1].args[2]
         self.assertEqual(sent_payload["task"], "list")
         self.assertEqual(sent_payload["_task_id"], "t-1")

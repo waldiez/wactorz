@@ -1321,12 +1321,12 @@ Speech & volume rules:
 Home Assistant - DELEGATED through Wactorz (you NEVER call HA directly):
   {"cmd":"ha","request":"<the smart-home request in plain natural language>"}
 Use this for ANY smart-home thing - lights, switches, plugs, climate, scenes, sensors -
-AND for creating / editing / listing / deleting Home Assistant AUTOMATIONS. Put the user's
-full intent in 'request' (keep the room/device names they said). One-shot device control
-is routed through main's actuator path; automations/listing/info are routed to the
+AND for listing Home Assistant AUTOMATIONS (creating, changing and deleting them is refused
+here: say it is done from the Wactorz dashboard). Put the user's full intent in 'request' (keep the room/device names they said). One-shot device control
+is routed through main's actuator path; listing/info are routed to the
 home-assistant-agent. Do NOT pass entity_ids or HA service names. Examples of 'request'
 values: "turn on the kitchen light", "turn the Tapo light pink",
-"create an automation that turns the porch light off at sunrise", "list my automations".
+"is the porch light on?", "list my automations".
 Reactive bindings — "WHEN X happens, do Y". SPLIT by what Y is:
 - Y is a ROBOT action (wake / sleep / say / emotion / pose / antennas) → reachy-side bind:
   {"cmd":"bind",
@@ -6309,8 +6309,8 @@ async def _ha(agent, payload):
     """Delegate Home Assistant work to the right Wactorz route.
 
     Reachy never calls Home Assistant directly. One-shot device control goes to
-    main so it can use the OneOffActuatorAgent. HA metadata, questions, and
-    automation CRUD go to home-assistant-agent.
+    main so it can use the OneOffActuatorAgent. HA metadata and
+    questions go to home-assistant-agent, which may look but not change.
     """
     request = (
         payload.get("request")
@@ -6342,7 +6342,11 @@ async def _ha(agent, payload):
     if delegate == "actuator":
         result = await _ha_actuate(agent, request)
     else:
-        result = await agent.send_to(delegate, {"text": request}, timeout=60.0)
+        # Restricted, as what main takes from this robot is: a task or an MQTT
+        # message may have asked for it, and neither says who sent it.
+        result = await agent.send_to(
+            delegate, {"text": request, "restricted": True}, timeout=60.0
+        )
         if result is None:
             raise RuntimeError(f"{delegate} did not respond (not running / no reply)")
     if isinstance(result, dict):
@@ -6405,7 +6409,10 @@ def _ha_delegate_for_request(request):
 
 async def _ha_actuate(agent, request):
     """Run the same one-off Home Assistant actuator used by main chat actuation."""
-    from wactorz.agents.one_off_actuator_agent import OneOffActuatorAgent
+    from wactorz.agents.one_off_actuator_agent import (
+        SOCIAL_ACTUATE_DOMAINS,
+        OneOffActuatorAgent,
+    )
 
     cache_key = " ".join(str(request or "").lower().split())
     now = time.monotonic()
@@ -6437,6 +6444,7 @@ async def _ha_actuate(agent, request):
             llm_provider=getattr(actor, "_llm_provider", None),
             task_id=task_id,
             reply_to_id=actor.actor_id,
+            allowed_domains=SOCIAL_ACTUATE_DOMAINS,
             persistence_dir=str(actor._persistence_dir.parent),
         )
         result = await asyncio.wait_for(future, timeout=120.0)

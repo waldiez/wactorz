@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ...core.actor import derive_actor_id
+from ...core.persistence import PersistenceAPI
 from ...core.topics import RETAINED_AGENT_LEAVES, agent_topic, node_topic
 from .addresses import registered_agent
 from .manifests import is_agent
@@ -41,6 +42,14 @@ if TYPE_CHECKING:
     from .hosts import LifecycleHost
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+
+class ProtectedAgentError(ValueError):
+    """A delete of an agent that may not be deleted."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"'{name}' is protected and cannot be deleted")
+
 
 #: How far back `_record_agent_deletion` looks for a note it would repeat. Wide
 #: enough to cover the pair a first path appended, narrow enough that a later
@@ -432,6 +441,16 @@ class LifecycleService:
                     "[%s] Could not remove persistence dir for %r: %s", self.host.name, name, e
                 )
 
+    def _purge_stored_state(self, name: str) -> None:
+        """Delete what an agent with no actor to ask has stored, from main's own stores."""
+        api = getattr(self.host, "_persistence_api", None)
+        if api is None:
+            return
+        try:
+            PersistenceAPI(api.db, api.pickle, name).purge()
+        except Exception as e:
+            logger.warning("[%s] Could not purge the state of %r: %s", self.host.name, name, e)
+
     def _doomed(self, name: str, node: str | None) -> tuple[dict[str, Any] | None, str, str]:
         """The agent a delete of ``name`` (``node``) acts on: its entry, its node, and its id.
 
@@ -457,6 +476,19 @@ class LifecycleService:
         )
         return entry, node, actor_id
 
+    def _refuse_protected(self, name: str) -> None:
+        """Raise if main's own agent ``name`` may not be deleted, running or not."""
+        registry = self.host._registry
+        if not registry:
+            return
+        live = registry.find_by_name(name)
+        # One waiting to be restarted has no actor to ask; its supervisor knows.
+        supervisor = getattr(registry, "_supervisor_ref", None)
+        if getattr(live, "protected", False) or (
+            supervisor is not None and supervisor.is_protected(name)
+        ):
+            raise ProtectedAgentError(name)
+
     async def delete_spawned_agent(self, name: str, node: str | None = None) -> None:
         """Permanently delete an agent.
 
@@ -477,8 +509,13 @@ class LifecycleService:
 
         ``node`` says which agent of the name, "" for main's own; None for the
         only one main keeps, or else wherever the heartbeats say it runs.
+
+        Raises ProtectedAgentError, with nothing changed, for one of main's own
+        that may not be deleted.
         """
         entry, node, actor_id = self._doomed(name, node)
+        if not node:
+            self._refuse_protected(name)
         if entry is not None:
             self.host._remove_from_spawn_registry(name, actor_id=entry["actor_id"])
 
@@ -498,13 +535,15 @@ class LifecycleService:
         # Local path — stop the actor and wipe its persistence directly.
         if self.host._registry:
             target = self.host._registry.find_by_name(name)
+            sv = getattr(self.host._registry, "_supervisor_ref", None)
+            supervised = sv is not None and sv.supervises(name)
+            if sv is not None:
+                # Forgotten, not released: a deleted agent does not come back,
+                # and a spawn under the same name starts afresh. Also with no
+                # actor to stop: one waiting to be restarted would come back.
+                await sv.forget_supervised(name)
             if target:
                 actor_id = target.actor_id
-                sv = getattr(self.host._registry, "_supervisor_ref", None)
-                if sv is not None:
-                    # Forgotten, not released: a deleted agent does not come
-                    # back, and a spawn under the same name starts afresh.
-                    sv.drop_supervised(name)
                 await self.host._registry.unregister(actor_id)
                 # Before the stop: an agent's own traces are its to remove, and
                 # stopping is what would otherwise have the last word on them.
@@ -515,6 +554,9 @@ class LifecycleService:
                 await self._purge_agent_retained_topics(actor_id)
                 self._record_agent_deletion(name, reason="deleted")
                 return
+
+            if supervised:
+                self._purge_stored_state(name)
 
         # Agent wasn't in the registry — still purge the broker side so any
         # stale retained messages from a previous incarnation are cleared.
@@ -587,6 +629,8 @@ class LifecycleService:
                 # manifest cleanup, history note, and remote-vs-local routing.
                 await self.delete_spawned_agent(named.name, named.node if named.entry else None)
                 deleted.append(name)
+            except ProtectedAgentError as exc:
+                refused.append(str(exc))
             except json.JSONDecodeError:
                 logger.exception(
                     "[%s] Invalid <delete> JSON\nRaw block: %s", self.host.name, block[:200]

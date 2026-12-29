@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- One agent that fails to start no longer stops Wactorz from starting. It is logged and tried again while the others run,
+  and one still starting after a minute no longer holds the others up. Main failing to start still ends the startup.
+- Stopping Wactorz lets every agent finish its cleanup and save. The stop request was repeated into the shutdown and could
+  cut it short, and an agent whose `on_stop` ended in a cancellation of its own ended the shutdown for all the others.
+- An agent whose `on_stop` hangs is given up on after 30 seconds, instead of holding up its restart or the shutdown for
+  ever. Set `ON_STOP_TIMEOUT` on the class for a cleanup that needs longer.
+- An agent stopped and started again handles each message once. Its old subscriptions were kept beside the new ones.
+- Starting an agent while it is still stopping waits for the stop, instead of running both at once.
+- Deleting an agent that has crashed and is waiting to be restarted deletes it, on a node and in a factory reset too. It
+  came back at the restart.
+- `/agents delete` and a delete by the model refuse an agent the dashboard calls protected, and say so. They deleted it.
 - The OpenAI, Anthropic, NIM and Gemini providers close their connections when they are closed. They kept them open, and
   after many were made and dropped a later call could hang until `LLM_TIMEOUT_S`. The evaluation harness and Reachy's
   OpenAI transcription now close theirs too.

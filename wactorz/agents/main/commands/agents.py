@@ -15,6 +15,7 @@ from ....core.code_versions import CodeVersionError
 from ....core.state_snapshot import FORCE_FLAG
 from ..addresses import Registered, registered_agent
 from ..code_versions import program_of
+from ..lifecycle import ProtectedAgentError
 from ..turn_actions import TurnActions
 from .dispatch import CommandContext, command
 from .groups import AGENTS, NODES
@@ -339,6 +340,8 @@ async def _act_on_agent(ctx: CommandContext, verb: str, agent_name: str) -> str:
         # chat path and the LLM <delete> path behave identically.
         try:
             await ctx.actor.delete_spawned_agent(agent_name, node if named.entry else None)
+        except ProtectedAgentError as exc:
+            return f"Not deleted: {exc}."
         except Exception as e:
             logger.exception("[%s] delete_spawned_agent(%r) failed", ctx.actor.name, agent_name)
             return f"Delete of '{agent_name}' failed: {e}"

@@ -340,7 +340,10 @@ async def delete_agent(agent_id: str) -> str:
     # entry is built from heartbeats and a remote agent can claim whatever it
     # likes.
     actor = here or (runtime.registry.find_by_name(name) if runtime.registry else None)
-    if actor is not None and getattr(actor, "protected", False):
+    # One waiting to be restarted has no actor to ask; its supervisor knows.
+    supervisor = getattr(runtime.registry, "_supervisor_ref", None)
+    waiting = actor is None and supervisor is not None and supervisor.is_protected(name)
+    if waiting or (actor is not None and getattr(actor, "protected", False)):
         logger.warning("[lifecycle] Refusing to delete protected actor '%s'.", name)
         return REFUSED_PROTECTED
 

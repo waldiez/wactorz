@@ -38,7 +38,7 @@ from ..config import (
     UPLOAD_MAX_BYTES,
 )
 from ..core import bundles
-from ..core.actor import Actor, ActorState, SupervisorStrategy
+from ..core.actor import Actor, ActorState, SupervisorStrategy, derive_actor_id
 from ..core.agent_directory import MANIFESTS, AgentDirectory
 from ..core.agent_reset import LIVE_SCOPES
 from ..core.artifacts import ArtifactError, check_pinned, pinned_in
@@ -660,8 +660,17 @@ class NodeRunner:
         """
         agent = self.hosted(name)
         if agent is None:
+            # Crashed and waiting to be restarted: no agent to stop, but left with
+            # the supervisor it would come back. One still being spawned is not.
+            waiting = name not in self._starting and self.supervisor.supervises(name)
+            if waiting:
+                await self.supervisor.forget_supervised(name)
+                self._configs.pop(name, None)
+                self._bundled.pop(name, None)
             if delete:
                 await self._delete_leftovers(name)
+                if waiting and not keep_topics:
+                    await self._purge_agent_retained(derive_actor_id(name))
             return
         # Remembered before the stop, in case the agent clears attributes.
         actor_id = agent.actor_id

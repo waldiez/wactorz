@@ -120,7 +120,10 @@ class TestCancellationIsNotSwallowed:
         with pytest.raises(asyncio.CancelledError):
             await task
 
-        # Cancelled or not, an actor that has stopped must not keep references
+        # Cancelled or not, the stop runs to its end; asking again waits for it.
+        await worker.stop()
+
+        # An actor that has stopped must not keep references
         # to the tasks of the run that just ended.
         assert worker._tasks == []
 

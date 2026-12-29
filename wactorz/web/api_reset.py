@@ -431,6 +431,10 @@ async def _stop_for_good(stoppable: list[Any]) -> None:
         # for good, and a retired entry would outlive them.
         for actor in stoppable:
             supervisor.drop_supervised(actor.name)
+        # And those with no actor to stop, waiting to be restarted.
+        for name in supervisor.waiting():
+            if not survives_factory_reset(name, supervisor.is_protected(name)):
+                await supervisor.forget_supervised(name)
     await asyncio.gather(*[forget_actor(actor) for actor in stoppable], return_exceptions=True)
     await asyncio.gather(
         *[runtime.registry.unregister(a.actor_id) for a in stoppable if runtime.registry],

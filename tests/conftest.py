@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from wactorz import config, llm_factory
+from wactorz import app, config, llm_factory
 from wactorz.agents import llm_agent
 from wactorz.agents.llm import refusals as llm_refusals
 from wactorz.core import mqtt, pip
@@ -321,6 +321,18 @@ def _no_leaked_start(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(web_questions, "_held", OrderedDict())
     monkeypatch.setattr(web_questions, "_admitted", {})
     monkeypatch.setattr(web_withdrawals, "_held", OrderedDict())
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_system(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with no system running in this process.
+
+    Building one records it process-wide until it is shut down, which a test of
+    building it alone never does. The signal handler asks that system whether it
+    is stopping already, so a later test on the same worker would have its stop
+    request answered by a system it did not start.
+    """
+    monkeypatch.setattr(app, "_current_system", None)
 
 
 @pytest.fixture(autouse=True)

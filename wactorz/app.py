@@ -851,8 +851,11 @@ def _install_signal_handlers() -> None:
         Home Assistant clients both wait that way — and startup then carries on as
         though nothing had asked it to stop. A timer rather than a task, so the
         shutdown's own sweep of leftover tasks has nothing of this to cancel.
+        A system that is stopping has had the request: another would only land in
+        the middle of the stop.
         """
-        if task.done() or _shutting_down.is_set():
+        system = _current_system
+        if task.done() or _shutting_down.is_set() or (system is not None and system.stopping):
             return
         task.cancel()
         loop.call_later(cancellation.RECANCEL_AFTER_S, _keep_asking)

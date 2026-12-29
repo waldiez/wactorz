@@ -89,6 +89,15 @@ class _Supervisor:
     def drop_supervised(self, name: str) -> None:
         self.forgotten.append(name)
 
+    async def forget_supervised(self, name: str) -> None:
+        self.drop_supervised(name)
+
+    def supervises(self, _name: str) -> bool:
+        return False
+
+    def is_protected(self, _name: str) -> bool:
+        return False
+
 
 class _Registry:
     def __init__(self, agents: dict[str, _Agent], supervisor: _Supervisor | None = None) -> None:

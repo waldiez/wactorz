@@ -253,6 +253,22 @@ class TestSupervision:
         assert fresh is not None and fresh is not first
         assert fresh.state is ActorState.RUNNING
 
+    @pytest.mark.parametrize("delete", [False, True], ids=["stop", "delete"])
+    async def test_one_waiting_to_be_restarted_can_be_stopped(
+        self, delete: bool, eager_runner: RecordingRunner
+    ) -> None:
+        runner = eager_runner
+        await runner.spawn_agent({"name": "collector", "code": CODE, "restart_delay": 3600})
+        agent = runner.get("collector")
+        assert agent is not None
+        agent.state = ActorState.FAILED
+        await until(lambda: runner.get("collector") is None, "the crash being noticed")
+
+        await runner.stop_agent("collector", delete=delete)
+
+        assert not runner.supervisor.supervises("collector")
+        assert "collector" not in runner._configs
+
     async def test_an_agent_that_is_slow_to_start_is_not_spawned_twice(
         self, eager_runner: RecordingRunner
     ) -> None:

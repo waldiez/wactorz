@@ -710,9 +710,10 @@ class Actor(ABC):
 
         # Background tasks
         self._tasks: list[asyncio.Task[Any]] = []
-        #: Resolved once this run's stop has finished; see stop(). Created by the
-        #: first stop, not here, and cleared by start().
-        self._stopped: asyncio.Future[None] | None = None
+        #: This run's stop, once one is asked for; see stop(). Cleared by start().
+        self._stopped: asyncio.Task[None] | None = None
+        #: Whether tasks of this actor are being cancelled and waited for; see stop().
+        self._ending_tasks = False
         #: The models this actor names, each with the path it is read at here.
         #: Filled when it starts, from `declared_models`, unless whoever built it
         #: -- a node, a spawn of generated code -- already did.
@@ -728,7 +729,8 @@ class Actor(ABC):
     # ─── Lifecycle ────────────────────────────────────────────────────────────
 
     async def start(self) -> None:
-        """Start the actor's event loop."""
+        """Start the actor's event loop, once a stop still under way has finished."""
+        await self._stop_finished()
         self._stopped = None
         self.state = ActorState.RUNNING
         self.metrics.start_time = time.time()
@@ -781,45 +783,61 @@ class Actor(ABC):
         instead, and returns: a caller that goes on to act on the stopped actor,
         such as a delete purging its state, then acts after the stop and not
         during it. ``start()`` begins a new run.
+
+        The stop is a task of its own, so whoever asked can be cancelled without
+        cutting it short. They learn of it once the actor has cleaned up and
+        saved, or a host that ends on it would close the loop too soon. Unless it
+        is the stop that cancels them: a task of this actor that asked, however
+        far down, is waited for by the stop, and must not wait for it in turn.
         """
         if self._stopped is not None:
-            await asyncio.shield(self._stopped)
+            await self._stop_finished()
             return
-        self._stopped = asyncio.get_running_loop().create_future()
-        try:
-            await self._stop_once()
-        finally:
-            if not self._stopped.done():
-                self._stopped.set_result(None)
+        self._stopped = asyncio.create_task(
+            self._stop_once(asyncio.current_task()), name=f"stop-{self.name}"
+        )
+        stopping = self._stopped
+        cancelled = False
+        while not stopping.done():
+            try:
+                await asyncio.wait({stopping})
+            except asyncio.CancelledError:
+                if self._ending_tasks:
+                    raise
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError
+        stopping.result()
 
-    async def _stop_once(self) -> None:
-        """What stopping does: wind down, clean up, save, and say so."""
+    async def _stop_finished(self) -> None:
+        """Wait for a stop under way, if there is one, however it ends."""
+        if self._stopped is not None and not self._stopped.done():
+            await asyncio.wait({self._stopped})
+
+    async def _stop_once(self, asker: asyncio.Task[Any] | None) -> None:
+        """What stopping does: wind down, clean up, save, and say so.
+
+        A cancellation arriving here is the event loop being closed, which cancels
+        every task there is. It is remembered and raised at the end, so that the
+        steps left, saving above all, still run.
+        """
         self.state: ActorState = ActorState.STOPPED
-        await self._wind_down_tasks()
+        cancelled = False
+        try:
+            await self._wind_down_tasks(asker)
+        except asyncio.CancelledError:
+            cancelled = True
         # Each window holds a broker connection of its own, and a restart builds
         # a new actor with windows of its own.
         self._close_windows()
-        # Shield cleanup from CancelledError — chat tasks run as fire-and-forget
-        # asyncio tasks outside actor._tasks and get cancelled by asyncio.run()
-        # cleanup BEFORE these awaits if we don't shield them.
-        #
-        # A cancellation arriving here belongs to whoever is *calling* stop(),
-        # not to this cleanup: `shield` keeps the inner coroutine running and
-        # raises in the awaiting task. Discarding it told that caller its
-        # cancellation had been honoured when it had not — the supervisor's watch
-        # loop resumed polling, and `Supervisor.stop()` waited forever on a task
-        # already marked cancelling. So it is remembered, both steps still run,
-        # and it is re-raised once cleanup is done.
-        cancelled = False
+        # Its connection has just been wound down. Kept, its subscriptions would be
+        # joined by the ones `on_start` makes in the next run, and every message
+        # handled once for each.
+        self._forget_subscriptions()
         # A failure in either is said and the stop goes on: the actor still has
         # to come off the broker and out of the registry, and an agent's own
         # `on_stop` is code nobody here wrote.
-        try:
-            await asyncio.shield(self.on_stop())
-        except asyncio.CancelledError:
-            cancelled = True
-        except Exception:
-            logger.exception("[%s] on_stop failed; stopping anyway", self.name)
+        cancelled = await self._run_on_stop() or cancelled
         try:
             await asyncio.shield(self._save_persistent_state())
         except asyncio.CancelledError:
@@ -874,14 +892,54 @@ class Actor(ABC):
             pass  # TopicBus not initialised or unavailable — not fatal
         actor_metrics.forget(self.name)
         logger.info("[%s] Actor stopped.", self.name)
-        # Deferred to here rather than raised where it arrived: the shield exists
-        # so cleanup completes, and stopping half way through would defeat it.
-        # The caller still learns its cancellation was real.
         if cancelled:
             raise asyncio.CancelledError
 
+    def _forget_subscriptions(self) -> None:
+        """Drop what this run subscribed to, its connection being closed already."""
+        self._sub_hub = None
+        self._hearing_answers = False
+
+    async def _run_on_stop(self) -> bool:
+        """Run ``on_stop`` to its end or its time limit; True if cancelled while waiting.
+
+        In a task of its own, which tells apart the two cancellations that can come
+        out of it. One raised inside ``on_stop`` -- it awaited a task it had just
+        cancelled, the ordinary way to end one -- is its own failure. Taken for a
+        cancellation of the stop, it would end the shutdown of every other actor.
+        """
+        hook = asyncio.create_task(self.on_stop(), name=f"on-stop-{self.name}")
+        cancelled = False
+        deadline = time.monotonic() + self.ON_STOP_TIMEOUT
+        while not hook.done() and (left := deadline - time.monotonic()) > 0:
+            try:
+                await asyncio.wait({hook}, timeout=left)
+            except asyncio.CancelledError:
+                cancelled = True
+        if not hook.done():
+            logger.warning(
+                "[%s] on_stop did not finish within %gs; stopping without it.",
+                self.name,
+                self.ON_STOP_TIMEOUT,
+            )
+            await cancel_all_until_done([hook], timeout=self.TASK_SHUTDOWN_TIMEOUT)
+        elif hook.cancelled():
+            if not cancelled:
+                logger.warning(
+                    "[%s] on_stop was cut short by a cancellation of its own, most likely "
+                    "from awaiting a task it had cancelled; stopping anyway",
+                    self.name,
+                )
+        elif (error := hook.exception()) is not None:
+            logger.error("[%s] on_stop failed; stopping anyway", self.name, exc_info=error)
+        return cancelled
+
     #: How long stop() waits for a cancelled task before giving up on it.
     TASK_SHUTDOWN_TIMEOUT = 5.0
+    #: How long stop() waits for ``on_stop``. Generous, since a cleanup may have a
+    #: device or a job to wind down; without a limit one that hangs would hold up
+    #: its own restart, and the shutdown of every actor after it.
+    ON_STOP_TIMEOUT = 30.0
 
     async def _discard_child(self, child: Actor) -> None:
         """Stop and unregister a child whose start did not complete."""
@@ -928,7 +986,7 @@ class Actor(ABC):
                 "[%s] Background task %s failed", self.name, task.get_name(), exc_info=error
             )
 
-    async def _wind_down_tasks(self) -> None:
+    async def _wind_down_tasks(self, asker: asyncio.Task[Any] | None = None) -> None:
         """Cancel the actor's own tasks and wait for them to actually finish.
 
         ``cancel()`` only requests cancellation. Returning without awaiting left
@@ -938,12 +996,14 @@ class Actor(ABC):
         second heartbeat and a second command listener alongside the ones still
         winding down, so every command was handled twice.
 
-        The task this runs in is left alone: a stop command arrives on the
-        command listener, and a task cannot wait for itself. Each loop is
-        written to exit once the state is STOPPED, which is already set.
+        The task this runs in is left alone, and so is ``asker``, the one that
+        asked for the stop: a stop command arrives on the command listener, and
+        waiting for a task that is itself waiting for the stop would never end.
+        Each loop is written to exit once the state is STOPPED, which is already set.
         """
-        current = asyncio.current_task()
-        others = [task for task in self._tasks if task is not current]
+        spared = (asyncio.current_task(), asker)
+        others = [task for task in self._tasks if task not in spared]
+        self._ending_tasks = True
         try:
             if others:
                 # Bounded: a task that will not unwind must not hold up shutdown.
@@ -969,6 +1029,7 @@ class Actor(ABC):
         # loop, and left Supervisor.stop() awaiting a task that could no longer
         # finish. Clearing the task list still happens either way.
         finally:
+            self._ending_tasks = False
             self._tasks.clear()
 
     # ─── Message Loop ─────────────────────────────────────────────────────────
@@ -1259,6 +1320,9 @@ class Actor(ABC):
             return False
 
         if command == "start":
+            # An actor reads as stopped from the moment its stop begins. Waited
+            # out before looking, so of two starts given meanwhile one is refused.
+            await self._stop_finished()
             if self.state != ActorState.STOPPED:
                 logger.warning("[%s] Ignoring 'start' — actor is %s.", self.name, self.state.value)
                 return False

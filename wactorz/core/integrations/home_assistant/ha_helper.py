@@ -946,6 +946,23 @@ async def update_automation(
     )
 
 
+async def set_automation_enabled(
+    base_url: str, token: str, automation_id: str, enabled: bool
+) -> bool:
+    """Switch an automation on or off, keeping it. False if Home Assistant has none of that id."""
+    async with HAWebSocketClient(normalize_ha_ws_url(base_url), token) as ha:
+        for state in await ha.call("get_states") or []:
+            entity_id = str(state.get("entity_id") or "")
+            attributes = state.get("attributes") or {}
+            if (
+                entity_id.startswith("automation.")
+                and str(attributes.get("id") or "") == automation_id
+            ):
+                await ha.call_service("automation", "turn_on" if enabled else "turn_off", entity_id)
+                return True
+    return False
+
+
 async def delete_automation(base_url: str, token: str, automation_id: str) -> bool:
     """Delete an automation by ID. Returns True if deletion was successful.
     This is undocumented but that is the endpoint used by the HA frontend to delete automations,

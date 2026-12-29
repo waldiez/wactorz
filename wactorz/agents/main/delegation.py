@@ -127,6 +127,15 @@ def _readable(result: Any) -> str:
     return str(result)
 
 
+def _restricted_payload(agent_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """``payload`` as a restricted turn may send it: Home Assistant's agent is told to change
+    nothing, over whatever the model wrote.
+    """
+    if agent_name.lower() == "home-assistant-agent":
+        return {**payload, "restricted": True}
+    return payload
+
+
 class DelegationManager:
     """Sends tasks to other agents and turns their replies into text."""
 
@@ -467,6 +476,7 @@ class DelegationManager:
                     results.append(result_str)
                     response = response.replace(m.group(0), result_str)
                     continue
+                payload = _restricted_payload(agent_name, payload)
                 target = (
                     self.host._registry.find_by_name(agent_name) if self.host._registry else None
                 )
@@ -649,16 +659,21 @@ class DelegationManager:
                 )
             return f"**{target_name}** (on {node}): {_readable(result)}"
 
-    async def ask_home_assistant(self, text: str) -> str:
+    async def ask_home_assistant(self, text: str, *, restricted: bool = False) -> str:
         """Put a question to the Home Assistant agent, and say what came back.
 
         Three callers ask it the same way — the plain turn, the streaming one,
         and the social one — so the three answers it can give are written once.
         A missing agent and a silent one read differently on purpose: one is
         something to go and fix, the other is worth retrying.
+
+        ``restricted`` is for a channel that may look but not change: the agent
+        classifies the text again itself, so it has to be told.
         """
         result = await self.delegate_task(
-            "home-assistant-agent", text, timeout=HOME_ASSISTANT_TIMEOUT_S
+            "home-assistant-agent",
+            {"text": text, "restricted": True} if restricted else text,
+            timeout=HOME_ASSISTANT_TIMEOUT_S,
         )
         if result and isinstance(result, dict) and result.get("result"):
             return str(result["result"])

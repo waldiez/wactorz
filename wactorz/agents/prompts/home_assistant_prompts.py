@@ -15,6 +15,8 @@ Output exactly one of these strings — nothing else, no punctuation:
 recommend_hardware
 create_automation
 delete_automation
+disable_automation
+enable_automation
 edit_automation
 list_automations
 list_areas
@@ -26,8 +28,10 @@ unknown
 Guidelines:
 - recommend_hardware  → user only wants hardware/device suggestions, compatibility info, or to know what the existing hardware can do, OR wants a new automation built (see the decision rule below)
 - create_automation   → unused: kept so a request that asks for a new automation still has a label, but nothing writes one
-- delete_automation   → user wants to delete/remove/disable an existing automation
-- edit_automation     → user wants to update/change/rename/modify an existing automation
+- delete_automation   → user wants an existing automation gone for good: delete/remove/erase it
+- disable_automation  → user wants an existing automation to stop running but be kept: disable/turn off/switch off/pause/stop it
+- enable_automation   → user wants an existing automation to run again: enable/turn on/switch on/resume it
+- edit_automation     → user wants to change what an existing automation is or does: update/change/rename/modify it
 - list_automations    → user explicitly asks to list/show/enumerate existing automations
 - list_areas          → user explicitly asks to list/show/enumerate areas
 - list_devices        → user explicitly asks to list/show/enumerate devices as an inventory
@@ -37,7 +41,7 @@ Guidelines:
 
 Decision rule:
 - New automations are never written to Home Assistant — Wactorz runs those rules itself, and such a request should have been routed away before reaching you. If one arrives anyway, classify it as recommend_hardware: report which hardware could serve the rule, and do not claim the automation was created.
-- Editing, renaming, disabling and deleting automations that already exist ARE supported — classify those normally.
+- Editing, renaming, enabling, disabling and deleting automations that already exist ARE supported — classify those normally.
 - Use other for Home Assistant status/context questions that need current HA data.
 - Use other for existence, count, lookup, or state questions about specific HA devices, sensors, entities, rooms, or device types.
 - "Do I have any thermometers?" is other, not list_devices.

@@ -499,8 +499,12 @@ plans, memory, notifications, diagnostics. <code>/help</code> on the dashboard l
 <td>Identify and update an existing automation</td>
 </tr>
 <tr>
+<td><code>disable_automation</code>, <code>enable_automation</code></td>
+<td>Switch an automation off or on, keeping it</td>
+</tr>
+<tr>
 <td><code>delete_automation</code></td>
-<td>Remove an automation</td>
+<td>Remove an automation. The reply holds its configuration, to create it again from</td>
 </tr>
 <tr>
 <td><code>get_entities_state</code></td>
@@ -516,6 +520,7 @@ plans, memory, notifications, diagnostics. <code>/help</code> on the dashboard l
 </tr>
 </tbody>
 </table>
+<p>A task with <code>restricted: true</code> may look but not change: it is refused any action that creates, edits, switches or deletes an automation. MainActor sets it for social channels and the Reachy Mini bridge.</p>
 <h4 id="camera-tools">Camera tools</h4>
 <p>Camera requests route through the <code>other</code> intent path. The LLM tool-call loop has access to three camera-specific tools:</p>
 <table>
@@ -584,6 +589,7 @@ plans, memory, notifications, diagnostics. <code>/help</code> on the dashboard l
 </tbody>
 </table>
 <p>Spawned by MainActor for <code>ACTUATE</code> intent requests — immediate one-shot device control. Before spawning, MainActor fetches the full HA entity list via <code>home-assistant-agent</code> and appends it to the request text so the actuator's LLM can resolve natural language device names ("the lamp") to specific entity IDs (<code>light.wiz_rgbw_tunable_02cba0</code>).</p>
+<p>An ordinary light command ("turn off the kitchen lights", "dim the bedroom lamp") is resolved without the LLM, when every word of it is part of the command or a name of the light or its room. Anything else goes to the LLM: another device, a second command, or a choice between two lights that fit equally well.</p>
 <p>The agent resolves the request to HA service calls, executes them via the HA WebSocket API, sends the result back to MainActor, then deletes itself. The resolver LLM call and the one-shot actuation wait both allow up to 120s, which gives local Ollama models enough time to respond without prematurely timing out.</p>
 <p>Examples: "turn on the living room light", "set heating to 23 degrees", "lock the front door".</p>
 <hr />

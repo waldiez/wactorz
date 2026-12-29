@@ -210,10 +210,13 @@ Wraps the Home Assistant REST API. Uses multiple internal LLM calls to classify 
 | `recommend_hardware` | Hardware recommendations using compact `get_simplified_ha_data` snapshot |
 | `create_automation` | **Temporarily disabled** — currently routed to `recommend_hardware` instead of generating an automation |
 | `edit_automation` | Identify and update an existing automation |
-| `delete_automation` | Remove an automation |
+| `disable_automation`, `enable_automation` | Switch an automation off or on, keeping it |
+| `delete_automation` | Remove an automation. The reply holds its configuration, to create it again from |
 | `get_entities_state` | Fetch current state for explicit entity IDs and re-publish to MQTT — used by PlannerAgent bootstrap |
 | `other` | Answer open-ended HA questions via a short LLM tool-call loop backed by `get_simplified_ha_data`, plus camera and history tools (see below) |
 | `get_history` | Structured A2A fetch of entity state history for explicit entity IDs, returned as CSV — see [History tool](#history-tool) |
+
+A task with `restricted: true` may look but not change: it is refused any action that creates, edits, switches or deletes an automation. MainActor sets it for social channels and the Reachy Mini bridge.
 
 #### Camera tools
 
@@ -271,6 +274,8 @@ HA_TOKEN=eyJ...   # Long-lived access token
 | **lifetime** | single request |
 
 Spawned by MainActor for `ACTUATE` intent requests — immediate one-shot device control. Before spawning, MainActor fetches the full HA entity list via `home-assistant-agent` and appends it to the request text so the actuator's LLM can resolve natural language device names ("the lamp") to specific entity IDs (`light.wiz_rgbw_tunable_02cba0`).
+
+An ordinary light command ("turn off the kitchen lights", "dim the bedroom lamp") is resolved without the LLM, when every word of it is part of the command or a name of the light or its room. Anything else goes to the LLM: another device, a second command, or a choice between two lights that fit equally well.
 
 The agent resolves the request to HA service calls, executes them via the HA WebSocket API, sends the result back to MainActor, then deletes itself. The resolver LLM call and the one-shot actuation wait both allow up to 120s, which gives local Ollama models enough time to respond without prematurely timing out.
 

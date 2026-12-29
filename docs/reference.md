@@ -76,7 +76,7 @@ Every user message goes through a single cheap LLM call that classifies it into 
 | Intent | Description | Route |
 |--------|-------------|-------|
 | `ACTUATE` | Immediate one-shot Home Assistant device control — turn on/off lights, set temperature, lock/unlock, open/close covers | → ephemeral `OneOffActuatorAgent` |
-| `HA` | Home Assistant management and automation CRUD — list devices/entities/areas, create/edit/delete automations, answer open-ended HA questions (including historical entity state) | → `home-assistant-agent` |
+| `HA` | Home Assistant management and automation CRUD — list devices/entities/areas, edit/enable/disable/delete automations, answer open-ended HA questions (including historical entity state) | → `home-assistant-agent` |
 | `PIPELINE` | Reactive rule — "if X then Y", "when X send me a message", any event-driven logic | → `PlannerAgent` |
 | `OTHER` | General conversation, coding, questions, everything else | → `main` LLM |
 
@@ -1027,7 +1027,8 @@ Connects to your Home Assistant instance (set `HA_URL` and `HA_TOKEN`) and handl
 | `recommend_hardware` | Suggests devices and entities for an automation request |
 | `create_automation` | Generates and inserts a new automation via the HA REST API |
 | `edit_automation` | Identifies which automation to change and applies the update |
-| `delete_automation` | Finds and deletes an automation by name (fuzzy matching) |
+| `disable_automation`, `enable_automation` | Finds an automation by name and switches it off or on, keeping it |
+| `delete_automation` | Finds and deletes an automation by name (fuzzy matching); the reply holds its configuration |
 | `list_automations` | Returns a formatted list of all automations |
 | `list_areas` | Lists all Home Assistant areas |
 | `list_devices` | Lists all devices |

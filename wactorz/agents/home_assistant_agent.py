@@ -49,6 +49,7 @@ from ..core.integrations.home_assistant.ha_helper import (
     history_to_csv,
     localise_history_timestamps,
     normalize_ha_base_url,
+    set_automation_enabled,
     to_utc,
     update_automation,
 )
@@ -72,6 +73,49 @@ from .prompts.home_assistant_prompts import (
 logger: logging.Logger = logging.getLogger(__name__)
 
 
+#: The classified actions that write to Home Assistant's automations.
+CHANGES_AUTOMATIONS = frozenset(
+    {"delete_automation", "disable_automation", "enable_automation", "edit_automation"}
+)
+
+_DELETING = re.compile(r"\b(delet|remov|eras|destroy|trash|get(ting)? rid)")
+_DISABLING = re.compile(r"\b(disabl|deactivat|paus|suspend|stop)|\b(turn|switch|shut)\b.*\boff\b")
+
+
+def asks_only_to_disable(text: str) -> bool:
+    """Whether ``text`` speaks of switching something off, and nowhere of deleting it."""
+    lower = text.lower()
+    return bool(_DISABLING.search(lower)) and not _DELETING.search(lower)
+
+
+def _refused_from_channel() -> dict[str, Any]:
+    return {
+        "result": "I can't create, change or delete automations from this channel. "
+        "Use the dashboard for that.",
+        "refused": True,
+    }
+
+
+def _listed_name(automation_id: str, automations: list[dict[str, Any]]) -> str | None:
+    """The name listed for ``automation_id``, "" if it has none, None if it is not in the list."""
+    for automation in automations:
+        if str(automation.get("id") or "") == automation_id:
+            return str(automation.get("name") or "")
+    return None
+
+
+def _how_to_restore(automation: dict[str, Any]) -> str:
+    """What to say after a delete so it can be undone, or nothing if it could not be read."""
+    if not automation:
+        return ""
+    # JSON is YAML too, so the editor takes it as it is.
+    kept = json.dumps(automation, indent=2, ensure_ascii=False)
+    return (
+        " To have it back, create a new automation in Home Assistant and paste this "
+        f"in its YAML editor:\n```yaml\n{kept}\n```"
+    )
+
+
 class AutomationEditError(Exception):
     """Internal error used to map edit helper failures to the public edit response."""
 
@@ -86,6 +130,11 @@ class AutomationEditError(Exception):
     def which(cls) -> "AutomationEditError":
         """The error for an edit that does not say which automation it is for."""
         return cls("Could not identify which automation to edit.")
+
+    @classmethod
+    def not_listed(cls) -> "AutomationEditError":
+        """The model named one Home Assistant does not have."""
+        return cls("That automation is not one Home Assistant has. Nothing was changed.")
 
     @classmethod
     def no_id(cls) -> "AutomationEditError":
@@ -234,6 +283,8 @@ class HomeAssistantAgent(LLMAgent):
 
         text, entities, hardware = self._extract_payload(msg.payload)
 
+        # Set by main for a turn from a channel that may look but not change.
+        restricted = isinstance(msg.payload, dict) and bool(msg.payload.get("restricted"))
         operation = msg.payload.get("operation") if isinstance(msg.payload, dict) else None
         camera_entity_id = (
             str(msg.payload.get("camera_entity_id", "")).strip()
@@ -263,9 +314,12 @@ class HomeAssistantAgent(LLMAgent):
         elif entities or hardware:
             # Pre-selected entities/hardware provided (e.g. direct API call) — skip
             # classification and go straight to automation creation.
-            result = await self._create_automation(text, entities, hardware)
+            if restricted:
+                result = _refused_from_channel()
+            else:
+                result = await self._create_automation(text, entities, hardware)
         else:
-            result = await self._process(text)
+            result = await self._process(text, restricted=restricted)
 
         if isinstance(result, dict):
             result.setdefault("task", self._extract_task_id(msg.payload, text))
@@ -279,10 +333,17 @@ class HomeAssistantAgent(LLMAgent):
 
     # ── Dispatch ─────────────────────────────────────────────────────────────
 
-    async def _process(self, text: str) -> dict[str, Any]:
-        """Classify intent then route to the appropriate handler."""
+    async def _process(self, text: str, *, restricted: bool = False) -> dict[str, Any]:
+        """Classify intent then route to the appropriate handler.
+
+        ``restricted`` refuses whatever would change an automation: one can hold
+        any service call, so writing it is as much as running it.
+        """
         action = await self._classify_action(text)
         logger.info("[%s] Classified action: %s", self.name, action)
+
+        if restricted and action in CHANGES_AUTOMATIONS:
+            return _refused_from_channel()
 
         if action == "list_areas":
             return await self._list_areas()
@@ -303,6 +364,12 @@ class HomeAssistantAgent(LLMAgent):
         if action == "delete_automation":
             automations = await self._get_automations_brief()
             return await self._delete_automation(text, automations)
+
+        if action in ("disable_automation", "enable_automation"):
+            automations = await self._get_automations_brief()
+            return await self._switch_automation(
+                text, automations, enabled=action == "enable_automation"
+            )
 
         if action == "edit_automation":
             automations = await self._get_automations_brief()
@@ -350,6 +417,8 @@ class HomeAssistantAgent(LLMAgent):
             "recommend_hardware",
             "create_automation",
             "delete_automation",
+            "disable_automation",
+            "enable_automation",
             "edit_automation",
             "list_automations",
             "list_areas",
@@ -378,6 +447,10 @@ class HomeAssistantAgent(LLMAgent):
             )
             self._accumulate_usage(usage)
             word = (response or "").strip().lower().split()[0] if (response or "").strip() else ""
+            if word == "delete_automation" and asks_only_to_disable(text):
+                # Told apart by the words as well: a small model mixes the two up,
+                # and only one of them can be taken back.
+                return "disable_automation"
             if word in valid:
                 return word
         except Exception as exc:
@@ -412,9 +485,12 @@ class HomeAssistantAgent(LLMAgent):
             )
         ):
             return "list_automations"
-        if any(
-            w in lower for w in ("delete automation", "remove automation", "disable automation")
-        ):
+        if "automation" in lower:
+            if asks_only_to_disable(lower):
+                return "disable_automation"
+            if re.search(r"\benable\b", lower):
+                return "enable_automation"
+        if any(w in lower for w in ("delete automation", "remove automation")):
             return "delete_automation"
         if any(
             w in lower
@@ -1432,22 +1508,30 @@ class HomeAssistantAgent(LLMAgent):
             }
 
         automation_id = str(data.get("automation_id", "")).strip()
-        automation_name = str(data.get("automation_name", "")).strip()
 
         if not automation_id:
             return {"result": "Could not determine automation ID to delete.", "deleted": False}
         if not self.ha_url or not self.ha_token:
             return {"result": "HA_URL or HA_TOKEN not configured.", "deleted": False}
+        listed = _listed_name(automation_id, automations)
+        if listed is None:
+            return {"result": str(AutomationEditError.not_listed()), "deleted": False}
+        # The listed name, so the reply cannot name one automation and mean another.
+        automation_name = listed or str(data.get("automation_name") or automation_id).strip()
 
+        # Read before it goes: Home Assistant keeps no copy of a deleted one.
+        removed = await self._get_automation_config(automation_id, automation_name)
         try:
             success = await delete_automation(self.ha_url, self.ha_token, automation_id)
             if success:
                 self._automation_cache = {"timestamp": 0.0, "data": None}  # invalidate
                 return {
-                    "result": f"Automation '{automation_name}' deleted successfully.",
+                    "result": f"Automation '{automation_name}' deleted successfully."
+                    + _how_to_restore(removed),
                     "deleted": True,
                     "automation_id": automation_id,
                     "automation_name": automation_name,
+                    "automation": removed,
                 }
         except Exception as exc:
             return {"result": f"Error deleting automation: {exc}", "deleted": False}
@@ -1456,6 +1540,39 @@ class HomeAssistantAgent(LLMAgent):
                 "result": f"Failed to delete automation '{automation_name}'. Home Assistant returned an error.",
                 "deleted": False,
             }
+
+    # ── Switching an automation on or off ─────────────────────────────────────
+
+    async def _switch_automation(
+        self, text: str, automations: list[dict[str, Any]], *, enabled: bool
+    ) -> dict[str, Any]:
+        """Enable or disable the automation ``text`` names, which stays in Home Assistant."""
+        verb = "enable" if enabled else "disable"
+        if not automations:
+            return {"result": f"No automations found in Home Assistant to {verb}."}
+        if self.llm is None:
+            return {"result": "No LLM provider configured."}
+        if not self.ha_url or not self.ha_token:
+            return {"result": "HA_URL or HA_TOKEN not configured."}
+        try:
+            automation_id, name = await self._identify_automation(text, automations)
+        except AutomationEditError as exc:
+            return {"result": str(exc)}
+        try:
+            found = await set_automation_enabled(
+                self.ha_url, self.ha_token, automation_id, enabled=enabled
+            )
+        except Exception as exc:
+            return {"result": f"Could not {verb} automation '{name}': {exc}"}
+        if not found:
+            return {"result": str(AutomationEditError.not_listed())}
+        kept = "" if enabled else " It is still in Home Assistant, and can be enabled again."
+        return {
+            "result": f"Automation '{name}' {verb}d.{kept}",
+            "enabled": enabled,
+            "automation_id": automation_id,
+            "automation_name": name,
+        }
 
     # ── Automation editing ────────────────────────────────────────────────────
 
@@ -1487,12 +1604,16 @@ class HomeAssistantAgent(LLMAgent):
             )
 
         automation_id = str(ident_data.get("automation_id", "")).strip()
-        automation_name = str(ident_data.get("automation_name", "")).strip()
 
         if not automation_id:
             raise AutomationEditError.no_id()
+        listed = _listed_name(automation_id, automations)
+        if listed is None:
+            raise AutomationEditError.not_listed()
 
-        return automation_id, automation_name
+        return automation_id, listed or str(
+            ident_data.get("automation_name") or automation_id
+        ).strip()
 
     async def _get_automation_config(
         self, automation_id: str, automation_name: str

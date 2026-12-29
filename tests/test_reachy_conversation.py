@@ -12,6 +12,7 @@ from unittest import mock
 
 import numpy as np
 
+from wactorz.agents.one_off_actuator_agent import SOCIAL_ACTUATE_DOMAINS
 from wactorz.catalogue_agents.reachy_mini_agent import AGENT_CODE
 from wactorz.catalogue_agents.reachy_stt import StreamingTurn, Transcription
 from wactorz.catalogue_agents.reachy_vad import VoiceCapture
@@ -1098,9 +1099,11 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             def __init__(self) -> None:
                 self._result_futures = {}
                 self.spawn_count = 0
+                self.allowed_domains = None
 
             async def spawn(self, _cls, **kwargs) -> None:
                 self.spawn_count += 1
+                self.allowed_domains = kwargs.get("allowed_domains")
                 self._result_futures[kwargs["task_id"]].set_result(
                     {"result": "I couldn't identify a matching device for that request."}
                 )
@@ -1114,6 +1117,19 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["result"], second["result"])
         self.assertTrue(second["cached_no_match"])
         self.assertEqual(agent._actor.spawn_count, 1)
+        self.assertEqual(agent._actor.allowed_domains, SOCIAL_ACTUATE_DOMAINS)
+
+    async def test_what_goes_to_the_home_assistant_agent_is_restricted(self) -> None:
+        agent = FakeAgent()
+        agent.send_to = mock.AsyncMock(return_value={"result": "ok"})
+
+        await NS["_ha"](agent, {"request": "delete the porch automation"})
+
+        agent.send_to.assert_awaited_once_with(
+            "home-assistant-agent",
+            {"text": "delete the porch automation", "restricted": True},
+            timeout=60.0,
+        )
 
     def test_wactorz_agent_questions_bypass_home_assistant_planning(self) -> None:
         self.assertTrue(NS["_is_wactorz_orchestration_request"]("What agents are running?"))

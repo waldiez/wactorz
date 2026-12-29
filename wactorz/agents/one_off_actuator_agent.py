@@ -86,6 +86,214 @@ SOCIAL_ACTUATE_DOMAINS = frozenset(
     }
 )
 
+#: The words an ordinary light command is made of. The shortcut that answers one
+#: without the model acts only when every other word names the light, so a word
+#: left out of here costs a model call, and one wrongly put in could cost a wrong
+#: device: "is" and "not" stay out, or a question or a "don't" would switch it.
+_LIGHT_COMMAND_WORDS = frozenset(
+    {
+        "turn",
+        "switch",
+        "shut",
+        "then",
+        "make",
+        "set",
+        "put",
+        "change",
+        "give",
+        "want",
+        "like",
+        "need",
+        "please",
+        "now",
+        "hey",
+        "just",
+        "can",
+        "could",
+        "would",
+        "will",
+        "you",
+        "i",
+        "we",
+        "me",
+        "to",
+        "of",
+        "in",
+        "at",
+        "for",
+        "with",
+        "and",
+        "a",
+        "an",
+        "the",
+        "my",
+        "our",
+        "your",
+        "this",
+        "that",
+        "it",
+        "on",
+        "off",
+        "light",
+        "lights",
+        "color",
+        "colour",
+        "all",
+        "every",
+        "each",
+        "both",
+        "brightness",
+        "bright",
+        "brighter",
+        "brightly",
+        "brightest",
+        "dim",
+        "dimmer",
+        "max",
+        "maximum",
+        "full",
+        "lower",
+        "raise",
+        "increase",
+        "decrease",
+        "reduce",
+        "up",
+        "down",
+        "little",
+        "slightly",
+        "bit",
+        "some",
+        "normal",
+        "regular",
+        "default",
+        *_COLOR_RGB,
+    }
+)
+
+#: What makes a request one about a light. "Lower" or "turn up" alone does not:
+#: blinds, heating and a television are lowered and turned up as well.
+_LIGHT_WORD = re.compile(r"\b(lights?|brightness|dim|dimmer|brighter)\b")
+
+#: "Switch" as a thing rather than the verb: another device than the light.
+_A_SWITCH = re.compile(r"\b(the|a|my|our|your|that|this|lights?)\s+switch\b")
+
+
+#: What a light is called when it is not called by its name.
+_LIGHT_NOUNS = frozenset({"light", "lights", "lamp", "lamps", "bulb", "bulbs"})
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower().replace("_", " "))
+
+
+#: What separates one command, or one of the lights it lists, from the next.
+_BETWEEN_COMMANDS = re.compile(r"\b(?:and|then|but)\b|[,;.]")
+
+#: Words that say what is to become of a light. A colour is one as well.
+_OUTCOME_WORDS = frozenset(
+    {
+        "on",
+        "off",
+        "up",
+        "down",
+        "bright",
+        "brighter",
+        "brightest",
+        "dim",
+        "dimmer",
+        "lower",
+        "raise",
+        "increase",
+        "decrease",
+        "reduce",
+        "normal",
+        "regular",
+        "default",
+    }
+)
+
+
+def _has_outcome(words: list[str]) -> bool:
+    """Whether ``words`` say what is to happen, and are not only part of a list of lights."""
+    return any(
+        word in _OUTCOME_WORDS
+        or word.isdigit()
+        or (word in _COLOR_RGB and following not in _LIGHT_NOUNS)
+        for word, following in zip(words, [*words[1:], ""], strict=True)
+    )
+
+
+def _commands(request: str) -> list[list[str]]:
+    """The commands in ``request``, each as its words.
+
+    "The shelf red and the lamp blue" is two. "The shelf and the lamp blue" is
+    one, as the shelf is given nothing of its own; so is "turn on the lamp and
+    make it blue", whose second half names no other light.
+    """
+    commands: list[list[str]] = []
+    unfinished: list[str] = []
+    for part in _BETWEEN_COMMANDS.split(request):
+        words = unfinished + _words(part)
+        unfinished = []
+        if not words:
+            continue
+        if commands and not set(words) - _LIGHT_COMMAND_WORDS:
+            commands[-1] += words
+        elif _has_outcome(words):
+            commands.append(words)
+        else:
+            unfinished = words
+    if unfinished and commands:
+        commands[-1] += unfinished
+    elif unfinished:
+        commands.append(unfinished)
+    return commands
+
+
+def _command_for(haystack: str, commands: list[list[str]]) -> list[str] | None:
+    """The one of ``commands`` that is for the light going by ``haystack``; None if unclear.
+
+    The one with most of its names, or else the one that names no light.
+    """
+    if len(commands) == 1:
+        return commands[0]
+    name = set(haystack.split())
+    shared = [len((set(words) - _LIGHT_COMMAND_WORDS) & name) for words in commands]
+    if any(shared):
+        best = [words for words, n in zip(commands, shared, strict=True) if n == max(shared)]
+    else:
+        best = [words for words in commands if not set(words) - _LIGHT_COMMAND_WORDS]
+    return best[0] if len(best) == 1 else None
+
+
+def _rgb_asked_of(haystack: str, words: list[str]) -> list[int] | None:
+    """The colour ``words`` ask of the light going by ``haystack``, if they ask for one.
+
+    In "the red light" the word is that light's name if it is called red, and
+    the colour to give it otherwise; in "the lamp red" it is always the colour.
+    """
+    name = set(haystack.split())
+    asked = {
+        word
+        for word, following in zip(words, [*words[1:], ""], strict=True)
+        if word in _COLOR_RGB
+        and not (word in name and (following in name or following in _LIGHT_NOUNS))
+    }
+    return next((list(rgb) for color, rgb in _COLOR_RGB.items() if color in asked), None)
+
+
+def _has_color(action: ActuatorAction) -> bool:
+    return any(key in _COLOR_SERVICE_KEYS for key in action.service_data or {})
+
+
+def _drop_color(action: ActuatorAction) -> None:
+    action.service_data = {
+        key: value
+        for key, value in (action.service_data or {}).items()
+        if key not in _COLOR_SERVICE_KEYS
+    }
+
+
 _RESOLVER_PROMPT = """You are a Home Assistant service-call resolver.
 
 Your task:
@@ -319,6 +527,34 @@ def _entity_haystacks(devices: Any) -> dict[str, str]:
     return haystacks
 
 
+def _unnamed_allowance(request: str) -> dict[str, int | None]:
+    """How many devices of each domain a command of its own asks for without naming one.
+
+    "Turn on the light and make the bedroom lamp blue" asks for one light
+    besides the lamp. None is any number, for a plural. A single command asks
+    for nothing besides what it names.
+    """
+    allowance: dict[str, int | None] = {}
+    commands = _commands(request.lower())
+    for words in commands if len(commands) > 1 else []:
+        specific, hints = _request_tokens(" ".join(words))
+        if not specific:
+            several = bool({"all", "every", "each", "both", "lights", "lamps"} & set(words))
+            allowance.update(dict.fromkeys(hints, None if several else 1))
+    return allowance
+
+
+def _within(allowance: dict[str, int | None], action: ActuatorAction, taken: set[str]) -> bool:
+    """Whether ``allowance`` has room for this device beside those ``taken``, and take it."""
+    if action.domain not in allowance:
+        return False
+    limit = allowance[action.domain]
+    if limit is not None and len(taken | {action.entity_id}) > limit:
+        return False
+    taken.add(action.entity_id)
+    return True
+
+
 def filter_unrequested_actions(
     request: str,
     actions: list[ActuatorAction],
@@ -329,7 +565,8 @@ def filter_unrequested_actions(
     An action is kept when its entity matches a specific token of the request
     (e.g. "hue" → light.philips_hue_lct015), or when its domain is implied by a
     generic device word ("lights" → light) and no other action already matched
-    that domain specifically. Everything else — actions on devices the user
+    that domain specifically, or a command of its own asks for one unnamed (see
+    ``_unnamed_allowance``). Everything else — actions on devices the user
     never mentioned — is dropped.
 
     If nothing survives: return ([], actions) when the request clearly named
@@ -357,9 +594,13 @@ def filter_unrequested_actions(
 
     kept: list[ActuatorAction] = []
     dropped: list[ActuatorAction] = []
+    allowance = _unnamed_allowance(request)
+    unnamed: dict[str, set[str]] = {}
     for action in actions:
-        if id(action) in matched_ids or (
-            action.domain in hints and action.domain not in matched_domains
+        if (
+            id(action) in matched_ids
+            or (action.domain in hints and action.domain not in matched_domains)
+            or _within(allowance, action, unnamed.setdefault(action.domain, set()))
         ):
             kept.append(action)
         else:
@@ -413,6 +654,8 @@ class OneOffActuatorAgent(Actor):
         self.total_output_tokens: int = 0
         self.total_cost_usd: float = 0.0
         self._last_period_cost_usd = 0.0
+        #: Lights asked for a colour that they cannot show, to be named in the reply.
+        self._cannot_color: list[str] = []
 
     def _current_task_description(self) -> str:
         return self.request[:60] if self.request else "one-shot actuation"
@@ -475,10 +718,18 @@ class OneOffActuatorAgent(Actor):
             include_states=True,
         )
         actions = await self._resolve_actions(devices)
+        colorless = ", ".join(dict.fromkeys(self._cannot_color))
         if not actions:
+            if colorless:
+                return f"Nothing was changed: {colorless} can't show that colour."
             return "I couldn't identify a matching device for that request."
 
-        return await self._execute_actions(actions)
+        result = await self._execute_actions(actions)
+        return (
+            f"{result} Left alone, as it can't show that colour: {colorless}."
+            if colorless
+            else result
+        )
 
     async def _resolve_actions(self, devices: list[dict[str, Any]]) -> list[ActuatorAction]:
         common = self._resolve_simple_light_actions(devices)
@@ -578,144 +829,118 @@ class OneOffActuatorAgent(Actor):
         self,
         devices: list[dict[str, Any]],
     ) -> list[ActuatorAction] | None:
-        """Resolve ordinary light commands without relying on generated JSON."""
-        request = self._clean_request()
-        brightness_step = self._requested_brightness_step_pct()
-        brightness_request = brightness_step is not None or "brightness" in request
-        normal_request = self._requests_normal_light()
-        if not re.search(r"\blights?\b", request) and not brightness_request:
-            return None
+        """Resolve an ordinary light command without the model; None leaves it to the model.
 
-        rgb = [255, 255, 255] if normal_request else self._requested_rgb()
-        if re.search(r"\b(turn|then|switch|shut)\s+off\b", request):
+        Only a request understood to its last word is answered here. A word that
+        is neither part of a light command nor a name of the light chosen means
+        something else was asked for as well, or instead.
+        """
+        request = self._clean_request()
+        if not _LIGHT_WORD.search(request) or _A_SWITCH.search(request):
+            return None
+        if len(_commands(request)) > 1:
+            return None
+        step = self._requested_brightness_step_pct()
+        brightest = self._requests_max_brightness()
+        normal = self._requests_normal_light()
+        rgb = [255, 255, 255] if normal else self._requested_rgb()
+        changes = step is not None or brightest or normal or rgb is not None
+
+        words = _words(re.sub(r"\b100\s*(%|percent)", "", request) if brightest else request)
+        if "off" in words:
+            # A colour with "off" is part of a name, and an "on" is a second command.
+            if "on" in words or changes:
+                return None
             service = "turn_off"
-        elif (
-            re.search(r"\b(turn|then|switch)\s+on\b", request)
-            or rgb is not None
-            or brightness_request
-            or normal_request
-        ):
+        elif "on" in words or changes:
             service = "turn_on"
         else:
             return None
 
-        lights = list(self._iter_entities(devices))
-        if not lights:
+        entity_ids = self._lights_meant(devices, words, in_color=rgb is not None and not normal)
+        if not entity_ids:
             return None
 
-        if self._request_targets_multiple_lights():
-            entity_ids = [str(entity.get("entity_id") or "") for entity in lights]
-        else:
-            entity_id = (
-                self._find_color_light(devices)
-                if rgb is not None and not normal_request
-                else self._find_requested_light(lights, request)
-            )
-            if not entity_id:
-                return None
-            entity_ids = [entity_id]
-
-        service_data = {}
-        if rgb is not None and service == "turn_on":
-            service_data["rgb_color"] = rgb
-        if brightness_step is not None and service == "turn_on":
-            service_data["brightness_step_pct"] = brightness_step
-        elif (self._requests_max_brightness() and service == "turn_on") or (
-            normal_request and service == "turn_on"
-        ):
+        service_data: dict[str, Any] = {}
+        if step is not None:
+            service_data["brightness_step_pct"] = step
+        elif brightest or normal:
             service_data["brightness_pct"] = 100
         return [
             ActuatorAction(
                 domain="light",
                 service=service,
                 entity_id=entity_id,
-                service_data=dict(service_data),
+                service_data={"rgb_color": rgb, **service_data}
+                if rgb is not None and self._entity_id_supports_color(entity_id, devices)
+                else dict(service_data),
             )
-            for entity_id in dict.fromkeys(entity_ids)
-            if entity_id
+            for entity_id in entity_ids
         ]
 
-    def _find_requested_light(
-        self,
-        lights: list[dict[str, Any]],
-        request: str,
-    ) -> str | None:
-        """Choose one explicitly named light, or the primary light if generic."""
-        ignored = {
-            "turn",
-            "switch",
-            "shut",
-            "make",
-            "set",
-            "please",
-            "light",
-            "lights",
-            "the",
-            "my",
-            "our",
-            "your",
-            "this",
-            "that",
-            "on",
-            "off",
-            "and",
-            "can",
-            "could",
-            "would",
-            "will",
-            "you",
-            "brightness",
-            "bright",
-            "brighter",
-            "dim",
-            "dimmer",
-            "lower",
-            "raise",
-            "increase",
-            "decrease",
-            "reduce",
-            "down",
-            "up",
-            "little",
-            "slightly",
-            "bit",
-            "some",
-            *list(_COLOR_RGB),
-            "normal",
-            "regular",
-            "default",
-        }
-        specific = {
-            token
-            for token in re.findall(r"[a-z0-9]+", request)
-            if len(token) > 2 and token not in ignored
-        }
-        recent_entity = self._recent_context_light(lights) if not specific else None
-        if recent_entity:
-            return recent_entity
+    def _lights_meant(
+        self, devices: list[dict[str, Any]], words: list[str], *, in_color: bool
+    ) -> list[str]:
+        """The lights a command is for: those carrying each word that is not part of the command.
 
-        ranked: list[tuple[int, int, str]] = []
-        for entity in lights:
-            entity_id = str(entity.get("entity_id") or "")
-            attrs = self._entity_attrs(entity)
-            haystack = " ".join(
-                str(value).lower().replace("_", " ")
-                for value in (
-                    entity_id,
-                    entity.get("name"),
-                    entity.get("friendly_name"),
-                    attrs.get("friendly_name"),
-                    entity.get("area"),
-                    entity.get("location"),
-                )
-                if value
+        Several for a plural, else the one that fits best; none when that leaves
+        a choice, which is the model's to make.
+        """
+        lights = self._lights_by_id(devices)
+        named = {word for word in words if word not in _LIGHT_COMMAND_WORDS}
+        several = self._request_targets_multiple_lights()
+        if any(
+            color in words and color in haystack.split()
+            for color in _COLOR_RGB
+            for haystack in lights.values()
+        ):
+            # A light called "red lamp": the word may be its name or the colour.
+            return []
+        if not named and not in_color and not several:
+            recent = self._recent_context_light(set(lights))
+            if recent:
+                return [recent]
+        meant = self._lights_named(lights, named)
+        if "both" in words and len(meant) != 2:
+            return []
+        if in_color:
+            colorless = [i for i in meant if not self._entity_id_supports_color(i, devices)]
+            meant = {i: haystack for i, haystack in meant.items() if i not in colorless}
+            if several and meant:
+                self._cannot_color.extend(sorted(colorless))
+        if several:
+            return sorted(meant)
+        ranked = sorted(
+            (
+                (self._primary_light_preference(haystack), entity_id)
+                for entity_id, haystack in meant.items()
+            ),
+            reverse=True,
+        )
+        if not ranked or (len(ranked) > 1 and ranked[0][0] == ranked[1][0]):
+            return []
+        return [ranked[0][1]]
+
+    @staticmethod
+    def _lights_named(lights: dict[str, str], named: set[str]) -> dict[str, str]:
+        """The lights whose id, names or room carry every word in ``named``, or its singular."""
+        return {
+            entity_id: haystack
+            for entity_id, haystack in lights.items()
+            if all(
+                word in haystack.split() or word.removesuffix("s") in haystack.split()
+                for word in named
             )
-            score = sum(1 for token in specific if token in haystack)
-            ranked.append((score, self._primary_light_preference(haystack), entity_id))
-        ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-        if not ranked or (specific and ranked[0][0] == 0):
-            return None
-        return ranked[0][2]
+        }
+
+    def _lights_by_id(self, devices: list[dict[str, Any]]) -> dict[str, str]:
+        """Each light's id with the words it goes by: its id, its names and its room."""
+        haystacks = _entity_haystacks(devices)
+        return {
+            entity_id: " ".join(_words(haystack))
+            for entity_id, haystack in haystacks.items()
+            if entity_id.startswith("light.")
+        }
 
     def _requested_rgb(self) -> list[int] | None:
         text = self._clean_request()
@@ -763,11 +988,8 @@ class OneOffActuatorAgent(Actor):
         amount = 15 if small else 25
         return -amount if down else amount
 
-    def _recent_context_light(self, lights: list[dict[str, Any]]) -> str | None:
+    def _recent_context_light(self, available: set[str]) -> str | None:
         """Resolve generic follow-ups to the most recently controlled light."""
-        available = {
-            str(entity.get("entity_id") or "") for entity in lights if entity.get("entity_id")
-        }
         for item in reversed(self.conversation_context):
             if not isinstance(item, dict):
                 continue
@@ -785,26 +1007,48 @@ class OneOffActuatorAgent(Actor):
         actions: list[ActuatorAction],
         devices: list[dict[str, Any]],
     ) -> list[ActuatorAction]:
-        rgb = self._requested_rgb()
-        if rgb is None:
+        """Give the lights the colour the request asks for, where the model left it out.
+
+        Only a light that does colour is given one, and only when the colour word
+        is not simply what the light is called.
+        """
+        if self._requested_rgb() is None:
             return actions
 
+        lights = self._lights_by_id(devices)
         color_entity = self._find_color_light(devices)
+        # Once the colour has its light, one that no command is clearly for was
+        # not asked to take it as well.
+        commands = _commands(self._clean_request())
+        placed = any(
+            _has_color(a)
+            or _rgb_asked_of(
+                lights.get(a.entity_id, ""),
+                _command_for(lights.get(a.entity_id, ""), commands) or [],
+            )
+            for a in actions
+            if a.domain == "light"
+        )
+        taken = {action.entity_id for action in actions}
         repaired: list[ActuatorAction] = []
-        has_light_action = False
         for action in actions:
-            if action.domain == "light" and action.service == "turn_on":
-                has_light_action = True
-                if color_entity and not self._entity_id_supports_color(action.entity_id, devices):
-                    action.entity_id = color_entity
-                action.service_data = dict(action.service_data or {})
-                if not any(key in action.service_data for key in _COLOR_SERVICE_KEYS):
-                    action.service_data["rgb_color"] = rgb
-                if self._requests_max_brightness() and "brightness_pct" not in action.service_data:
-                    action.service_data["brightness_pct"] = 100
-            repaired.append(action)
+            if (
+                action.domain != "light"
+                or action.service != "turn_on"
+                or self._color_light_action(
+                    action, devices, lights, color_entity, placed=placed, taken=taken
+                )
+            ):
+                repaired.append(action)
+            else:
+                self._cannot_color.append(action.entity_id)
 
-        if not has_light_action and color_entity:
+        if (
+            color_entity
+            and not any(action.domain == "light" for action in actions)
+            and (rgb := _rgb_asked_of(lights.get(color_entity, ""), _words(self._clean_request())))
+            is not None
+        ):
             service_data: dict[str, Any] = {"rgb_color": rgb}
             if self._requests_max_brightness():
                 service_data["brightness_pct"] = 100
@@ -816,7 +1060,68 @@ class OneOffActuatorAgent(Actor):
                     service_data=service_data,
                 )
             )
-        return self._collapse_generic_color_lights(repaired, color_entity)
+        return self._collapse_generic_color_lights(repaired, color_entity, lights)
+
+    def _color_light_action(
+        self,
+        action: ActuatorAction,
+        devices: list[dict[str, Any]],
+        lights: dict[str, str],
+        color_entity: str | None,
+        *,
+        placed: bool,
+        taken: set[str],
+    ) -> bool:
+        """Set the colour on a ``turn_on``; False if its light cannot do what was asked."""
+        action.service_data = dict(action.service_data or {})
+        haystack = lights.get(action.entity_id, "")
+        commands = _commands(self._clean_request())
+        everything = [word for words in commands for word in words]
+        command = _command_for(haystack, commands)
+        if _rgb_asked_of(haystack, everything) is None:
+            _drop_color(action)
+            return True
+        if command is None and placed and not _has_color(action):
+            return True
+        command = command or everything
+        rgb = _rgb_asked_of(haystack, command)
+        if rgb is None:
+            # Its own command has no colour. One the model gave it stays, unless
+            # the light could not show it.
+            if not self._entity_id_supports_color(action.entity_id, devices):
+                _drop_color(action)
+            return True
+        if not self._entity_id_supports_color(action.entity_id, devices):
+            if rgb != _COLOR_RGB["white"] and not self._may_move(haystack, color_entity):
+                return False
+            if rgb == _COLOR_RGB["white"] or color_entity is None or color_entity in taken:
+                # White is what it gives anyway; and with the light meant there
+                # already, this one is an extra for the guard to judge.
+                _drop_color(action)
+                return True
+            action.entity_id = color_entity
+        if not _has_color(action):
+            action.service_data["rgb_color"] = rgb
+        if {"bright", "brighter", "brightly", "brightest"} & set(command) or (
+            len(commands) == 1 and self._requests_max_brightness()
+        ):
+            action.service_data.setdefault("brightness_pct", 100)
+        return True
+
+    def _may_move(self, haystack: str, color_entity: str | None) -> bool:
+        """Whether a colour for a light without any may go to ``color_entity`` instead: only
+        when the request is for one light and does not say which.
+        """
+        return (
+            color_entity is not None
+            and not self._request_names(haystack)
+            and not self._request_targets_multiple_lights()
+        )
+
+    def _request_names(self, haystack: str) -> bool:
+        """Whether the request has a word of its own for the light going by ``haystack``."""
+        words = set(_words(self._clean_request())) - _LIGHT_COMMAND_WORDS - _LIGHT_NOUNS
+        return bool(words & set(haystack.split()))
 
     def _request_targets_multiple_lights(self) -> bool:
         r"""True when the user clearly means more than one light, so a generic
@@ -832,6 +1137,7 @@ class OneOffActuatorAgent(Actor):
         self,
         actions: list[ActuatorAction],
         preferred_entity: str | None,
+        lights: dict[str, str],
     ) -> list[ActuatorAction]:
         """Collapse a generic colour request that fanned out across several
         colour lights down to the single best one.
@@ -850,6 +1156,8 @@ class OneOffActuatorAgent(Actor):
         distinct = {a.entity_id for a in light_ons}
         if len(distinct) <= 1:
             return actions
+        if any(self._request_names(lights.get(entity_id, "")) for entity_id in distinct):
+            return actions
         keep_id = preferred_entity if preferred_entity in distinct else min(distinct)
         collapsed: list[ActuatorAction] = []
         kept = False
@@ -863,13 +1171,20 @@ class OneOffActuatorAgent(Actor):
         return collapsed
 
     def _find_color_light(self, devices: list[dict[str, Any]]) -> str | None:
+        request = self._clean_request()
+        words = {word for word in _words(request) if word not in _LIGHT_COMMAND_WORDS}
+        # A light named in the request is the one meant, whether or not it does
+        # colour: another one that does is not a substitute for it.
+        named = self._lights_named(self._lights_by_id(devices), words) if words else {}
         lights = [
-            entity for entity in self._iter_entities(devices) if self._entity_supports_color(entity)
+            entity
+            for entity in self._iter_entities(devices)
+            if self._entity_supports_color(entity)
+            and (not named or str(entity.get("entity_id")) in named)
         ]
         if not lights:
             return None
 
-        request = self._clean_request()
         ranked: list[tuple[int, int, str]] = []
         for entity in lights:
             entity_id = str(entity.get("entity_id") or "")

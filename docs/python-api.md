@@ -19,7 +19,7 @@ maps to the same ID across restarts.
 |---|---|
 | `async handle_message(msg: Message)` | Handle messages not caught by default handlers; must be implemented |
 | `async on_start()` | Called once when the actor starts — launch background tasks here |
-| `async on_stop()` | Called on graceful shutdown — cleanup goes here |
+| `async on_stop()` | Called on graceful shutdown — cleanup goes here. Given up on after `ON_STOP_TIMEOUT` seconds (30), a class attribute to raise for a longer cleanup |
 | `async start()` | Start the message loop, heartbeat, and command listener |
 | `async stop()` | Gracefully shut down the actor and save persistent state |
 | `async send(target_id, msg_type, payload)` | Send a typed message to another actor by ID |

@@ -32,6 +32,7 @@ from .actor import (
     ask_payload,
     reply_value,
 )
+from .cancellation import cancel_until_done, wait_bounded
 from .mqtt_publisher import MQTTPublisher
 from .paths import resolve_state_dir
 from .topic_bus import TopicBus, init_topic_bus
@@ -93,9 +94,17 @@ class SupervisedSpec:
     _error_times: list[float] = field(default_factory=list, repr=False)
     #: The actor's error count when last looked at, to tell how many are new.
     _errors_seen: int = field(default=0, repr=False)
-    #: A restart waiting out its delay or under way. The watch loop leaves the
-    #: spec alone until it ends, rather than starting a second one.
+    #: Whether the actor last built for this entry may not be deleted. Kept here
+    #: because there is no actor to ask while it waits to be restarted.
+    protected: bool = field(default=False, repr=False)
+    #: A start or restart waiting out its delay or under way. The watch loop leaves
+    #: the spec alone until it ends, rather than starting a second one.
     _restart_task: asyncio.Task[None] | None = field(default=None, repr=False)
+    #: Clear while an actor is being built and started for this entry.
+    _settled: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+
+    def __post_init__(self) -> None:
+        self._settled.set()
 
     def reset_history(self) -> None:
         """Forget the crashes and errors of an actor this spec no longer runs."""
@@ -111,6 +120,13 @@ class SupervisedSpec:
 
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+
+class LeftSupervisionError(RuntimeError):
+    """An entry was forgotten or replaced while its actor was being built."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"'{name}' left supervision before it had started")
 
 
 class ActorRegistry:
@@ -415,6 +431,7 @@ class Supervisor:
         self.supervise(name, factory, strategy, max_restarts, restart_window, restart_delay)
         spec = self._specs[name]
         spec.actor = actor
+        spec.protected = actor.protected
         actor.supervisor_id = str(id(self))
 
     def release(self, name: str) -> None:
@@ -565,6 +582,43 @@ class Supervisor:
         self._cancel_own_restart(spec)
         logger.info("[Supervisor] Forgot '%s'.", name)
 
+    #: How long a delete waits for a restart it called off to end: its actor may
+    #: have started, and then has its own cleanup to go through.
+    FORGET_PATIENCE_S = Actor.ON_STOP_TIMEOUT + Actor.TASK_SHUTDOWN_TIMEOUT
+
+    async def forget_supervised(self, name: str) -> None:
+        """Forget ``name`` as `drop_supervised` does, once nothing is starting it any more.
+
+        For a delete, which goes on to erase what the agent kept: a restart still
+        under way would start it meanwhile, and its stop would write that again.
+        An actor already running is left to the caller to stop.
+        """
+        spec = self._specs.get(name)
+        if spec is None:
+            return
+        restart = spec._restart_task
+        self.drop_supervised(name)
+        if restart is None or restart.done() or restart is asyncio.current_task():
+            return
+        if any(other._restart_task is restart for other in self._specs.values()):
+            # A group restart, left to run for the others, which skips this entry
+            # unless it is starting it at this moment.
+            try:
+                await wait_bounded(spec._settled.wait(), self.FORGET_PATIENCE_S)
+            except TimeoutError:
+                ended = False
+            else:
+                ended = True
+        else:
+            ended = await cancel_until_done(restart, timeout=self.FORGET_PATIENCE_S)
+        if ended:
+            return
+        logger.warning(
+            "[Supervisor] '%s' is still starting %gs after it was deleted; it is stopped once it has.",
+            name,
+            self.FORGET_PATIENCE_S,
+        )
+
     def _cancel_own_restart(self, spec: SupervisedSpec) -> None:
         """Cancel a restart waiting on ``spec``, unless entries still here share it.
 
@@ -582,14 +636,89 @@ class Supervisor:
 
     # ── Startup ───────────────────────────────────────────────────────────────
 
+    #: How long the actors after one wait for it to finish starting. A start may
+    #: rightly take minutes -- packages to install, a program to repair -- so past
+    #: this it goes on beside the others rather than being cut off.
+    START_PATIENCE_S = 60.0
+
     async def start(self) -> None:
-        """Spawn all supervised actors and start the watch loop."""
+        """Start all supervised actors in turn, and the watch loop.
+
+        One that fails is logged and left without an actor, which the watch loop
+        reads as a crash and retries, so it never keeps the rest from starting. A
+        caller that cannot do without a certain actor looks for it afterwards.
+        """
         for name, spec in self._entries():
-            actor = await self._spawn_actor(name, spec)
-            spec.actor = actor
+            starting = asyncio.create_task(self._start_one(name, spec), name=f"start-{name}")
+            # Where a restart is kept, so the watch loop leaves it alone, and
+            # `stop` or a delete ends it.
+            spec._restart_task = starting
+            try:
+                await self._wait_for_start(name, starting)
+            except asyncio.CancelledError:
+                await cancel_until_done(starting, timeout=Actor.ON_STOP_TIMEOUT)
+                raise
 
         self._watch_task = asyncio.create_task(self._watch_loop())
         logger.info("[Supervisor] Started. Supervising: %s", list(self._specs))
+
+    async def _start_one(self, name: str, spec: SupervisedSpec) -> None:
+        """Start one actor for the first time, logging a failure for the watch loop to retry."""
+        try:
+            await self._bring_up(name, spec)
+        except Exception:
+            logger.exception("[Supervisor] '%s' did not start; it will be tried again", name)
+
+    async def _bring_up(self, name: str, spec: SupervisedSpec) -> Actor | None:
+        """Build and start an actor for ``spec``; None if it left supervision meanwhile.
+
+        Nothing would supervise or own such an actor, so it is stopped, or never
+        started, rather than left running.
+        """
+        spec._settled.clear()
+        try:
+            actor = spec.actor = await self._spawn_actor(name, spec)
+            if self._still_supervised(name, spec):
+                return actor
+            await self._stop_actor(name, spec)
+        except LeftSupervisionError:
+            pass
+        finally:
+            spec._settled.set()
+        logger.info("[Supervisor] '%s' left supervision while starting; not keeping it.", name)
+        return None
+
+    async def _wait_for_start(self, name: str, starting: asyncio.Task[None]) -> None:
+        """Wait for a start, but no longer than START_PATIENCE_S unless the actor is essential."""
+        done, _ = await asyncio.wait({starting}, timeout=self.START_PATIENCE_S)
+        if done:
+            if starting.cancelled():
+                logger.error(
+                    "[Supervisor] '%s' cancelled its own start; it will be tried again", name
+                )
+            return
+        actor = self._registry.find_by_name(name)
+        if actor is not None and actor.essential:
+            await asyncio.wait({starting})
+            return
+        logger.warning(
+            "[Supervisor] '%s' is still starting after %gs; going on with the others.",
+            name,
+            self.START_PATIENCE_S,
+        )
+
+    def waiting(self) -> list[str]:
+        """The names with no actor at the moment, which are to be started again."""
+        return [name for name, spec in self._entries() if spec.actor is None and not spec.retired]
+
+    def supervises(self, name: str) -> bool:
+        """Whether there is an entry for ``name``, running or waiting to be restarted."""
+        return name in self._specs
+
+    def is_protected(self, name: str) -> bool:
+        """Whether ``name`` is supervised and may not be deleted, running or not."""
+        spec = self._specs.get(name)
+        return spec is not None and spec.protected
 
     # ── Watchdog thresholds ───────────────────────────────────────────────────
     # An actor is considered "silent" if its heartbeat is older than this.
@@ -895,17 +1024,12 @@ class Supervisor:
         # Spawn a fresh one. A failure leaves the spec with no actor, which the
         # watch loop reads as another crash and retries after a longer delay.
         try:
-            new_actor = await self._spawn_actor(name, spec)
+            new_actor = await self._bring_up(name, spec)
         except Exception:
             spec.actor = None
             logger.exception("[Supervisor] Respawn of '%s' failed", name)
             return
-        spec.actor = new_actor
-        if not self._still_supervised(name, spec):
-            # Left during the spawn itself. Nothing would supervise or own the
-            # actor just started, so it is stopped rather than left running.
-            logger.info("[Supervisor] '%s' left supervision while restarting; stopping it.", name)
-            await self._stop_actor(name, spec)
+        if new_actor is None:
             return
         spec.restarts += 1
         new_actor.metrics.restart_count = spec.restarts
@@ -933,7 +1057,10 @@ class Supervisor:
         # putting a coroutine object where the supervisor expects an actor.
         made = spec.factory()
         actor = await made if inspect.isawaitable(made) else made
+        if self._specs.get(name) is not spec:
+            raise LeftSupervisionError(name)
         self._inject(actor)
+        spec.protected = actor.protected
         actor.supervisor_id = str(id(self))
         # Registered but never handed back if its start fails: wound back here.
         await start_registered(self._registry, actor)

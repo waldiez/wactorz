@@ -476,6 +476,11 @@ class DynamicAgent(Actor):
         await self.stop()
         await self.withdraw_manifest()
 
+    def _forget_subscriptions(self) -> None:
+        super()._forget_subscriptions()
+        # Each run compiles the program again, so its callbacks are new ones.
+        self._subscribed_topics.clear()
+
     async def _tear_down_program(self) -> None:
         """Stop everything the current program left running, before it is replaced.
 
@@ -492,7 +497,13 @@ class DynamicAgent(Actor):
             # the reasons given in Actor._wind_down_tasks: a repair is started from
             # inside the process loop it replaces, so a cancellation arriving here
             # is one this agent still has to act on.
-            still_running = await cancel_all_until_done(others, timeout=self.TASK_SHUTDOWN_TIMEOUT)
+            self._ending_tasks = True
+            try:
+                still_running = await cancel_all_until_done(
+                    others, timeout=self.TASK_SHUTDOWN_TIMEOUT
+                )
+            finally:
+                self._ending_tasks = False
             if still_running:
                 logger.warning(
                     "[%s] %d task(s) of the old program did not stop in time.",

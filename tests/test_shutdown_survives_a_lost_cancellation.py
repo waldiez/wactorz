@@ -480,7 +480,6 @@ class TestTheSignalHandlerAsksAgain:
             loop, "add_signal_handler", lambda sig, cb, *_args: handlers.__setitem__(sig, cb)
         )
         monkeypatch.setattr(cancellation, "RECANCEL_AFTER_S", 0.05)
-        monkeypatch.setattr(app_mod, "_current_system", None)
         return handlers
 
     async def test_a_stop_request_startup_loses_is_asked_again(

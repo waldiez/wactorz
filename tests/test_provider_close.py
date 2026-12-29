@@ -138,7 +138,9 @@ class ModelServer:
 
     async def _until_finish_or_hang_up(self, reader: asyncio.StreamReader) -> None:
         while not self.may_finish.is_set():
-            if reader.at_eof():
+            # A client that closes with data unread resets the connection, which the
+            # reader keeps as an exception and not as an end of the stream.
+            if reader.at_eof() or reader.exception() is not None:
                 raise ConnectionResetError
             await asyncio.sleep(0.01)
 

@@ -5,14 +5,12 @@ A deploy kills the node's old process and starts the new one. From main's side
 that looks like a crash twice over: the last heartbeats before the kill may
 already have gone quiet on an agent, and the new process's first heartbeats
 list no agents at all, because it reconciles against the desired state only
-after it has connected. The prune counted those misses and deleted the agent
-from the registry and the desired state a quarter of a second after `pkill` --
-so the new node came up, asked what it should be running, and was told nothing.
+after it has connected.
 
-The deploy now tells main the node is being redeployed. Until the node's first
-heartbeat after the restart, its missing agents are not pruned and its silence
-is not treated as the node going away; when the flag lifts, the miss counters
-are reset so the new node's empty first heartbeats do not finish the job.
+So the deploy tells main the node is being redeployed. Until the node's first
+heartbeat after the restart, its agents are not counted as missing and its
+silence is not taken for the node going away; when the flag lifts, the counts
+start afresh.
 """
 
 import inspect
@@ -23,15 +21,15 @@ from wactorz.agents.installer_agent import InstallerAgent
 from wactorz.agents.main.hosts import NodeHost
 from wactorz.agents.main.manifests import ManifestRegistry
 from wactorz.agents.main.nodes import (
+    MISSES_BEFORE_ASKING,
     OFFLINE_GRACE_S,
-    VANISH_MISS_THRESHOLD,
     NodeManager,
 )
 from wactorz.agents.main.spawn_registry import SpawnRegistry
 
 
 class _Host:
-    """Records what pruning and forgetting remove."""
+    """Records what main does about a node."""
 
     name = "main"
     #: No live registry: the heartbeat path also nudges the monitor, and skips
@@ -87,13 +85,13 @@ async def _heartbeat(nodes: NodeManager, node: str, agents: list[str]) -> None:
 
 
 class TestWhileTheNodeIsBeingRedeployed:
-    async def test_empty_heartbeats_do_not_prune_its_agents(self) -> None:
+    async def test_empty_heartbeats_ask_for_nothing(self) -> None:
         host = _Host({"collector": {"node": "rpi"}})
         nodes = _nodes(host)
         await _heartbeat(nodes, "rpi", ["collector"])
 
         nodes.begin_redeploy("rpi")
-        for _ in range(VANISH_MISS_THRESHOLD + 1):
+        for _ in range(MISSES_BEFORE_ASKING + 1):
             await _heartbeat(nodes, "rpi", [])
 
         assert "collector" in host.registry
@@ -104,9 +102,10 @@ class TestWhileTheNodeIsBeingRedeployed:
         nodes = _nodes(host)
         now = time.time()
         nodes.known = {"rpi": {"last_seen": now - OFFLINE_GRACE_S - 60, "agents": ["collector"]}}
+        nodes.listening_since = 0.0
 
         nodes.begin_redeploy("rpi")
-        await nodes.forget_offline_nodes(now)
+        nodes.say_offline_nodes(OFFLINE_GRACE_S * 2)
 
         assert "collector" in host.registry
         assert "rpi" in nodes.known
@@ -121,11 +120,14 @@ class TestWhileTheNodeIsBeingRedeployed:
             "nuc": {"last_seen": now - OFFLINE_GRACE_S - 60, "agents": ["fan"]},
         }
 
-        nodes.begin_redeploy("rpi")
-        await nodes.forget_offline_nodes(now)
+        nodes.listening_since = 0.0
 
-        assert "collector" in host.registry
-        assert "fan" not in host.registry
+        nodes.begin_redeploy("rpi")
+        nodes.say_offline_nodes(OFFLINE_GRACE_S * 2)
+
+        ((kind, message),) = host.events
+        assert kind == "notice"
+        assert "'nuc' is offline" in message
 
 
 class TestWhenTheRedeployEnds:
@@ -135,9 +137,9 @@ class TestWhenTheRedeployEnds:
         host = _Host({"collector": {"node": "rpi"}})
         nodes = _nodes(host)
         await _heartbeat(nodes, "rpi", ["collector"])
-        for _ in range(VANISH_MISS_THRESHOLD - 1):
+        for _ in range(MISSES_BEFORE_ASKING - 1):
             await _heartbeat(nodes, "rpi", [])
-        assert nodes.agent_misses[("rpi", "collector")] == VANISH_MISS_THRESHOLD - 1
+        assert nodes.agent_misses[("rpi", "collector")] == MISSES_BEFORE_ASKING - 1
 
         nodes.begin_redeploy("rpi")
         await _heartbeat(nodes, "rpi", [])
@@ -146,19 +148,19 @@ class TestWhenTheRedeployEnds:
         assert ("rpi", "collector") not in nodes.agent_misses
         assert "collector" in host.registry
 
-    async def test_after_it_a_real_disappearance_is_still_caught(self) -> None:
+    async def test_after_it_a_missing_agent_is_still_asked_for(self) -> None:
         host = _Host({"collector": {"node": "rpi"}})
         nodes = _nodes(host)
         await _heartbeat(nodes, "rpi", ["collector"])
         nodes.begin_redeploy("rpi")
         nodes.end_redeploy("rpi")
 
-        # Back, then gone for good.
+        # Back, then missing.
         await _heartbeat(nodes, "rpi", ["collector"])
-        for _ in range(VANISH_MISS_THRESHOLD):
+        for _ in range(MISSES_BEFORE_ASKING):
             await _heartbeat(nodes, "rpi", [])
 
-        assert "collector" not in host.registry
+        assert host.events == [("desired_state", "rpi", None)]
 
     def test_ending_a_redeploy_that_never_began_is_harmless(self) -> None:
         nodes = _nodes(_Host({}))

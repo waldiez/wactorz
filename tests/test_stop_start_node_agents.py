@@ -19,7 +19,7 @@ import pytest
 
 from wactorz.agents.main import alongside
 from wactorz.agents.main.actor import MainActor
-from wactorz.agents.main.nodes import OFFLINE_GRACE_S, VANISH_MISS_THRESHOLD
+from wactorz.agents.main.nodes import MISSES_BEFORE_ASKING, OFFLINE_GRACE_S
 from wactorz.agents.main.spawn_registry import STOPPED_AGENTS_KEY, SpawnRegistry
 from wactorz.core.addresses import Address
 from wactorz.core.manifests import NodeManifest
@@ -254,12 +254,22 @@ class TestStayingStopped:
         await main.stop_agent_on_node("cam", NODE)
 
         # Heartbeat after heartbeat without either: `mic` is gone, `cam` was stopped.
-        pruned: list[str] = []
-        for _ in range(VANISH_MISS_THRESHOLD + 1):
-            pruned += main.nodes.agents_to_prune(NODE, set(), {"cam", "mic"})
+        missing: set[str] = set()
+        for _ in range(MISSES_BEFORE_ASKING + 1):
+            missing |= set(main.nodes.count_missing(NODE, set(), {"cam", "mic"}))
 
-        assert pruned == ["mic"]
+        assert missing == {"mic"}
         assert _is_stopped(main, actor_id)
+
+    async def test_main_asks_its_own_moves_which_agent_is_being_moved(
+        self, main: MainActor, sent: Sent
+    ) -> None:
+        await _placed(main, sent, "mic")
+
+        with main.migration._holding(("mic", NODE, "")):
+            assert main.nodes.count_missing(NODE, set(), {"mic"}) == {}
+
+        assert main.nodes.count_missing(NODE, set(), {"mic"}) == {"mic": 1}
 
     async def test_its_node_going_offline_keeps_it(self, main: MainActor, sent: Sent) -> None:
         actor_id = await _placed(main, sent)
@@ -267,10 +277,11 @@ class TestStayingStopped:
         await main.stop_agent_on_node("cam", NODE)
         sent.clear()
 
-        await main.nodes.forget_offline_nodes(time.time() + OFFLINE_GRACE_S + 60)
+        main.nodes.listening_since = 0.0
+        main.nodes.say_offline_nodes(OFFLINE_GRACE_S * 2)
 
         registry = main._get_spawn_registry()
-        assert [entry["name"] for entry in registry.on_node(NODE)] == ["cam"]
+        assert sorted(entry["name"] for entry in registry.on_node(NODE)) == ["cam", "mic"]
         assert registry.is_stopped(actor_id)
         assert (node_topic(NODE, "stop"), {"name": "cam"}) not in sent
 

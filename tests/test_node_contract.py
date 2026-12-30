@@ -26,6 +26,7 @@ import pytest
 
 import wactorz
 from wactorz.agents.main.nodes import DEFAULT_NODE_RUNTIME, NodeManager
+from wactorz.core.actor import Actor, Message
 from wactorz.node import runner as node_runner
 from wactorz.node.agent import NodeAgent
 from wactorz.node.runner import NodeRunner
@@ -142,6 +143,7 @@ HEARTBEAT_FIELDS = frozenset(
         "signing_failures",
         "tls",
         "slow_retry",
+        "pending",
         "namespace",
     }
 )
@@ -369,6 +371,11 @@ class TestManifest:
 # ── Heartbeat ──────────────────────────────────────────────────────────────────
 
 
+class _Idle(Actor):
+    async def handle_message(self, msg: Message) -> None:
+        return None
+
+
 class TestHeartbeat:
     async def test_the_runner_sends_every_contract_field(self, tmp_path: Path) -> None:
         runner, published = _runner_with_capture(tmp_path)
@@ -379,6 +386,23 @@ class TestHeartbeat:
         topic, payload = published[0]
         assert topic == "nodes/rpi/heartbeat"
         assert set(payload) >= HEARTBEAT_FIELDS, HEARTBEAT_FIELDS - set(payload)
+
+    async def test_agents_starting_or_waiting_to_be_restarted_are_named_as_pending(
+        self, tmp_path: Path
+    ) -> None:
+        # Not running, so not among the agents; left out altogether, main would
+        # take them for missing.
+        runner, published = _runner_with_capture(tmp_path)
+        runner._starting.add("installing")
+        runner.supervisor.supervise("crashed", lambda: _Idle(name="crashed"))
+        runner.supervisor.supervise("ended", lambda: _Idle(name="ended"))
+        runner.supervisor._specs["ended"].retired = True
+
+        await asyncio.wait_for(runner._node_heartbeat_loop(interval=0), timeout=2.0)
+
+        _, payload = published[0]
+        assert payload["agents"] == []
+        assert payload["pending"] == ["crashed", "installing"]
 
     async def test_the_runner_names_its_version_and_runtime(self, tmp_path: Path) -> None:
         runner, published = _runner_with_capture(tmp_path)

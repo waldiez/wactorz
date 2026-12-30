@@ -770,6 +770,10 @@ class Supervisor:
             self._supervise_one(name, spec), name=f"supervise-{name}"
         )
 
+    def expected(self) -> list[str]:
+        """Names of the actors that should be running, whether or not they are just now."""
+        return [name for name, spec in self._entries() if not spec.retired]
+
     def slow_retrying(self) -> list[str]:
         """Names of the actors whose restarts have slowed down after repeated crashes."""
         return [name for name, spec in self._entries() if spec.slow and not spec.retired]

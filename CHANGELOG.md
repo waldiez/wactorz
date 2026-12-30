@@ -7,6 +7,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- A node that goes offline keeps its agents. After a minute and a half of silence main deleted them, their programs
+  included, so a node that rebooted, or a network or broker that was down for a while, lost them all. The node now shows
+  as offline, the chat says when it goes and when it is back, and its agents start again with it. `/nodes remove` removes
+  a node that is gone for good, now with its agents' cards.
+- An agent on a node is no longer deleted while it is installing its packages after a restart, waiting to be restarted
+  after a crash, or being moved.
+- A node whose list of agents was lost by the broker is sent it again and starts them. If an agent still does not run on
+  a node that is online, the chat says so. The Compose broker writes what it holds to disk every five minutes, as the
+  add-ons' does.
+- A task for an agent on an offline node is refused with the reason, instead of waiting and running when the node is back.
 - Home Assistant: "lights" with a room named means the lights in that room. It took every light in the home.
 - Home Assistant: lowering blinds or turning up the heating or the TV no longer changes a light instead, and the second
   half of "turn off the kitchen light and lock the front door" is no longer dropped with a "Done".

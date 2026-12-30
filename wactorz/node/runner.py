@@ -904,6 +904,11 @@ class NodeRunner:
                         # Main says so in chat: the supervisor's own notices
                         # reach only a main in the same process.
                         "slow_retry": self.supervisor.slow_retrying(),
+                        # Not running, and not gone either: being started, which
+                        # an install can make long, or waiting to be restarted.
+                        "pending": sorted(
+                            {*self._starting, *self.supervisor.expected()} - set(agent_names)
+                        ),
                         # Which install's topics this node is on; see `NodeHeartbeat`.
                         "namespace": NAMESPACE,
                     },

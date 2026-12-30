@@ -43,8 +43,8 @@ MAX_QUEUED = MQTTPublisher.MAX_QUEUED
 TELEMETRY_TOPIC_SUFFIXES = MQTTPublisher._TELEMETRY_TOPIC_SUFFIXES
 
 #: How long to wait before dialling the broker again after it went away. Short:
-#: a node that cannot publish is invisible to main, which after 90s of silence
-#: gives up on it and takes its agents away.
+#: a node that cannot publish is invisible to main, which after a while
+#: tells the user it is offline and sends its agents no tasks.
 RETRY_DELAY_S = 3.0
 
 #: How long to wait for the broker to say whether it took this connection.

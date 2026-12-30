@@ -317,7 +317,9 @@ export class CardDashboard {
      * Fold what the overview fetched into the nodes the store knows, then repaint.
      */
     private _onDataUpdate(): void {
-        this.store.mergeNodeListings(this._data.listings.values());
+        if (this._data.listedAt !== null) {
+            this.store.mergeNodeListings(this._data.listings.values(), this._data.listedAt);
+        }
         if (this.view === "overview") {
             this._overview.paintTrends();
             this._overview.renderNodes();

@@ -7,7 +7,10 @@ is carried out, and a node takes no new agent from a server on another release.
 """
 
 import asyncio
+import contextlib
 import json
+import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +19,9 @@ import pytest
 
 import wactorz
 from wactorz.agents.main.actor import MainActor
+from wactorz.agents.main.nodes import OFFLINE_GRACE_S
 from wactorz.core import compatibility, node_signing
+from wactorz.core.actor import ActorState
 from wactorz.core.cancellation import cancel_until_done
 from wactorz.core.topics import agent_topic, node_topic
 from wactorz.web import node_reset
@@ -153,6 +158,84 @@ class TestANodeThatRestarts:
         finally:
             await again.shutdown()
             await cancel_until_done(running, timeout=WAIT_S)
+
+    async def test_silent_past_the_grace_it_keeps_its_agents_and_comes_back_to_them(
+        self,
+        broker: tuple[str, int],
+        main: MainActor,
+        node: FastNode,
+        tmp_path: Path,
+    ) -> None:
+        name = node.node_name
+        await main._spawn_remote(_echo(), name, save=True)
+        await until(lambda: "echo" in _agents_main_sees(main, node), "main seeing 'echo'")
+        await node.shutdown()
+        await until(lambda: not main.nodes.is_online(name), "main hearing that the node stopped")
+
+        main.nodes.say_offline_nodes(time.monotonic() + OFFLINE_GRACE_S * 2)
+
+        assert name in main.nodes.given_up
+        assert main._get_spawn_registry().at("echo", name) is not None
+        async with _restarted(broker, name, tmp_path) as again:
+            await until(lambda: again.get("echo") is not None, "the node running 'echo' again")
+            await until(lambda: main.nodes.is_online(name), "main hearing from the node again")
+            assert name not in main.nodes.given_up
+
+    async def test_its_list_lost_by_the_broker_is_sent_to_it_again(
+        self,
+        broker: tuple[str, int],
+        main: MainActor,
+        node: FastNode,
+        tmp_path: Path,
+    ) -> None:
+        name = node.node_name
+        await main._spawn_remote(_echo(), name, save=True)
+        await until(lambda: "echo" in _agents_main_sees(main, node), "main seeing 'echo'")
+        await node.shutdown()
+        host, port = broker
+        async with aiomqtt.Client(host, port) as client:
+            await client.publish(node_topic(name, "desired_state"), b"", retain=True, qos=1)
+
+        async with _restarted(broker, name, tmp_path) as again:
+            await until(lambda: again.get("echo") is not None, "the node running 'echo' again")
+
+        assert main._get_spawn_registry().at("echo", name) is not None
+
+    async def test_an_agent_that_keeps_crashing_is_kept(
+        self, main: MainActor, node: FastNode
+    ) -> None:
+        # Between restarts it is not running, for longer than several heartbeats.
+        name = node.node_name
+        await main._spawn_remote({**_echo(), "restart_delay": 3.0}, name, save=True)
+        await until(lambda: "echo" in _agents_main_sees(main, node), "main seeing 'echo'")
+        crashed = node.supervisor._specs["echo"].actor
+        assert crashed is not None
+        crashed.state = ActorState.FAILED
+
+        await until(
+            lambda: "echo" in main._known_nodes[name].get("pending", []),
+            "the node saying that it will restart 'echo'",
+            WAIT_S * 2,
+        )
+        await until(
+            lambda: "echo" in _agents_main_sees(main, node), "'echo' running again", WAIT_S * 2
+        )
+
+        assert main._get_spawn_registry().at("echo", name) is not None
+        assert main.nodes.asked_again == {}
+
+
+@contextlib.asynccontextmanager
+async def _restarted(broker: tuple[str, int], name: str, tmp_path: Path) -> AsyncIterator[FastNode]:
+    """The node ``name`` started again, with nothing of its own on disk."""
+    host, port = broker
+    again = FastNode(host, port, name, state_dir=str(tmp_path / "node-again"))
+    running = asyncio.create_task(again.run())
+    try:
+        yield again
+    finally:
+        await again.shutdown()
+        await cancel_until_done(running, timeout=WAIT_S)
 
 
 def _another_series() -> str:

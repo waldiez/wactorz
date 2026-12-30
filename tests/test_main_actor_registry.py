@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 
 from wactorz.agents.main.actor import MainActor
-from wactorz.agents.main.nodes import VANISH_MISS_THRESHOLD
 from wactorz.agents.main.spawn_registry import NAME_KEYED_REGISTRY_KEY, SPAWN_REGISTRY_KEY
 from wactorz.core.actor import ActorState, derive_actor_id
 
@@ -180,83 +179,6 @@ class TestTheRegistryFromBeforeIds:
 def stored_id(main: MainActor) -> str:
     """The id the registry gave the agent called news."""
     return (main._get_spawn_registry().only("news") or {})["actor_id"]
-
-
-class TestAgentsToPrune:
-    """A remote agent is dropped only after it has really gone.
-
-    Node heartbeats list the agents running there. An agent in the registry but
-    absent from the heartbeat may be gone — or the heartbeat may have raced a
-    spawn. Pruning on the first miss drops live agents; never pruning leaves
-    ghosts in the dashboard forever.
-    """
-
-    @staticmethod
-    def _with_remote(main: MainActor, name: str = "sensor", node: str = "node-a") -> None:
-        main._save_to_spawn_registry(_cfg(name, node=node))
-
-    def test_a_present_agent_is_never_pruned(self, main: MainActor) -> None:
-        self._with_remote(main)
-
-        assert main._agents_to_prune("node-a", {"sensor"}, {"sensor"}) == []
-
-    def test_one_missed_heartbeat_is_not_enough(self, main: MainActor) -> None:
-        self._with_remote(main)
-
-        # A single gap is a transient, not a loss.
-        assert main._agents_to_prune("node-a", set(), {"sensor"}) == []
-
-    def test_it_prunes_once_the_threshold_is_reached(self, main: MainActor) -> None:
-        self._with_remote(main)
-
-        pruned: list[str] = []
-        for _ in range(VANISH_MISS_THRESHOLD):
-            pruned = main._agents_to_prune("node-a", set(), {"sensor"})
-
-        assert pruned == ["sensor"]
-
-    def test_reappearing_resets_the_count(self, main: MainActor) -> None:
-        self._with_remote(main)
-        for _ in range(VANISH_MISS_THRESHOLD - 1):
-            main._agents_to_prune("node-a", set(), {"sensor"})
-
-        main._agents_to_prune("node-a", {"sensor"}, set())  # back again
-
-        # The count restarts, so an agent that flickers is never pruned.
-        assert main._agents_to_prune("node-a", set(), {"sensor"}) == []
-
-    def test_an_agent_that_never_appeared_is_not_counted(self, main: MainActor) -> None:
-        self._with_remote(main)
-
-        for _ in range(VANISH_MISS_THRESHOLD + 2):
-            assert main._agents_to_prune("node-a", set(), set()) == []
-
-        # Absent from both this heartbeat and the last means it has not shown up
-        # yet — a just-spawned agent whose first heartbeat is still in flight.
-        assert main._node_agent_misses == {}
-
-    def test_an_agent_on_another_node_is_left_alone(self, main: MainActor) -> None:
-        self._with_remote(main, node="node-b")
-
-        for _ in range(VANISH_MISS_THRESHOLD + 1):
-            assert main._agents_to_prune("node-a", set(), {"sensor"}) == []
-
-    def test_a_local_agent_is_left_alone(self, main: MainActor) -> None:
-        main._save_to_spawn_registry(_cfg("local-one"))  # no node
-
-        for _ in range(VANISH_MISS_THRESHOLD + 1):
-            assert main._agents_to_prune("node-a", set(), {"local-one"}) == []
-
-    def test_counts_are_kept_per_node(self, main: MainActor) -> None:
-        self._with_remote(main, name="sensor", node="node-a")
-        main._save_to_spawn_registry(_cfg("sensor-b", node="node-b"))
-
-        for _ in range(VANISH_MISS_THRESHOLD - 1):
-            main._agents_to_prune("node-a", set(), {"sensor"})
-
-        # node-b's own heartbeat must not advance node-a's counter.
-        assert main._agents_to_prune("node-b", set(), {"sensor-b"}) == []
-        assert main._agents_to_prune("node-a", set(), {"sensor"}) == ["sensor"]
 
 
 class TestDeletionNote:

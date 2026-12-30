@@ -73,12 +73,20 @@ function visiblyChanged(before: AgentInfo, after: AgentInfo): boolean {
 
 /** Whether a listed node says something about itself the page does not hold yet. */
 function listingIsNews(known: RemoteNode, listing: NodeListing): boolean {
-    return JSON.stringify(known.manifest ?? null) !== JSON.stringify(listing.manifest ?? null);
+    return (
+        JSON.stringify(known.manifest ?? null) !== JSON.stringify(listing.manifest ?? null) ||
+        JSON.stringify(known.agents) !== JSON.stringify(agentsNow(known, listing))
+    );
 }
 
-/** The agent names a node listing carries, without whatever else is in its list. */
-function listedAgents(listing: NodeListing): string[] {
-    const agents = listing["agents"];
+/** A known node's agents: its own heartbeats' to say, or the server's while it is offline. */
+function agentsNow(known: RemoteNode, listing: NodeListing): string[] {
+    return listing.online ? known.agents : names(listing, "agents");
+}
+
+/** The agent names a node listing carries under `key`, without whatever else is in its list. */
+function names(listing: NodeListing, key: "agents" | "kept"): string[] {
+    const agents = listing[key];
     return Array.isArray(agents) ? agents.filter((a): a is string => typeof a === "string") : [];
 }
 
@@ -87,6 +95,10 @@ export class AgentStore {
     /** When each agent was last heard of, from any source: an event, or the server's list. */
     private readonly _lastHeard = new Map<string, number>();
     private readonly _nodes = new Map<string, RemoteNode>();
+    /** The nodes the server last listed, each with the agents it keeps there, running or not. */
+    private _listed: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+    /** When it was asked for that listing. What was heard of since is not the listing's to judge. */
+    private _listedAt = -Infinity;
     private readonly _listeners = new Set<AgentListener>();
 
     private _added = new Set<string>();
@@ -205,12 +217,20 @@ export class AgentStore {
      * Let go of agents on a node that have been silent past ``silentMs``.
      *
      * For a delete that never reached this page. The default is how long the
-     * nodes panel keeps a node it has stopped hearing from, so an agent goes
-     * when its node does; before then its card's dot shows it is missing.
+     * nodes panel keeps a node the server does not list, so an agent goes
+     * when its node does; before then its card's dot shows it is missing. One
+     * the server still keeps on its node stays, however long it is silent: it
+     * is stopped, or its node is offline.
      */
     pruneSilentRemoteAgents(silentMs = NODE_EVICT_MS, now = Date.now()): void {
         const toEvict = this.list()
-            .filter(agent => agent.node && this._silentFor(agent.id, now) > silentMs)
+            .filter(
+                agent =>
+                    agent.node &&
+                    this._silentFor(agent.id, now) > silentMs &&
+                    !this._listed.get(agent.node)?.has(agent.name) &&
+                    !this._heardSinceListing(this._lastHeard.get(agent.id)),
+            )
             .map(agent => agent.id);
         toEvict.forEach(id => this.removeAgent(id));
     }
@@ -294,9 +314,10 @@ export class AgentStore {
         // Nodes announce themselves and never say goodbye, so without this the
         // map only ever grows. Going quiet is not enough to be dropped -- the
         // panel renders quiet nodes as offline, which is information -- but a
-        // node absent this long is gone, not offline.
+        // node absent this long, and that the server does not list, is gone.
         for (const [node, info] of this._nodes) {
-            if (node !== name && now - info.lastSeen > NODE_EVICT_MS) {
+            const undecided = this._listed.has(node) || this._heardSinceListing(info.lastSeen);
+            if (node !== name && !undecided && now - info.lastSeen > NODE_EVICT_MS) {
                 this._nodes.delete(node);
             }
         }
@@ -309,11 +330,15 @@ export class AgentStore {
      *
      * The listing carries each node's manifest, and also names nodes this page
      * has not heard a heartbeat from yet -- it opened after their last one --
-     * which it then holds from the listing until one arrives.
+     * which it then holds from the listing until one arrives. A silent node
+     * it leaves out was removed, and goes. ``askedAt`` is when the server was
+     * asked: a node heard from later may be too new for the listing.
      */
-    mergeNodeListings(listings: Iterable<NodeListing>): void {
+    mergeNodeListings(listings: Iterable<NodeListing>, askedAt = Date.now()): void {
         let news = false;
+        const listed = new Map<string, ReadonlySet<string>>();
         for (const listing of listings) {
+            listed.set(listing.node, new Set(names(listing, "kept")));
             const known = this._nodes.get(listing.node);
             const manifest = listing.manifest ?? null;
             if (known && !listingIsNews(known, listing)) {
@@ -323,14 +348,22 @@ export class AgentStore {
             this._nodes.set(
                 listing.node,
                 known
-                    ? { ...known, manifest }
+                    ? { ...known, manifest, agents: agentsNow(known, listing) }
                     : {
-                          agents: listedAgents(listing),
+                          agents: names(listing, "agents"),
                           lastSeen: (listing.last_seen ?? 0) * 1000,
                           readings: readingsFrom(listing),
                           manifest,
                       },
             );
+        }
+        this._listed = listed;
+        this._listedAt = askedAt;
+        for (const [node, info] of this._nodes) {
+            if (!listed.has(node) && askedAt - info.lastSeen > STALE_MS) {
+                this._nodes.delete(node);
+                news = true;
+            }
         }
         if (news) {
             this._placement = true;
@@ -393,6 +426,11 @@ export class AgentStore {
     }
 
     /** How long since anything was heard of an agent; forever for one never heard of. */
+    /** Whether something was `heard` from after the server was asked for its listing, if it was. */
+    private _heardSinceListing(heard: number | undefined): boolean {
+        return heard !== undefined && this._listedAt !== -Infinity && heard > this._listedAt;
+    }
+
     private _silentFor(id: string, now: number): number {
         const heard = this._lastHeard.get(id);
         return heard === undefined ? Infinity : now - heard;

@@ -12,6 +12,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- The recorder loses no readings to what a device sends or to a full disk. A field that was a number in one reading and
+  text in another (`21.5`, then `"unavailable"`) lost the whole batch, and is now kept as text; a field the first reading
+  of a batch did not have was left out, and is now kept. Readings that cannot be written wait for the next try, up to
+  four batches; the recorder's `status` counts any lost beyond that.
+- `wactorz-reset --state-dir DIR` clears that install and no other. It cleared the default install's database and logs,
+  and left those of the one it was given. It refuses a directory that does not exist.
+- `wactorz-state export` fails, and says why, when it cannot copy the database, instead of reporting success with an old
+  or empty one. It makes the copy beside the archive, not in the temporary directory.
+- Asking the time-series collector a question such as "do you store the last 24 hours?" no longer deletes everything
+  older. A shorter retention asked for in words now says what it would delete, and waits for `confirm keep 24 hours`.
 - A node that was away when the server restarted was listed nowhere until it came back, though its agents were kept. It
   is now shown as offline with them, a minute and a half after the start, and the chat says so.
 - A node that goes offline keeps its agents. After a minute and a half of silence main deleted them, their programs

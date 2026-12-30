@@ -173,6 +173,8 @@ class RecorderAgent(Actor):
             "clock_ahead": self.clock_ahead,
             "clock_ahead_sources": sorted(self._clock_ahead_sources),
             "pending": sum(w.pending for w in self._writers.values()),
+            # Let go because the disk went on refusing them.
+            "lost": sum(w.dropped for w in self._writers.values()),
             "sources": sorted(self._writers),
         }
         if self._unavailable:
@@ -288,7 +290,9 @@ class RecorderAgent(Actor):
                 made.extend(await asyncio.to_thread(writer.flush))
             except Exception as exc:  # one source's failure must not stop the others, or the loop
                 await self.log(
-                    f"cannot write the readings of {writer.source}: {exc}", level="warning"
+                    f"cannot write the readings of {writer.source}, {writer.pending} not yet on "
+                    f"disk: {exc}",
+                    level="warning",
                 )
         return made
 

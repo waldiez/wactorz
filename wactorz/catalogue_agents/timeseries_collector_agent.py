@@ -768,6 +768,28 @@ KEEP = re.compile(
 )
 
 
+#: The words that shorten the retention, exactly as `_proposed` gives them. Nothing
+#: else in words does: a question about the data reads much like a request.
+CONFIRMED = re.compile(
+    r"\W*confirm\s+keep\s+(\d+(?:\.\d+)?)\s*"
+    r"(day|days|d|hour|hours|hr|hrs|h|week|weeks|month|months)\W*"
+)
+
+
+async def _proposed(agent: AgentAPI, days: float, said: str) -> dict[str, Any]:
+    """What keeping only ``days`` would delete, and the words that do it; nothing is changed."""
+    db = get_db()
+    rows = await asyncio.to_thread(db.count_old_data, days) if db else 0
+    current = agent.state["retention_days"]
+    return {
+        "result": f"Nothing was changed: {current:g} day(s) of data are kept. Keeping only {said} "
+        f"would delete {rows} older row(s), of every agent's history, for good. "
+        f"To do that, answer: confirm keep {said}",
+        "retention_days": current,
+        "would_prune_rows": rows,
+    }
+
+
 def _days(n: float, unit: str) -> float:
     """``n`` of ``unit`` (hours, days, weeks or months) in days."""
     if unit.startswith("h"):
@@ -790,9 +812,12 @@ def _hours_asked(low: str) -> float:
 async def _understood(agent: AgentAPI, payload: dict[str, Any], action: str) -> dict[str, Any]:
     """Answer a request in words (non-expert users via @mention), or say what is understood."""
     low = str(payload.get("text") or action or "").lower()
-    m = KEEP.search(low)
+    confirmed = CONFIRMED.fullmatch(low)
+    m = confirmed or KEEP.search(low)
     if m:
         days = _days(float(m.group(1)), m.group(2))
+        if not confirmed and 0 < days < agent.state["retention_days"]:
+            return await _proposed(agent, days, f"{m.group(1)} {m.group(2)}")
         return await handle_task(agent, {"action": "configure", "retention_days": days})
     if any(k in low for k in ("storage", "how big", "db size", "disk", "space", "how much data")):
         return await handle_task(agent, {"action": "storage"})

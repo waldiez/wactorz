@@ -8,6 +8,7 @@ wildcards. ``docs/design/data-storage.md`` is the decision these pin.
 """
 
 import asyncio
+import errno
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -239,6 +240,26 @@ class TestFlushing:
         finally:
             loop.cancel()
             await asyncio.gather(loop, return_exceptions=True)
+
+    async def test_what_a_full_disk_refused_is_written_later_and_said(
+        self,
+        recorder: RecorderAgent,
+        published: list[tuple[str, Any]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def full(*_args: Any) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with monkeypatch.context() as disk:
+            disk.setattr("wactorz.data.parquet.write_rows", full)
+            await recorder.record({"device": "d", "ts": T0, "t": 21.5}, "sensors/#")
+            await recorder.record({"device": "d", "ts": T0 + 1, "t": "unavailable"}, "sensors/#")
+            assert await recorder.flush() == []
+        said = [body["message"] for _, body in published if "message" in body]
+        assert "cannot write the readings of d, 2 not yet on disk" in said[-1]
+
+        assert len(await recorder.flush()) == 1
+        assert len(_rows("d")) == 2
 
 
 class TestTheCatalogue:

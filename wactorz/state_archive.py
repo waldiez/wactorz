@@ -88,6 +88,9 @@ _SECRET_DIR_SUFFIXES = {"mqtt_tls": ".key"}
 #: The databases, copied through SQLite rather than read as files.
 _DATABASE_SUFFIX = ".db"
 
+#: What every SQLite database starts with, once anything was written to it.
+_SQLITE_HEADER = b"SQLite format 3\x00"
+
 _HASH_CHUNK = 1 << 20
 
 
@@ -157,6 +160,16 @@ class ArchiveInsideState(ArchiveError):
 
     def __init__(self, path: Path) -> None:
         super().__init__(f"{path} is inside the state directory it would hold; put it elsewhere")
+
+
+class DatabaseNotCopied(ArchiveError):
+    """An export that could not take a consistent copy of a database."""
+
+    def __init__(self, relative: PurePosixPath, why: Exception) -> None:
+        super().__init__(
+            f"{relative} could not be copied, so nothing was exported: {why}. The copy is made "
+            "beside the archive, which needs room for the database as well."
+        )
 
 
 @dataclass
@@ -253,7 +266,7 @@ def export_state(
     try:
         with os.fdopen(descriptor, "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as tar:
             for path, relative in _files(source, secrets=secrets):
-                entry = _add(tar, path, relative)
+                entry = _add(tar, path, relative, beside=target.parent)
                 listed[str(relative)] = entry
                 result.files += 1
                 result.size += entry["size"]
@@ -266,15 +279,32 @@ def export_state(
     return result
 
 
-def _add(tar: tarfile.TarFile, path: Path, relative: PurePosixPath) -> dict[str, Any]:
-    """Add one file under the archive's prefix, and return its manifest entry."""
+def _add(
+    tar: tarfile.TarFile, path: Path, relative: PurePosixPath, *, beside: Path
+) -> dict[str, Any]:
+    """Add one file under the archive's prefix, and return its manifest entry.
+
+    A database is copied first, in a directory of its own made in ``beside``:
+    where the archive goes has room for it, which the temporary directory, often
+    held in memory, may not.
+    """
     mode = path.stat().st_mode
-    if relative.suffix != _DATABASE_SUFFIX:
+    if relative.suffix != _DATABASE_SUFFIX or not _is_database(path):
         return _add_file(tar, path, relative, mode=mode)
-    with tempfile.TemporaryDirectory(prefix="wactorz-export-") as scratch:
-        copy = _database_copy(path, Path(scratch))
-        # A file named like a database that is not one is kept as it is.
-        return _add_file(tar, copy or path, relative, mode=mode)
+    with tempfile.TemporaryDirectory(prefix=".wactorz-export-", dir=beside) as scratch:
+        try:
+            copy = _database_copy(path, Path(scratch))
+        except sqlite3.Error as exc:
+            # The file itself is no substitute: what is not checkpointed yet is
+            # in another file, and it may be written while it is read.
+            raise DatabaseNotCopied(relative, exc) from exc
+        return _add_file(tar, copy, relative, mode=mode)
+
+
+def _is_database(path: Path) -> bool:
+    """Whether the file at ``path`` is a SQLite database, and not only named like one."""
+    with path.open("rb") as file:
+        return file.read(len(_SQLITE_HEADER)) == _SQLITE_HEADER
 
 
 def _add_file(
@@ -298,23 +328,14 @@ def _add_bytes(tar: tarfile.TarFile, name: str, data: bytes) -> None:
     tar.addfile(info, io.BytesIO(data))
 
 
-def _database_copy(path: Path, scratch: Path) -> Path | None:
-    """A consistent copy in ``scratch`` of the SQLite database at ``path``, however busy.
-
-    None when ``path`` is not a SQLite database.
-    """
+def _database_copy(path: Path, scratch: Path) -> Path:
+    """A consistent copy in ``scratch`` of the SQLite database at ``path``, however busy."""
     copy = scratch / path.name
-    source = sqlite3.connect(path)
-    try:
-        destination = sqlite3.connect(copy)
-        try:
-            source.backup(destination)
-        except sqlite3.DatabaseError:
-            return None
-        finally:
-            destination.close()
-    finally:
-        source.close()
+    with (
+        contextlib.closing(sqlite3.connect(path)) as source,
+        contextlib.closing(sqlite3.connect(copy)) as destination,
+    ):
+        source.backup(destination)
     return copy
 
 

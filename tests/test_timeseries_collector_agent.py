@@ -694,19 +694,46 @@ class TestCommands:
 class TestPlainWords:
     @pytest.mark.parametrize(
         ("text", "days"),
-        [
-            ("keep only 2 days of data", 2.0),
-            ("retain 12 hours", 0.5),
-            ("store 2 weeks", 14.0),
-            ("hold 3 months please", 90.0),
-        ],
+        [("keep 4 months of data", 120.0), ("hold 3 months please", 90.0)],
     )
-    async def test_a_retention_in_words(
+    async def test_a_retention_in_words_that_deletes_no_more_is_set(
         self, text: str, days: float, agent: _Agent, db: WactorzDB
     ) -> None:
         await NS["handle_task"](agent, {"text": text})
 
         assert agent.state["retention_days"] == days
+
+    @pytest.mark.parametrize(
+        ("text", "days"),
+        [
+            ("keep only 2 days of data", 2.0),
+            ("retain 12 hours", 0.5),
+            ("store 2 weeks", 14.0),
+            ("do you still store the last 24 hours of readings?", 1.0),
+            ("did you keep the readings from 3 days ago?", 3.0),
+            ("how much data do you hold for 7 days?", 7.0),
+            ("confirm you keep the last 2 days?", 2.0),
+        ],
+    )
+    async def test_a_shorter_one_deletes_only_once_it_is_confirmed(
+        self, text: str, days: float, agent: _Agent, db: WactorzDB
+    ) -> None:
+        _old_reading(db, 20)
+
+        asked = await NS["handle_task"](agent, {"text": text})
+
+        assert asked["would_prune_rows"] == 1
+        assert "Nothing was changed" in asked["result"]
+        assert agent.state["retention_days"] == 90
+        assert "retention_days" not in agent.stored
+        assert db.stats()["sensor_readings"] == 1
+
+        words = asked["result"].rpartition("answer: ")[2]
+        done = await NS["handle_task"](agent, {"text": words})
+
+        assert done["pruned_rows"] == 1
+        assert agent.state["retention_days"] == days
+        assert db.stats()["sensor_readings"] == 0
 
     async def test_storage_in_words(self, agent: _Agent, db: WactorzDB) -> None:
         result = await NS["handle_task"](agent, {"text": "how much disk are you using?"})

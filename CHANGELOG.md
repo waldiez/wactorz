@@ -10,6 +10,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Remove node** on the card of an offline node in the dashboard, which removes the node and its agents as
   `/nodes remove` does. `DELETE /api/nodes/{node}` is the same for a program.
 
+### Changed
+
+- `import wactorz` loads each part of the package when it is first used. The commands that need little of it, such as
+  `wactorz-reset`, and each training run start faster, as they no longer load every agent.
+
 ### Fixed
 
 - The recorder loses no readings to what a device sends or to a full disk. A field that was a number in one reading and

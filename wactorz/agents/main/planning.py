@@ -20,6 +20,7 @@ from wactorz.llm_factory import provider_for
 
 from ...core.topics import agent_topic
 from ..mixins import agent_type
+from ..planner import PlannerAgent
 from ..prompts.assemble import PromptFragment
 from ..prompts.fragments import DEFAULT_FRAGMENTS
 
@@ -491,8 +492,6 @@ class PlanningMixin(_Host):
         executes the supplied plan directly. Used after the user approves a
         previously-generated plan.
         """
-        from ..planner import PlannerAgent
-
         # Enrich vague follow-up tasks with recent conversation context
         # so the planner has the full picture (e.g. which entity was found).
         # PIPELINE intent skips this — see docstring.

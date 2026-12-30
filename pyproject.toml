@@ -276,6 +276,9 @@ filterwarnings = [
     # google-genai builds a Union alias the way Python 3.14 deprecated. Emitted
     # at import, so it appears once per run on 3.14 and not at all below it.
     "ignore:'_UnionGenericAlias' is deprecated",
+    # google-genai subclasses aiohttp's ClientSession, which aiohttp discourages. It
+    # does so inside its own client, each time one is made: nothing here to change.
+    "ignore:Inheritance class AiohttpClientSession from ClientSession:DeprecationWarning",
     # PyGObject deprecates one of its own GLib overrides while loading them, which
     # happens during the Reachy SDK's import and only where that SDK is installed.
     # It comes from inside the binding rather than from anything here, so there is

@@ -7,7 +7,9 @@ into tests that believe they are fully injected — and the failure mode is
 confusing rather than loud: the test looks wrong, not the environment.
 """
 
+import ipaddress
 import pathlib
+import socket
 import sys
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -176,6 +178,37 @@ def _no_ambient_broker_tls(monkeypatch: pytest.MonkeyPatch) -> None:
         if ambient is None or type(ambient).__name__ != "AppConfig":
             continue
         monkeypatch.setattr(module, "CONFIG", replace(ambient, **plain))
+
+
+#: The real lookup, for this machine's own names.
+real_getaddrinfo = socket.getaddrinfo
+
+
+def _is_this_machine(host: Any) -> bool:
+    """Whether looking ``host`` up asks nobody: an address already, or this machine's name."""
+    name = host.decode() if isinstance(host, bytes) else str(host or "")
+    try:
+        ipaddress.ip_address(name.partition("%")[0] or "127.0.0.1")
+    except ValueError:
+        return name.lower() in ("localhost", socket.gethostname().lower())
+    return True
+
+
+@pytest.fixture(autouse=True)
+def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer that a name does not exist, instead of asking the network for it.
+
+    The answer would depend on where the tests run, and can take long enough to
+    time a test out: a ``.local`` name is asked of the whole local network, and
+    the lookup runs on a thread that closing the event loop waits for.
+    """
+
+    def _lookup(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if _is_this_machine(host):
+            return real_getaddrinfo(host, *args, **kwargs)
+        raise socket.gaierror(socket.EAI_NONAME, f"no name lookups in tests ({host})")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _lookup)
 
 
 #: The real factory, for the tests that exist to exercise it.

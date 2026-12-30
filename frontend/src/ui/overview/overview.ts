@@ -47,6 +47,8 @@ export interface OverviewHost {
     nodeTrend(name: string): NodeTrend | undefined;
     /** Open the history of an agent or a node. */
     onOpenTrend(kind: TrendKind, name: string): void;
+    /** Remove an offline node, and its agents with it. */
+    onRemoveNode(name: string, btn: HTMLButtonElement): void;
 }
 
 /** A panel's heading and the line beside it that says where its data comes from. */
@@ -171,6 +173,7 @@ export class OverviewView {
                         ...(trend !== undefined && { trend }),
                     },
                     node => this.host.onOpenTrend("nodes", node),
+                    (node, btn) => this.host.onRemoveNode(node, btn),
                 ),
             );
         }

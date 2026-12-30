@@ -253,6 +253,32 @@ describe("AgentStore — remote nodes", () => {
             expect(await changes()).not.toEqual([]);
         });
 
+        it("goes at once with its agents when it is removed, and nobody else's", () => {
+            store.addOrUpdateAgent(agent({ id: "c", name: "alpha", node: "other" }));
+            store.mergeNodeListings([{ node: "edge", online: false, kept: ["alpha", "beta"] }], LATER);
+            store.removeNode("edge");
+            expect(store.nodes.has("edge")).toBe(false);
+            expect(ids()).toEqual(["c"]);
+        });
+
+        it("that reports again after it was removed stays until a listing leaves it out", () => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(LATER);
+            store.mergeNodeListings([{ node: "edge", online: false, kept: ["alpha", "beta"] }], LATER);
+            store.removeNode("edge");
+            now.mockReturnValue(LATER + 1);
+            store.updateRemoteNode("edge", ["alpha"]);
+            store.addOrUpdateAgent(agent({ id: "a", name: "alpha", node: "edge" }));
+
+            const silent = LATER + 1 + NODE_EVICT_MS * 2;
+            now.mockReturnValue(silent);
+            store.pruneSilentRemoteAgents();
+            expect([store.nodes.has("edge"), ids()]).toEqual([true, ["a"]]);
+
+            store.mergeNodeListings([], silent);
+            store.pruneSilentRemoteAgents();
+            expect([store.nodes.has("edge"), ids()]).toEqual([false, []]);
+        });
+
         it("is not dropped for a gap too short to call it offline", () => {
             store.mergeNodeListings([], HEARD + STALE_MS);
             expect(store.nodes.has("edge")).toBe(true);

@@ -19,6 +19,7 @@ import pytest
 
 from wactorz.agents.main import alongside
 from wactorz.agents.main.actor import MainActor
+from wactorz.agents.main.lifecycle import STANDS
 from wactorz.agents.main.nodes import MISSES_BEFORE_ASKING, OFFLINE_GRACE_S
 from wactorz.agents.main.spawn_registry import STOPPED_AGENTS_KEY, SpawnRegistry
 from wactorz.core.addresses import Address
@@ -570,3 +571,54 @@ class TestWhatEndsAStop:
         main._clear_spawn_registry()
 
         assert main.recall(STOPPED_AGENTS_KEY) == []
+
+
+class TestRemovingTheNode:
+    async def test_it_leaves_nothing_of_the_node_or_its_agents_whether_or_not_it_is_there(
+        self, main: MainActor, sent: Sent
+    ) -> None:
+        actor_id = await _placed(main, sent)
+        await _placed(main, sent, "mic")
+        await main.stop_agent_on_node("mic", NODE)
+        await _placed(main, sent, "fan", OTHER)
+        main._known_nodes[NODE]["last_seen"] = 0
+        sent.clear()
+
+        assert sorted(await main.remove_node(NODE)) == ["cam", "mic"]
+
+        assert [entry["name"] for entry in main._get_spawn_registry()] == ["fan"]
+        assert NODE not in main._known_nodes
+        topics = dict(sent)
+        # Nothing for it to find if it ever starts again, and a stop if it is up.
+        assert topics[node_topic(NODE, "desired_state")] == b""
+        assert topics[node_topic(NODE, "manifest")] == b""
+        assert node_topic(NODE, "stop_all") in topics
+        assert topics[f"agents/{actor_id}/manifest"] == b""
+
+    async def test_one_never_heard_from_lets_a_withdrawal_stand_though_it_is_listed(
+        self, main: MainActor, sent: Sent
+    ) -> None:
+        actor_id = await _placed(main, sent)
+        main._known_nodes.clear()
+        main.nodes.expect_placed()
+        main.nodes.listening_since = 0.0
+        main.nodes.say_offline_nodes(1_000_000.0)
+
+        (listed,) = main.nodes.list_nodes()
+        assert (listed["node"], listed["agents"]) == (NODE, ["cam"])
+        assert main.lifecycle.withdrawal_decision(actor_id, "cam").verdict == STANDS
+
+
+class TestANodeNotDeployedYet:
+    async def test_agents_can_go_on_being_placed_on_it(self, main: MainActor, sent: Sent) -> None:
+        """They wait for its first report, which is not the silence of a node that was there."""
+        main.nodes.listening_since = 0.0
+        main.nodes.expect_placed()
+        await _placed(main, sent, "cam", "greenhouse")
+
+        main.nodes.say_offline_nodes(1_000_000.0)
+
+        assert "greenhouse" not in {listed["node"] for listed in main.nodes.list_nodes()}
+        assert main.nodes.refuses_tasks("greenhouse") is None
+        await _placed(main, sent, "mic", "greenhouse")
+        assert main._get_spawn_registry().named("mic")

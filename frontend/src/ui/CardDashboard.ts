@@ -44,6 +44,7 @@ import { Heartbeats } from "./overview/heartbeats";
 import { DashboardChat } from "./chat/DashboardChat";
 import { OverviewView } from "./overview/overview";
 import { OverviewData } from "./overview/overviewData";
+import { removeNode } from "./overview/removeNode";
 import { WiringData } from "./wiring/wiringData";
 import { WiringView } from "./wiring/WiringView";
 import { TrendPanel } from "./overview/trendPanel";
@@ -185,6 +186,7 @@ export class CardDashboard {
             agentTrend: name => this._data.agentRates.get(name),
             nodeTrend: name => this._data.nodeTrends.get(name),
             onOpenTrend: (kind, name) => void this._trendPanel.open(kind, name),
+            onRemoveNode: (name, btn) => void removeNode(name, btn, this._data, store),
         });
         this._data = new OverviewData({
             isOverview: () => this.view === "overview",

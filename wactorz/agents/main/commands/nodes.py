@@ -44,26 +44,9 @@ async def deploy_node(ctx: CommandContext, argument: str) -> str:
 async def remove_node(ctx: CommandContext, argument: str) -> str:
     """Stop all agents on a node and remove it."""
     node_name = argument
-    # Clear the retained desired state, which is what would otherwise bring the
-    # node's agents back when it next reconciles. The spawn message is not
-    # retained, so there is nothing of it left to clear.
-    await ctx.actor._mqtt_publish(node_topic(node_name, "desired_state"), b"", retain=True)
-    # And the retained manifest, which would otherwise describe the machine to
-    # every main that connects, for a node no longer there.
-    await ctx.actor._mqtt_publish(node_topic(node_name, "manifest"), b"", retain=True)
-    await ctx.actor._mqtt_publish(node_topic(node_name, "stop_all"), {"reason": "removed"}, qos=1)
-    # Remove all agents for this node from spawn registry
-    placed = ctx.actor._get_spawn_registry().on_node(node_name)
-    removed = [c["name"] for c in placed]
-    for c in placed:
-        ctx.actor._remove_from_spawn_registry(c["name"], actor_id=c["actor_id"])
-        # The node may be gone for good, so main takes the manifest back for
-        # it: that is what has the agent leave the dashboard too.
-        await ctx.actor._clear_agent_manifest(c["name"], c["actor_id"])
-        ctx.actor._record_agent_deletion(c["name"], reason=f"node '{node_name}' was removed")
-    ctx.actor.nodes.forget(node_name)
-    # A withdrawal held for the node's word is decided: main no longer listens for it.
-    await ctx.actor.settle_withdrawals(node_name, set())
+    if not node_name:
+        return "Usage: /nodes remove <node-name>"
+    removed = await ctx.actor.remove_node(node_name)
     return (
         f"Node '{node_name}' removed. "
         f"Cleared {len(removed)} agent(s): {', '.join(removed) or 'none'}. "

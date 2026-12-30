@@ -219,6 +219,8 @@ class NodeManager:
         self.listening_since: float | None = None
         #: Nodes said in chat to be offline and not heard from since.
         self.given_up: set[str] = set()
+        #: Nodes that had agents when main started, which should report to it.
+        self.expected: set[str] = set()
         #: Nodes a deploy is restarting right now. Their silence and their empty
         #: heartbeats are main's own doing, not a crash, and are not acted on.
         self.redeploying: set[str] = set()
@@ -245,16 +247,26 @@ class NodeManager:
         self.watchers: list[HeartbeatWatcher] = []
 
     def list_nodes(self) -> list[dict[str, Any]]:
-        """Every known node, with its age resolved to an `online` flag.
+        """Every node, with its age resolved to an `online` flag.
+
+        That is each one in `known`, and each that had agents when main started
+        and has been silent since for too long. The latter is listed
+        with the agents it should be running and a `last_seen` of 0. It is not
+        in `known`, which holds only what nodes said themselves.
 
         The key names are a contract beyond this module: the dashboard reads
         them off the wire, so a renamed or dropped key is invisible from here
         and visible there.
         """
         now = time.time()
+        registry = self.host._get_spawn_registry() if self.host is not None else SpawnRegistry()
         placed: dict[str, set[str]] = {}
-        for entry in self.host._get_spawn_registry() if self.host is not None else ():
+        for entry in registry:
             placed.setdefault(placed_on(entry), set()).add(entry["name"])
+        unheard = {
+            name: {"agents": [entry["name"] for entry in registry.running_on(name)]}
+            for name in sorted(self.given_up - self.known.keys())
+        }
         return [
             {
                 "node": name,
@@ -277,8 +289,12 @@ class NodeManager:
                 # What the machine is; None from a node that has not said.
                 "manifest": self.node_manifests.get(name),
             }
-            for name, info in self.known.items()
+            for name, info in {**self.known, **unheard}.items()
         ]
+
+    def is_listed(self, node_name: str) -> bool:
+        """Whether :meth:`list_nodes` lists `node_name`."""
+        return node_name in self.known or node_name in self.given_up
 
     def is_online(self, node_name: str) -> bool:
         """Whether `node_name` has reported inside the window.
@@ -766,6 +782,7 @@ class NodeManager:
         self.heartbeat_counts.pop(node_name, None)
         self.heard_at.pop(node_name, None)
         self.given_up.discard(node_name)
+        self.expected.discard(node_name)
         self._forget_misses(node_name)
         self.unsigned_reported.discard(node_name)
         self.ids_reported.discard(node_name)
@@ -1264,6 +1281,7 @@ class NodeManager:
         if host is None:
             return
 
+        self.expect_placed()
         while host.state.value not in ("stopped", "failed"):
             try:
                 await asyncio.sleep(OFFLINE_CHECK_INTERVAL_S)
@@ -1272,6 +1290,17 @@ class NodeManager:
                 break
             except Exception as e:
                 logger.warning("[%s] Node offline watcher error: %s", host.name, e)
+
+    def expect_placed(self) -> None:
+        """Expect to hear from every node that has agents now, as main starts.
+
+        One that stays silent is offline, though main has not heard from it
+        yet. A node given its first agents later is not expected: it may be
+        waiting to be deployed, and takes agents until then.
+        """
+        host = self.host
+        if host is not None:
+            self.expected = {placed_on(entry) for entry in host._get_spawn_registry()} - {""}
 
     def say_offline_nodes(self, now: float) -> None:
         """Say once of every node silent for longer than OFFLINE_GRACE_S that it is offline.
@@ -1285,7 +1314,9 @@ class NodeManager:
         host = self.host
         if host is None or self.listening_since is None:
             return
-        for node_name in list(self.known):
+        placed = {placed_on(entry) for entry in host._get_spawn_registry()}
+        unheard = (self.expected & placed) - self.known.keys()
+        for node_name in [*self.known, *sorted(unheard)]:
             if node_name in self.redeploying or node_name in self.given_up:
                 continue
             quiet_since = max(self.listening_since, self.heard_at.get(node_name, 0.0))

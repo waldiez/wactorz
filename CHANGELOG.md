@@ -5,8 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Remove node** on the card of an offline node in the dashboard, which removes the node and its agents as
+  `/nodes remove` does. `DELETE /api/nodes/{node}` is the same for a program.
+
 ### Fixed
 
+- A node that was away when the server restarted was listed nowhere until it came back, though its agents were kept. It
+  is now shown as offline with them, a minute and a half after the start, and the chat says so.
 - A node that goes offline keeps its agents. After a minute and a half of silence main deleted them, their programs
   included, so a node that rebooted, or a network or broker that was down for a while, lost them all. The node now shows
   as offline, the chat says when it goes and when it is back, and its agents start again with it. `/nodes remove` removes

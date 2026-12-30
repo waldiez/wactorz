@@ -486,6 +486,13 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         if self.placement.claim_rehoming(node):
             self._tasks.append(asyncio.create_task(self.placement.rehome(node)))
 
+    async def remove_node(self, node: str) -> list[str]:
+        """Remove a node and its agents, whose names are returned. Owned by `self.lifecycle`."""
+        return await self.lifecycle.remove_node(node)
+
+    def _forget_node(self, node: str) -> None:
+        self.nodes.forget(node)
+
     async def settle_withdrawals(self, node: str, running: set[str]) -> None:
         """Decide the withdrawals held for ``node``. Owned by `self.lifecycle`."""
         await self.lifecycle.settle_withdrawals(node, running)

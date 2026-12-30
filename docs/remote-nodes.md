@@ -55,7 +55,9 @@ No extra is needed: everything a node uses â€” `aiomqtt`, `psutil`, `aiohttp` â€
 
 A node that stops answering keeps its agents. `/nodes` and the dashboard show it offline, main says so in the chat once it has been silent for a minute and a half, and a task for one of its agents is refused with the reason instead of waiting. When the node is back, after a reboot or a network outage, it starts every agent it had, each with its state, and main says it is back. The same goes for `/nodes shutdown`. An agent leaves only when it is deleted, or when it ends itself.
 
-For a node that is gone for good, `/nodes remove <node>` removes it and its agents.
+For a node that is gone for good, `/nodes remove <node>` removes it and its agents, and so does **Remove node** on the card of an offline node in the dashboard. The node need not be reachable. Should the machine come back, it has no agents to run: it stops if that is within a day, while the broker still holds the message for it, and otherwise shows up as a node with none. Its files stay on its disk; disable its service there, or deploy it again to go on using it.
+
+A node that is away while the server restarts is listed as offline again after a minute and a half.
 
 An agent missing from a node that is up is kept too. Main sends the node its list of agents again, which starts one the node never heard of because the broker lost its data; if the agent still does not run, the chat says so.
 

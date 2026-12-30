@@ -201,6 +201,31 @@ class TestANodeThatRestarts:
 
         assert main._get_spawn_registry().at("echo", name) is not None
 
+    async def test_removed_while_away_it_stops_on_its_return_and_then_runs_nothing(
+        self,
+        broker: tuple[str, int],
+        main: MainActor,
+        node: FastNode,
+        tmp_path: Path,
+    ) -> None:
+        name = node.node_name
+        await main._spawn_remote(_echo(), name, save=True)
+        await until(lambda: "echo" in _agents_main_sees(main, node), "main seeing 'echo'")
+        await node.shutdown()
+        await until(lambda: not main.nodes.is_online(name), "main hearing that the node stopped")
+
+        assert await main.remove_node(name) == ["echo"]
+        assert name not in main._known_nodes
+
+        async with _restarted(broker, name, tmp_path) as again:
+            # The stop waited for it at the broker.
+            await until(lambda: not again._running, "the node taking the stop")
+            assert again.get("echo") is None
+        async with _restarted(broker, name, tmp_path) as later:
+            await until(lambda: main.nodes.is_online(name), "main hearing from the node")
+            assert later.get("echo") is None
+            assert _agents_main_sees(main, node) == []
+
     async def test_an_agent_that_keeps_crashing_is_kept(
         self, main: MainActor, node: FastNode
     ) -> None:

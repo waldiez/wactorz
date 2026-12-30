@@ -17,6 +17,7 @@ from aiohttp.web import Response
 
 from .. import installed
 from ..agents.llm.cost import get_global_cost_info, reset_global_cost, set_cost_limit
+from ..agents.lookup import find_main_actor
 from . import cost, origins, panels, probes, questions, runtime
 from .metrics import known_nodes
 
@@ -49,6 +50,29 @@ async def nodes_handler(_request: web.Request) -> Response:
     the nodes.
     """
     return web.json_response({"nodes": known_nodes()})
+
+
+async def remove_node_handler(request: web.Request) -> Response:
+    """``DELETE /api/nodes/{node}``: remove an offline node, and its agents with it.
+
+    Refused for a node that is online: this forgets every agent on it at once,
+    which is meant for a machine that is gone. ``/nodes remove`` does it to any.
+    """
+    main = find_main_actor(runtime.registry)
+    if main is None:
+        return web.json_response({"error": "main is not running"}, status=503)
+    node = request.match_info["node"]
+    if not main.nodes.is_listed(node):
+        return web.json_response({"error": f"no node called '{node}'"}, status=404)
+    if main.nodes.is_online(node):
+        return web.json_response(
+            {"error": f"node '{node}' is online; /nodes remove {node} in the chat removes it"},
+            status=409,
+        )
+    removed = await main.remove_node(node)
+    runtime.state["nodes"].pop(node, None)
+    logger.info("[api] Removed node %s and its agents: %s", node, removed)
+    return web.json_response({"removed": removed})
 
 
 async def cost_handler(_request: web.Request) -> Response:

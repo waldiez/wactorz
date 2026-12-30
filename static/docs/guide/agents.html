@@ -746,6 +746,8 @@ plans, memory, notifications, diagnostics. <code>/help</code> on the dashboard l
 <li><strong><code>once</code> schedules</strong> — fire if missed within the last 5 minutes; otherwise the agent self-deletes silently.</li>
 <li><strong>Recurring schedules</strong> — never catch up. Resume from the next fire time.</li>
 </ul>
+<h4 id="when-the-clocks-change">When the clocks change</h4>
+<p>A time of day keeps to the wall clock, also in the system's own zone: <code>17:00</code> stays 17:00 in summer and in winter. On the night the clocks go back, a time that comes twice fires the first time only; on the night they go forward, a time that is skipped fires as much later as the clocks moved, and a cron one as they move. An interval, and a cron expression for every hour, runs through both of the repeated hours.</p>
 <p>The internal sleep is bounded to 5 minutes so DST transitions, system clock jumps, and laptop sleep don't strand the agent.</p>
 <p>When it fires is worked out by <code>wactorz.schedules</code>, which an agent of your own can use the same way (see <em>On a schedule of your own</em> in the library guide).</p>
 <hr />

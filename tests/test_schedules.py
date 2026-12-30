@@ -11,6 +11,7 @@ import pytest
 
 from tests.waiting import PATIENCE_S
 from wactorz import schedules
+from wactorz.core.system_zone import SystemZone
 from wactorz.errors import ScheduleError
 from wactorz.schedules import check_schedule, next_fire, ticks
 
@@ -145,6 +146,145 @@ class TestNextFire:
             next_fire({"type": "weekly", "days": ["mon"]}, WED_NOON)
         with pytest.raises(ScheduleError, match="must be a dict"):
             next_fire("daily", WED_NOON)  # pyright: ignore[reportArgumentType]
+
+
+DAILY = {"type": "daily", "at": "03:30", "tz": "Europe/Athens"}
+SUNDAY = {**DAILY, "type": "weekly", "days": ["sun"]}
+CRON = {"type": "cron", "expr": "30 3 * * *", "tz": "Europe/Athens"}
+CRON_SUNDAY = {**CRON, "expr": "30 3 * * sun"}
+EVERY_HOUR = {**CRON, "expr": "30 * * * *"}
+
+
+def _needs_what_it_uses(spec: dict[str, Any]) -> None:
+    if spec["type"] == "cron":
+        pytest.importorskip("croniter")
+
+
+def _fires(spec: dict[str, Any], start: datetime, end: datetime) -> list[str]:
+    """Every fire between two moments, in UTC, worked out anew every five minutes as `ticks` does."""
+    found: list[str] = []
+    now = start
+    while now < end:
+        due = next_fire(spec, now)
+        assert due is not None
+        assert due.astimezone(UTC) > now, "a fire already past would be due at once, for ever"
+        now += timedelta(minutes=5)
+        if due.astimezone(UTC) <= now:
+            found.append(due.astimezone(UTC).strftime("%d %H:%M"))
+            now = due.astimezone(UTC)
+    return found
+
+
+class TestWhenTheClocksChange:
+    @pytest.mark.parametrize(
+        ("spec", "expected"),
+        [
+            (DAILY, ["24 00:30", "25 00:30", "26 01:30"]),
+            (SUNDAY, ["25 00:30"]),
+            (CRON, ["24 00:30", "25 00:30", "26 01:30"]),
+            (CRON_SUNDAY, ["25 00:30"]),
+        ],
+        ids=["daily", "weekly", "cron", "cron, one day"],
+    )
+    def test_a_time_that_comes_twice_fires_the_first_time_only(
+        self, spec: dict[str, Any], expected: list[str]
+    ) -> None:
+        # Athens goes back from 04:00 to 03:00 on 25 October, at 01:00 UTC.
+        _needs_what_it_uses(spec)
+        start = datetime(2026, 10, 23, 12, tzinfo=UTC)
+
+        assert _fires(spec, start, start + timedelta(days=3)) == expected
+
+    @pytest.mark.parametrize("spec", [DAILY, SUNDAY], ids=["daily", "weekly"])
+    def test_a_time_that_is_skipped_fires_as_much_later(self, spec: dict[str, Any]) -> None:
+        # Athens goes from 03:00 to 04:00 on 28 March, at 01:00 UTC: 03:30 is shown as 04:30.
+        start = datetime(2027, 3, 27, 12, tzinfo=UTC)
+
+        assert _fires(spec, start, start + timedelta(days=1)) == ["28 01:30"]
+        due = next_fire(spec, start)
+        assert due is not None
+        assert (due.hour, due.minute) == (4, 30)
+
+    def test_a_cron_for_every_hour_runs_in_both(self) -> None:
+        _needs_what_it_uses(EVERY_HOUR)
+        start = datetime(2026, 10, 24, 23, 0, tzinfo=UTC)
+
+        assert _fires(EVERY_HOUR, start, start + timedelta(hours=4)) == [
+            "24 23:30",
+            "25 00:30",
+            "25 01:30",
+            "25 02:30",
+        ]
+
+    def test_a_cron_keeps_to_the_wall_clock_on_the_days_around(self) -> None:
+        _needs_what_it_uses(CRON)
+        for change in (datetime(2026, 10, 25, 1, tzinfo=UTC), datetime(2027, 3, 28, 1, tzinfo=UTC)):
+            now = change - timedelta(hours=30)
+            for _ in range(3):
+                due = next_fire({**CRON, "expr": "0 17 * * *"}, now)
+                assert due is not None
+                assert (due.hour, due.minute) == (17, 0)
+                now = due.astimezone(UTC)
+
+    async def test_other_work_goes_on_in_the_repeated_hour(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        second_three_o_clock = datetime(2026, 10, 25, 1, 0, tzinfo=UTC)
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:  # pyright: ignore[reportIncompatibleMethodOverride]
+                return second_three_o_clock.astimezone(tz)
+
+        waits: list[float] = []
+
+        async def _sleep(seconds: float) -> None:
+            waits.append(seconds)
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(schedules, "datetime", Clock)
+        monkeypatch.setattr(schedules.asyncio, "sleep", _sleep)
+
+        with pytest.raises(asyncio.CancelledError):
+            await anext(aiter(ticks(SUNDAY)))
+
+        assert waits == [300.0]
+
+
+@pytest.mark.usefixtures("machine_in_athens")
+class TestTheMachinesOwnZone:
+    @pytest.mark.parametrize("spec", [DAILY, SUNDAY, CRON], ids=["daily", "weekly", "cron"])
+    @pytest.mark.parametrize(
+        "start", [datetime(2026, 10, 20, tzinfo=UTC), datetime(2027, 3, 24, tzinfo=UTC)]
+    )
+    def test_a_schedule_that_names_no_zone_follows_the_clocks(
+        self, spec: dict[str, Any], start: datetime
+    ) -> None:
+        _needs_what_it_uses(spec)
+        at_five = {**spec, **({"expr": "0 17 * * *"} if "expr" in spec else {"at": "17:00"})}
+        unnamed = {key: value for key, value in at_five.items() if key != "tz"}
+        end = start + timedelta(days=9)
+
+        assert _fires(unnamed, start, end) == _fires(at_five, start, end)
+
+    def test_the_zone_kept_from_the_start_changes_with_the_season(self) -> None:
+        # An agent resolves its zone once, and runs for months.
+        zone = SystemZone()
+
+        for moment in (
+            datetime(2026, 7, 1, tzinfo=UTC),
+            datetime(2026, 10, 25, 0, 30, tzinfo=UTC),
+            datetime(2026, 10, 25, 1, 30, tzinfo=UTC),
+            datetime(2027, 1, 1, tzinfo=UTC),
+        ):
+            here, there = moment.astimezone(zone), moment.astimezone(ATHENS)
+            assert here.isoformat() == there.isoformat()
+            assert here.fold == there.fold
+            assert here.tzname() == there.tzname()
+            assert here.astimezone(UTC) == moment
+
+        assert str(zone) in ("EET", "EEST")
+        assert (zone.utcoffset(None), zone.tzname(None)) == (None, None)
 
 
 class TestCountFrom:

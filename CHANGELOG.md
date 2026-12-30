@@ -17,6 +17,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Schedules keep to the wall clock when the clocks change. A daily, weekly or cron schedule that names no zone ran an
+  hour early or late until the next restart. A weekly one at a time the clocks show twice fired without a pause for up
+  to an hour, holding up everything else; daily and cron ones fired twice. A time that comes twice now fires once, and
+  one that is skipped still fires that night.
+- Calendar events on the other side of a clock change are no longer an hour out when neither `CALENDAR_MCP_TIMEZONE` nor
+  `TZ` is set, and "now for 2 hours" lasts two hours across a change.
+- The `cron` extra needs `croniter` 8.0.0 or later. Older ones miss a run or run an hour off when the clocks change.
 - The recorder loses no readings to what a device sends or to a full disk. A field that was a number in one reading and
   text in another (`21.5`, then `"unavailable"`) lost the whole batch, and is now kept as text; a field the first reading
   of a batch did not have was left out, and is now kept. Readings that cannot be written wait for the next try, up to

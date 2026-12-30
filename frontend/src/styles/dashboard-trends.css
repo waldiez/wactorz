@@ -100,8 +100,10 @@
   color: var(--af-text-soft);
   white-space: nowrap;
 }
-.af-node-history {
-  align-self: flex-start;
+.af-node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* ── History panel ── */

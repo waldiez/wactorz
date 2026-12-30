@@ -170,13 +170,14 @@ async def show_nodes(ctx: CommandContext, _argument: str) -> str:
         status = "🟢 online " if nd["online"] else "🔴 offline"
         agents = ", ".join("@" + a for a in nd["agents"]) or "(no agents)"
         age = int(time.time() - nd["last_seen"])
-        version = _node_version_label(nd)
+        heard = f"last heartbeat: {age}s ago" if nd["last_seen"] else "not heard from since start"
+        version = _node_version_label(nd) if nd["last_seen"] else "v?"
         # Only an online node's readings describe the machine as it is now.
         resources = _node_resources_label(nd) if nd["online"] else ""
         lines.append(
             f"  {nd['node']:22s} {status}  |  {version}  |  agents: {agents}"
             + (f"  |  {resources}" if resources else "")
-            + f"  |  last heartbeat: {age}s ago"
+            + f"  |  {heard}"
         )
         # Beneath, what the machine is: true whether or not it is online.
         machine = _node_machine_label(nd.get("manifest"))

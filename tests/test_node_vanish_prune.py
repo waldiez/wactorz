@@ -271,7 +271,7 @@ class TestANodesLastWord:
 
 class TestANodeThatWentSilent:
     async def test_it_and_its_agents_are_kept_and_the_user_told_once(self) -> None:
-        host = _Host(cam="rpi", mic="rpi", fan="nuc")
+        host = _Host(cam="rpi", mic="rpi", fan="")
         host.stopped = {"mic"}
         nodes = _nodes(host)
         await _beat(nodes, "cam")
@@ -305,7 +305,7 @@ class TestANodeThatWentSilent:
         nodes = _nodes(host)
         await _beat(nodes, "cam")
 
-        nodes.say_offline_nodes(nodes.heard_at["rpi"] + OFFLINE_GRACE_S)
+        nodes.say_offline_nodes(nodes.heard_at["rpi"] + OFFLINE_GRACE_S - 1)
 
         assert host.notices == []
 
@@ -399,3 +399,41 @@ class TestAnAgentRemovedWhileItsNodeIsAway:
         nodes.drop_removed("cam")
 
         assert nodes.known["rpi"]["agents"] == ["cam"]
+
+
+class TestANodeAwaySinceBeforeMainStarted:
+    async def test_it_is_listed_with_its_agents_once_it_has_had_time_to_report(self) -> None:
+        host = _Host(cam="attic", mic="attic", fan="")
+        host.stopped = {"mic"}
+        nodes = _nodes(host)
+        nodes.expect_placed()
+        assert nodes.listening_since is not None
+
+        nodes.say_offline_nodes(nodes.listening_since + OFFLINE_GRACE_S - 1)
+        assert nodes.list_nodes() == []
+        nodes.say_offline_nodes(nodes.listening_since + OFFLINE_GRACE_S + 1)
+
+        (listed,) = nodes.list_nodes()
+        assert (listed["node"], listed["online"], listed["agents"]) == ("attic", False, ["cam"])
+        assert listed["kept"] == ["cam", "mic"]
+        assert "offline" in str(nodes.refuses_tasks("attic"))
+        (notice,) = host.notices
+        assert "/nodes remove attic" in notice
+        # Listed on main's word. What the node itself says is still unknown.
+        assert nodes.known == {}
+        assert nodes.last_listed_on("cam") == ""
+
+        nodes.forget("attic")
+        assert nodes.list_nodes() == []
+
+    async def test_its_first_heartbeat_makes_it_a_node_like_any_other(self) -> None:
+        host = _Host(cam="rpi")
+        nodes = _nodes(host)
+        nodes.expect_placed()
+        nodes.say_offline_nodes(time.monotonic() + OFFLINE_GRACE_S + 1)
+
+        await _beat(nodes, times=MISSES_BEFORE_ASKING)
+
+        assert nodes.is_online("rpi")
+        assert host.notices[1:] == ["Node 'rpi' is back online."]
+        assert host.republished == ["rpi"]

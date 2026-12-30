@@ -6,6 +6,7 @@ import { OverviewView, type OverviewHost } from "../ui/overview/overview";
 import { BLOCKED_PACKAGES_KEY } from "../config/keys";
 import type { AgentInfo, RemoteNode } from "../types/agent";
 import type { StatCardData, AgentAction } from "../ui/overview/cards";
+import { byRole } from "./queries";
 import type { TrendKind } from "../ui/overview/trendPanel";
 
 function agent(name: string, over: Partial<AgentInfo> = {}): AgentInfo {
@@ -41,6 +42,7 @@ function makeHost(agents: AgentInfo[] = [agent("main"), agent("worker")]): FakeO
         agentTrend: () => undefined,
         nodeTrend: () => undefined,
         onOpenTrend: vi.fn<(kind: TrendKind, name: string) => void>(),
+        onRemoveNode: vi.fn<(name: string, btn: HTMLButtonElement) => void>(),
     };
 }
 
@@ -243,8 +245,18 @@ describe("OverviewView trends", () => {
         expect(card.querySelector(".af-node-readings")?.textContent).toBe("CPU 7%");
         expect(card.querySelectorAll(".af-node-trend").length).toBe(2);
 
-        card.querySelector<HTMLButtonElement>(".af-node-history")!.click();
+        byRole(card, "button", "History of rpi").click();
         expect(host.onOpenTrend).toHaveBeenCalledWith("nodes", "rpi");
+    });
+
+    it("hands a press on an offline node's Remove button to the host", () => {
+        const host = makeHost();
+        (host.remoteNodes as Map<string, RemoteNode>).set("attic", { agents: ["cam"], lastSeen: 0 });
+        mount(host);
+
+        const remove = byRole(host.root, "button", "Remove node attic");
+        remove.click();
+        expect(host.onRemoveNode).toHaveBeenCalledWith("attic", remove);
     });
 });
 

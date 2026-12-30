@@ -74,11 +74,63 @@ describe("OverviewData.refresh", () => {
     });
 });
 
+describe("a list of nodes that arrives late", () => {
+    /** Every request here is made in the same millisecond, so no time tells them apart. */
+    beforeEach(() => void vi.spyOn(Date, "now").mockReturnValue(1_000));
+    afterEach(() => void vi.restoreAllMocks());
+
+    const RPI = [{ node: "rpi", online: false }];
+
+    /** Ask for the list; the answer comes when the returned function is called with it. */
+    function ask(data: OverviewData, read: ReturnType<typeof readers>): (listed: unknown) => Promise<void> {
+        let answer: (listed: unknown) => void = () => undefined;
+        read.nodes.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+        const asked = data.refreshListings();
+        return listed => {
+            answer(listed);
+            return asked;
+        };
+    }
+
+    it("is dropped when it was asked for before a node was removed", async () => {
+        const read = readers();
+        const data = new OverviewData(host(), read);
+        const older = ask(data, read);
+        data.forget("rpi");
+
+        await older(RPI);
+        expect([data.listings.has("rpi"), data.listedAt]).toEqual([false, null]);
+
+        await ask(data, read)(RPI);
+        expect([data.listings.has("rpi"), data.listedAt]).toEqual([true, 1_000]);
+    });
+
+    it("is dropped when a later one was answered first", async () => {
+        const read = readers();
+        const data = new OverviewData(host(), read);
+        const older = ask(data, read);
+        await ask(data, read)([]);
+
+        await older(RPI);
+        expect(data.listings.has("rpi")).toBe(false);
+    });
+
+    it("is taken when the later one failed", async () => {
+        const read = readers();
+        const data = new OverviewData(host(), read);
+        const older = ask(data, read);
+        await ask(data, read)(null);
+
+        await older(RPI);
+        expect(data.listings.has("rpi")).toBe(true);
+    });
+});
+
 describe("OverviewData timer", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it("fetches at once, then on each tick while the overview shows", async () => {
+    it("fetches at once, then on each tick: all of it on the overview, the nodes on any view", async () => {
         const read = readers();
         let overview = true;
         const data = new OverviewData(host({ isOverview: () => overview }), read);
@@ -91,6 +143,7 @@ describe("OverviewData timer", () => {
         overview = false;
         await vi.advanceTimersByTimeAsync(REFRESH_MS);
         expect(read.agentsField).toHaveBeenCalledTimes(2);
+        expect(read.nodes).toHaveBeenCalledTimes(3);
 
         data.stop();
         overview = true;

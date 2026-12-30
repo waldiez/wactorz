@@ -170,12 +170,35 @@ function nowParts(readings: NodeReadings | undefined): HTMLElement[] {
     return parts;
 }
 
+/** The card's buttons: its history, and removing it while it is offline. */
+function nodeActions(
+    data: NodeCardData,
+    onOpen: (name: string) => void,
+    onRemove: (name: string, btn: HTMLButtonElement) => void,
+): HTMLElement {
+    const history = labelled(button("af-mini-btn", "History"), `History of ${data.name}`);
+    history.addEventListener("click", () => onOpen(data.name));
+    const actions = el("div", "af-node-actions");
+    actions.appendChild(history);
+    if (!data.online) {
+        const remove = labelled(button("af-mini-btn danger", "Remove node"), `Remove node ${data.name}`);
+        remove.addEventListener("click", () => onRemove(data.name, remove));
+        actions.appendChild(remove);
+    }
+    return actions;
+}
+
 /**
  * Build one remote node's card.
  *
- * ``onOpen`` is called with the node's name when its History button is pressed.
+ * ``onOpen`` is called with the node's name when its History button is pressed, and
+ * ``onRemove`` when its Remove button is, which only an offline node has.
  */
-export function buildNodeCard(data: NodeCardData, onOpen: (name: string) => void): HTMLElement {
+export function buildNodeCard(
+    data: NodeCardData,
+    onOpen: (name: string) => void,
+    onRemove: (name: string, btn: HTMLButtonElement) => void,
+): HTMLElement {
     const card = listItem(testId(el("div", "af-node-card"), "node"), data.name);
     card.dataset["node"] = data.name;
 
@@ -201,8 +224,6 @@ export function buildNodeCard(data: NodeCardData, onOpen: (name: string) => void
     const agents = data.agents.length > 0 ? data.agents.join(", ") : "no agents";
     card.appendChild(testId(el("div", "af-node-meta af-node-agents", agents), "node-agents"));
 
-    const history = labelled(button("af-mini-btn af-node-history", "History"), `History of ${data.name}`);
-    history.addEventListener("click", () => onOpen(data.name));
-    card.appendChild(history);
+    card.appendChild(nodeActions(data, onOpen, onRemove));
     return card;
 }

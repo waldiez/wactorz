@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { readingsFrom } from "../agents/nodeReadings";
+import { byRole } from "./queries";
 import {
     buildNodeCard,
     capacityLine,
@@ -98,6 +99,7 @@ describe("buildNodeCard", () => {
                 },
             }),
             vi.fn(),
+            vi.fn(),
         );
 
         expect(card.dataset["node"]).toBe("rpi");
@@ -117,7 +119,7 @@ describe("buildNodeCard", () => {
     });
 
     it("warns with an icon and words when the node is throttled", () => {
-        const card = buildNodeCard(data({ readings: { throttled: ["under_voltage"] } }), vi.fn());
+        const card = buildNodeCard(data({ readings: { throttled: ["under_voltage"] } }), vi.fn(), vi.fn());
         const warning = card.querySelector(".af-node-warning");
         expect(warning?.textContent).toBe("⚠Throttled: under voltage");
     });
@@ -126,6 +128,7 @@ describe("buildNodeCard", () => {
         const card = buildNodeCard(
             data({ online: false, readings: { cpu_pct: 50, throttled: ["throttled"] } }),
             vi.fn(),
+            vi.fn(),
         );
         expect(card.querySelector(".af-node-readings")).toBeNull();
         expect(card.querySelector(".af-node-warning")).toBeNull();
@@ -133,14 +136,14 @@ describe("buildNodeCard", () => {
     });
 
     it("shows a node that has said nothing about itself plainly", () => {
-        const card = buildNodeCard(data({ agents: [], manifest: null }), vi.fn());
+        const card = buildNodeCard(data({ agents: [], manifest: null }), vi.fn(), vi.fn());
         expect(card.querySelector(".af-node-machine")).toBeNull();
         expect(card.querySelector(".af-node-trend")).toBeNull();
         expect(card.querySelector(".af-node-agents")?.textContent).toBe("no agents");
     });
 
     it("shows a dash for a trend with no value yet", () => {
-        const card = buildNodeCard(data({ trend: { cpu: [{ t: 0, v: null }], free: [] } }), vi.fn());
+        const card = buildNodeCard(data({ trend: { cpu: [{ t: 0, v: null }], free: [] } }), vi.fn(), vi.fn());
         expect([...card.querySelectorAll(".af-node-trend-value")].map(v => v.textContent)).toEqual([
             "—",
             "—",
@@ -149,17 +152,27 @@ describe("buildNodeCard", () => {
 
     it("opens the history from its History button, and only from there", () => {
         const onOpen = vi.fn();
-        const card = buildNodeCard(data(), onOpen);
+        const card = buildNodeCard(data(), onOpen, vi.fn());
         card.click();
         expect(onOpen).not.toHaveBeenCalled();
-        card.querySelector<HTMLButtonElement>(".af-node-history")!.click();
+        byRole(card, "button", "History of rpi").click();
         expect(onOpen.mock.calls).toEqual([["rpi"]]);
+    });
+
+    it("offers to remove a node only while it is offline", () => {
+        const onRemove = vi.fn();
+        const buttons = (online: boolean) => buildNodeCard(data({ online }), vi.fn(), onRemove);
+        expect(buttons(true).textContent).not.toContain("Remove node");
+        const remove = byRole(buttons(false), "button", "Remove node rpi");
+        remove.click();
+        expect(onRemove.mock.calls).toEqual([["rpi", remove]]);
     });
 
     it("sets a hostile name and manifest as text", () => {
         const evil = "<img src=x onerror=alert(1)>";
         const card = buildNodeCard(
             data({ name: evil, agents: [evil], manifest: { model: evil, devices: [evil] } }),
+            vi.fn(),
             vi.fn(),
         );
         expect(card.querySelector("img")).toBeNull();

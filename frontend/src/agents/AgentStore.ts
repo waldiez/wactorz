@@ -371,6 +371,23 @@ export class AgentStore {
         }
     }
 
+    /**
+     * Let go of a node the server has removed, and of the agents on it.
+     *
+     * The server deleted those with it, so their cards do not wait for the word
+     * of each one's withdrawal, which this page may miss.
+     */
+    removeNode(name: string): void {
+        this._listed = new Map([...this._listed].filter(([node]) => node !== name));
+        this.list()
+            .filter(agent => agent.node === name)
+            .forEach(agent => this.removeAgent(agent.id));
+        if (this._nodes.delete(name)) {
+            this._placement = true;
+            this._queue();
+        }
+    }
+
     // ── Batching ─────────────────────────────────────────────────────────────
 
     /** Store `next` in place of `before`, counting it as a change when `shown`. */

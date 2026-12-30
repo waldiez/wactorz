@@ -58,6 +58,7 @@ describe("a node's card", () => {
         const card = buildNodeCard(
             { name: "rpi", online: true, agents: ["flic"], lastSeen: Date.now() },
             vi.fn(),
+            vi.fn(),
         );
 
         expect([card.getAttribute("role"), nameOf(card), card.dataset["node"]]).toEqual([

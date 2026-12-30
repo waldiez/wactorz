@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { AgentStore } from "../agents/AgentStore";
 import { emit } from "../events";
 import type { CardDashboard } from "../ui/CardDashboard";
+import { toast } from "../ui/ToastManager";
 import type { FeedItem } from "../types/feed";
 import type { HeartbeatPayload } from "../types/agent";
 import {
@@ -376,6 +377,60 @@ describe("the card actions", () => {
         byTestId(document, "confirm-ok").click();
         await vi.waitFor(() => expect(sent).toEqual([{ command: "delete", agentId: "weather-watcher" }]));
         document.removeEventListener("af-agent-command", onCmd);
+    });
+
+    describe("removing an offline node", () => {
+        /** Open on an offline node keeping one agent, with the server answering its removal so. */
+        async function openOffline(removal: () => Response): Promise<string[]> {
+            const asked: string[] = [];
+            let removed = false;
+            vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+                const url = String(input);
+                if (init?.method === "DELETE") {
+                    asked.push(url);
+                    const answer = removal();
+                    removed = answer.ok;
+                    return answer;
+                }
+                return url.endsWith("/api/nodes")
+                    ? Response.json({
+                          nodes: removed ? [] : [{ node: "the attic", online: false, kept: ["cam"] }],
+                      })
+                    : new Response(null, { status: 503 });
+            });
+            open("main");
+            await vi.waitFor(() => byRole(document, "button", "Remove node the attic"));
+            byRole(document, "button", "Remove node the attic").click();
+            return asked;
+        }
+
+        it("asks first, naming what goes, and takes it off the page", async () => {
+            const asked = await openOffline(() => Response.json({ removed: ["cam"] }));
+            expect(byTestId(document, "confirm-message").textContent).toContain("cam");
+            expect(asked).toEqual([]);
+
+            byTestId(document, "confirm-ok").click();
+
+            await vi.waitFor(() => expect(store.nodes.has("the attic")).toBe(false));
+            expect(asked).toEqual(["/api/nodes/the%20attic"]);
+        });
+
+        it("does nothing when it is not confirmed", async () => {
+            const asked = await openOffline(() => Response.json({ removed: [] }));
+            byTestId(document, "confirm-cancel").click();
+            await settled();
+            expect(asked).toEqual([]);
+            expect(store.nodes.has("the attic")).toBe(true);
+        });
+
+        it("keeps it, and says why, when the server refuses", async () => {
+            const said = vi.spyOn(toast, "show");
+            await openOffline(() => Response.json({ error: "it is online" }, { status: 409 }));
+            byTestId(document, "confirm-ok").click();
+            await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
+            expect(said.mock.calls[0]![0]).toMatchObject({ type: "alert-error", message: "it is online" });
+            expect(store.nodes.has("the attic")).toBe(true);
+        });
     });
 
     it("names the agent by its id when it left before the press", () => {

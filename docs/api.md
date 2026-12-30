@@ -207,6 +207,12 @@ Send a content message to an actor.
 
 ---
 
+### `DELETE /api/nodes/{node}`
+
+Remove an offline node and every agent on it, as `/nodes remove` does. Nothing on the machine itself is erased. **Response** `200 OK` with `{"removed": ["cam"]}`, the names of the agents that went; `404` for a node main does not know, `409` for one that is online (`/nodes remove` removes that), `503` when there is no main.
+
+---
+
 ### `DELETE /api/actors/{actor_id}`
 
 Stop an actor, unregister it, and drop its spawn-registry entry so it is not restored on the next start. **Response** `200 OK` (`stopping ({routed})`), `404` if not found, `403` if the actor is protected.

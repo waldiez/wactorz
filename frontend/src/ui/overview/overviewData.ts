@@ -7,7 +7,9 @@
  * its last hour of CPU and free memory.
  *
  * One request covers every agent's card. Nodes are few, so each has its own.
- * Nothing is fetched while the page is hidden or another view is showing.
+ * Nothing is fetched while the page is hidden. While another view is showing,
+ * only the list of nodes is: by it the page decides which nodes and agents are
+ * gone, and every view names agents.
  */
 import type { NodeListing } from "../../types/agent";
 import { fetchAgentsField, fetchHistory, fetchNodes } from "../../io/historyApi";
@@ -50,6 +52,10 @@ export class OverviewData {
     readonly listings = new Map<string, NodeListing>();
     /** When the server was asked for `listings` (ms), or null while it has not answered. */
     listedAt: number | null = null;
+    /** How many times the server was asked for `listings`: each request's number, in the order they were made. */
+    private _asked = 0;
+    /** The last request whose answer is settled. One to it or to any before it is out of date, and dropped. */
+    private _settled = 0;
     private _timer: ReturnType<typeof setInterval> | null = null;
 
     constructor(
@@ -57,13 +63,13 @@ export class OverviewData {
         private readonly _read: OverviewReaders = READERS,
     ) {}
 
-    /** Fetch now, then every `REFRESH_MS` while the overview is showing and the page is visible. */
+    /** Fetch now, then every `REFRESH_MS` while the page is visible: everything on the overview, else the nodes. */
     start(): void {
         this.stop();
         void this.refresh();
         this._timer = setInterval(() => {
-            if (!document.hidden && this._host.isOverview()) {
-                void this.refresh();
+            if (!document.hidden) {
+                void (this._host.isOverview() ? this.refresh() : this.refreshListings());
             }
         }, REFRESH_MS);
     }
@@ -76,24 +82,43 @@ export class OverviewData {
         }
     }
 
+    /** Fetch the list of nodes once, keeping the last one when that fails. */
+    async refreshListings(): Promise<void> {
+        await this._readListings();
+        this._host.onUpdate();
+    }
+
+    /** Take a node the server has removed off the list, whatever an answer already on its way says. */
+    forget(name: string): void {
+        this.listings.delete(name);
+        this._settled = this._asked;
+    }
+
+    private async _readListings(): Promise<void> {
+        const askedAt = Date.now();
+        const request = ++this._asked;
+        const listings = await this._read.nodes();
+        if (!listings || request <= this._settled) {
+            return;
+        }
+        this._settled = request;
+        this.listedAt = askedAt;
+        this.listings.clear();
+        for (const listing of listings) {
+            this.listings.set(listing.node, listing);
+        }
+    }
+
     /** Fetch everything once, keeping what a failed request would have replaced. */
     async refresh(): Promise<void> {
-        const askedAt = Date.now();
-        const [rates, listings] = await Promise.all([
+        const [rates] = await Promise.all([
             this._read.agentsField("messages_processed", CARD_HOURS),
-            this._read.nodes(),
+            this._readListings(),
         ]);
         if (rates) {
             this.agentRates.clear();
             for (const [name, samples] of rates) {
                 this.agentRates.set(name, perMinute(samples));
-            }
-        }
-        if (listings) {
-            this.listedAt = askedAt;
-            this.listings.clear();
-            for (const listing of listings) {
-                this.listings.set(listing.node, listing);
             }
         }
         const names = new Set([...this.listings.keys(), ...this._host.nodeNames()]);

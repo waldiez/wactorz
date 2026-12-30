@@ -81,13 +81,9 @@ class _Registry:
 class _Nodes:
     def __init__(self, online: list[str]) -> None:
         self._online = online
-        self.forgotten: list[str] = []
 
     def online_names(self) -> list[str]:
         return list(self._online)
-
-    def forget(self, node_name: str) -> None:
-        self.forgotten.append(node_name)
 
 
 class _Main:
@@ -171,16 +167,9 @@ class _Main:
     ) -> None:
         self.published.append((topic, payload))
 
-    def _remove_from_spawn_registry(
-        self, name: str, node: str | None = None, *, actor_id: str | None = None
-    ) -> None:
-        self.spawn_registry.pop(name)
-
-    async def _clear_agent_manifest(self, name: str, actor_id: str | None = None) -> None:
-        self.calls.append(("clear manifest", (name, actor_id)))
-
-    async def settle_withdrawals(self, node: str, running: set[str]) -> None:
-        self.calls.append(("settle", (node, running)))
+    async def remove_node(self, node: str) -> list[str]:
+        self.calls.append(("remove node", node))
+        return ["cam"]
 
     async def _spawn_from_config(self, config: dict[str, Any], **kwargs: Any) -> None:
         self.calls.append(("spawn", (config, kwargs)))
@@ -559,27 +548,24 @@ class TestHelpAndNodes:
         row = next(i for i, line in enumerate(lines) if line.lstrip().startswith("old"))
         assert lines[row + 1].startswith("To remove")
 
-    async def test_removing_a_node_clears_its_retained_manifest(self, main: _Main) -> None:
-        # Left retained, it would describe a machine that is gone to every main
-        # that connects afterwards.
-        await node_cmds.remove_node(_ctx(main), "rpi")
-
-        assert ("nodes/rpi/manifest", b"") in main.published
-        assert main.nodes.forgotten == ["rpi"]
-
-    async def test_removing_a_node_leaves_no_trace_of_its_agents(self, main: _Main) -> None:
-        # The node may be gone for good, so nothing on it will take back the
-        # manifests: main does, and the agents leave the dashboard with them.
-        main.spawn_registry = {"cam": {"node": "rpi"}, "fan": {"node": "nuc"}}
-        (cam,) = main._get_spawn_registry().on_node("rpi")
-
+    async def test_removing_a_node_says_which_agents_went(self, main: _Main) -> None:
         reply = await node_cmds.remove_node(_ctx(main), "rpi")
 
+        assert ("remove node", "rpi") in main.calls
         assert "Cleared 1 agent(s): cam" in reply
-        assert list(main.spawn_registry) == ["fan"]
-        assert ("clear manifest", ("cam", cam["actor_id"])) in main.calls
-        assert ("record", ("cam", "node 'rpi' was removed")) in main.calls
-        assert ("settle", ("rpi", set())) in main.calls
+
+    async def test_removing_no_node_in_particular_removes_none(self, main: _Main) -> None:
+        assert (await node_cmds.remove_node(_ctx(main), "")).startswith("Usage:")
+        assert main.calls == []
+
+    async def test_a_node_never_heard_from_is_said_to_be(self, main: _Main) -> None:
+        main.node_list = [{"node": "attic", "online": False, "agents": ["cam"], "last_seen": 0}]
+
+        text = await info.show_nodes(_ctx(main), "")
+
+        assert "@cam" in text
+        assert "not heard from since start" in text
+        assert "ago" not in text
 
     async def test_no_remote_nodes_suggests_deploying_one(self, main: _Main) -> None:
         main._registry = None

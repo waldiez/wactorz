@@ -74,6 +74,9 @@ def _with_attachments(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+#: The tables of readings and events, whose rows go once they are older than the retention.
+TIME_SERIES_TABLES = ("sensor_readings", "detections", "ha_state_changes", "actuations")
+
 #: The columns of one agent's metrics sample, as `write_metrics_history` takes them.
 AGENT_HISTORY_COLUMNS = (
     "ts",
@@ -827,6 +830,15 @@ class WactorzDB:
         self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return before
 
+    @_serialised
+    def count_old_data(self, days: float) -> int:
+        """How many rows `prune_old_data` would remove with the same ``days``."""
+        cutoff = time.time() - (days * 86400)
+        return sum(
+            self.conn.execute(f"SELECT COUNT(*) FROM {table} WHERE ts < ?", (cutoff,)).fetchone()[0]  # noqa: S608  # the fragment is literal; every value is bound
+            for table in TIME_SERIES_TABLES
+        )
+
     def prune_old_data(self, days: float = 30) -> int:
         """Delete time-series rows older than N days, in batches. Returns rows removed.
 
@@ -835,7 +847,7 @@ class WactorzDB:
         """
         cutoff = time.time() - (days * 86400)
         total = 0
-        for table in ("sensor_readings", "detections", "ha_state_changes", "actuations"):
+        for table in TIME_SERIES_TABLES:
             total += self._delete_before(table, cutoff)
         if total:
             logger.info("[Persistence] Pruned %s rows older than %sd", total, days)
@@ -962,10 +974,9 @@ class WactorzDB:
     @_serialised
     def stats(self) -> dict[str, Any]:
         """Return row counts for all time-series tables."""
-        tables = ["sensor_readings", "detections", "ha_state_changes", "actuations"]
         result = {}
-        for table in tables:
-            # `table` is one of the literals in `tables` above, never input.
+        for table in TIME_SERIES_TABLES:
+            # `table` is one of the constant's literals, never input.
             row = self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()  # noqa: S608  # the fragment is literal; every value is bound
             result[table] = row[0] if row else 0
         return result

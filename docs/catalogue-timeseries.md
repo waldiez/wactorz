@@ -33,6 +33,10 @@ a natural companion to the [Anomaly Detector](catalogue-anomaly-detector.html).
 | `retention_days` | auto-prune data older than N days (default 90) |
 | `prune_interval_hours` | hours between prune passes (default 6.0) |
 
+In words, `keep only 2 days of data` changes the retention. A longer one is set at once. A shorter
+one deletes history for good, so the agent first says how many rows would go, and does it when you
+answer `confirm keep 2 days`. The `configure` action applies what it is given at once.
+
 Returns `total_received`, `total_written`, `buffer_sizes`, `table_rows`, and `retention_days`.
 
 ## Recording to Parquet, for the model loop

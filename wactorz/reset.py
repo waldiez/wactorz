@@ -56,6 +56,11 @@ _DEFAULT_STATE = resolve_state_dir()
 _DEFAULT_DB = Path(_DEFAULT_STATE) / "wactorz.db"
 
 
+def _db_path_in(state_dir: str | None) -> str | None:
+    """The database of the install at ``state_dir``; None, the default one, when none is named."""
+    return str(Path(state_dir) / _DEFAULT_DB.name) if state_dir else None
+
+
 def _db(db_path: str | None = None) -> "WactorzDB":
     from wactorz.core.persistence import WactorzDB
 
@@ -112,7 +117,7 @@ def reset_chat(
     agent's files are those its rows name and no other thread's row does; a
     full clear takes them all.
     """
-    with _db(db_path) as db:
+    with _db(db_path or _db_path_in(state_dir)) as db:
         # Read before the rows go: afterwards nothing says which files they named.
         named = db.chat_attachment_ids(agent_name, actor_id) if agent_name else set()
         rows = db.clear_chat_log(agent_name, actor_id)
@@ -268,13 +273,13 @@ def reset_spawns(
     )
 
 
-def reset_logs(log_dir: str | None = None) -> None:
-    """Truncate log files. Safe to call while the system is running."""
+def _empty_open_logs(only: Path | None) -> set[str]:
+    """Empty the log files this process has open, all or those in ``only``; their paths."""
     truncated: set[str] = set()
-
-    # Truncate any open FileHandlers in the running process first
     for handler in logging.root.handlers:
         if isinstance(handler, logging.FileHandler):
+            if only is not None and Path(handler.baseFilename).resolve().parent != only:
+                continue
             try:
                 handler.acquire()
                 # The release must be guaranteed, not merely the next statement:
@@ -293,6 +298,16 @@ def reset_logs(log_dir: str | None = None) -> None:
                 logger.warning(
                     "[reset] could not truncate handler %s: %s", handler.baseFilename, exc
                 )
+    return truncated
+
+
+def reset_logs(log_dir: str | None = None) -> None:
+    """Truncate the log files in ``log_dir``, by default the state directory's.
+
+    Safe to call while the system is running: a log this process has open is
+    emptied through its handler, one kept elsewhere only when no directory is named.
+    """
+    truncated = _empty_open_logs(Path(log_dir).resolve() if log_dir else None)
 
     # Also handle files by path (supports offline use). Defaults to the resolved
     # state directory, which is where log_setup writes the log — a cwd default
@@ -325,7 +340,12 @@ def reset_logs(log_dir: str | None = None) -> None:
 def reset_all(
     agent_name: str | None = None, db_path: str | None = None, state_dir: str | None = None
 ) -> None:
-    """Full wipe: chat, metrics, spawns, memory, pickle state, attachments, and logs."""
+    """Full wipe: chat, metrics, spawns, memory, pickle state, attachments, and logs.
+
+    All of it of one install: the database is ``state_dir``'s own unless
+    ``db_path`` names another.
+    """
+    db_path = db_path or _db_path_in(state_dir)
     reset_chat(agent_name, db_path, state_dir)
     reset_metrics(agent_name, db_path)
     reset_spawns(agent_name, db_path)
@@ -335,7 +355,7 @@ def reset_all(
     else:
         _reset_all_pickles(state_dir)
     if not agent_name:
-        reset_logs()
+        reset_logs(state_dir)
     logger.info("[reset] full wipe complete%s", f" for {agent_name!r}" if agent_name else "")
 
 
@@ -402,8 +422,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--logs", action="store_true", help="Truncate wactorz.log and monitor.log")
     p.add_argument("--all", action="store_true", help="Clear everything (including logs)")
     p.add_argument("--agent", metavar="NAME", help="Limit to a single agent, by name or name@node")
-    p.add_argument("--db", metavar="PATH", help="Path to wactorz.db (default: from config)")
-    p.add_argument("--state-dir", metavar="PATH", help="Path to state/ dir (default: ./state)")
+    p.add_argument("--db", metavar="PATH", help="Path to wactorz.db (default: the state dir's)")
+    p.add_argument(
+        "--state-dir",
+        metavar="PATH",
+        help="The state directory to clear, its database and logs included "
+        "(default: WACTORZ_STATE_DIR or ./state)",
+    )
     return p
 
 
@@ -416,16 +441,20 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", stream=sys.stdout
     )
-    args = _build_parser().parse_args()
+    parser = _build_parser()
+    args = parser.parse_args()
 
     if not any([args.chat, args.state, args.metrics, args.spawns, args.logs, args.all]):
-        _build_parser().print_help()
+        parser.print_help()
         sys.exit(1)
+    if args.state_dir and not Path(args.state_dir).is_dir():
+        # Opening the database there would make one, and say all was cleared.
+        parser.error(f"there is no state directory at {args.state_dir}")
 
     # What is stored here is kept by the agent's name, whichever node it runs on.
     agent = parse(args.agent).name if args.agent else None
-    db_path = args.db or None
     state_dir = args.state_dir or None
+    db_path = args.db or _db_path_in(state_dir)
 
     if args.all:
         reset_all(agent, db_path, state_dir)
@@ -443,7 +472,7 @@ def main() -> None:
     if args.spawns:
         reset_spawns(agent, db_path)
     if args.logs:
-        reset_logs()
+        reset_logs(state_dir)
 
 
 if __name__ == "__main__":

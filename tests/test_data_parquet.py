@@ -7,10 +7,13 @@ overlaps, unifies their columns, and keeps the rows inside the window, oldest
 first. ``docs/design/data-storage.md`` is the decision these pin.
 """
 
+import errno
 import math
 import os
+import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
@@ -23,6 +26,7 @@ from wactorz.data import (
     event_time_of,
     files_for,
     hour_dir,
+    parquet,
 )
 from wactorz.data import files as data_files
 from wactorz.data.files import (
@@ -32,7 +36,14 @@ from wactorz.data.files import (
     files_written_since,
     hour_start,
 )
-from wactorz.data.parquet import EMPTY_SCHEMA, Writer, arrived_in, frame, normalise
+from wactorz.data.parquet import (
+    BATCHES_HELD,
+    EMPTY_SCHEMA,
+    Writer,
+    arrived_in,
+    frame,
+    normalise,
+)
 
 #: 2025-10-09 08:53:20 UTC, inside hour 08.
 T0 = 1_760_000_000.0
@@ -355,3 +366,169 @@ class TestTheFrame:
         names = [p.name for p in files_for(root, "sensors/imu", T0 + HOUR, T0 + 2 * HOUR + 1)]
 
         assert names == ["09.parquet", "10.parquet"]
+
+
+class TestReadingsThatDiffer:
+    """What a device sends changes from one reading to the next; no reading is lost for it."""
+
+    @pytest.mark.parametrize(
+        ("values", "kept"),
+        [
+            ([21.5, "unavailable", 22], ["21.5", "unavailable", "22.0"]),
+            (["on", 1.0], ["on", "1.0"]),
+            ([True, 2], ["True", "2.0"]),
+            ([2, True, None], ["2.0", "True", None]),
+            ([None, 3], [None, 3.0]),
+            ([None, None], [None, None]),
+        ],
+    )
+    def test_a_field_of_several_types_is_text(
+        self, root: Path, values: list[object], kept: list[object]
+    ) -> None:
+        writer = Writer(root, "sensors/imu")
+        for i, value in enumerate(values):
+            writer.append(reading(T0 + i, level=value, ax=i))
+        writer.flush()
+
+        table = frame(root, "sensors/imu", T0, T0 + 10)
+
+        assert table.column("level").to_pylist() == kept
+        assert table.column("ax").to_pylist() == [float(i) for i in range(len(values))]
+
+    def test_a_field_the_first_reading_lacks_is_kept(self, root: Path) -> None:
+        writer = Writer(root, "sensors/room")
+        writer.append(reading(T0, temperature=20))
+        writer.append(reading(T0 + 1, humidity=40))
+        writer.flush()
+
+        table = frame(root, "sensors/room", T0, T0 + 10)
+
+        assert table.column("temperature").to_pylist() == [20.0, None]
+        assert table.column("humidity").to_pylist() == [None, 40.0]
+
+    def test_text_no_file_can_hold_does_not_keep_the_others_from_theirs(self, root: Path) -> None:
+        writer = Writer(root, "sensors/room")
+        writer.append(reading(T0, **{"name": "half \ud83d", "odd \ud83d": 1}))
+        writer.append(reading(T0 + 1, name="whole"))
+        writer.flush()
+
+        table = frame(root, "sensors/room", T0, T0 + 10)
+
+        assert table.column("name").to_pylist() == ["half ?", "whole"]
+
+
+class _Disk:
+    """Stands in for the disk under `write_rows`: full until it is told otherwise."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.full = True
+        self.tries = 0
+        self._write = parquet.pq.write_table
+        monkeypatch.setattr(parquet.pq, "write_table", self.write)
+
+    def write(self, table: Any, where: Path, **options: Any) -> None:
+        self.tries += 1
+        if self.full:
+            Path(where).write_bytes(b"part of it")
+            raise OSError(errno.ENOSPC, "No space left on device")
+        self._write(table, where, **options)
+
+
+class TestAWriteThatFails:
+    def test_its_rows_are_written_once_there_is_room(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        disk = _Disk(monkeypatch)
+        writer = Writer(root, "sensors/imu")
+        for offset in (0, 1, HOUR):
+            writer.append(reading(T0 + offset, ax=offset))
+
+        with pytest.raises(OSError, match="No space"):
+            writer.flush()
+        assert writer.pending == 3
+        assert [p for p in root.rglob("*") if p.is_file()] == []
+
+        disk.full = False
+        assert len(writer.flush()) == 2
+        assert writer.pending == 0
+        table = frame(root, "sensors/imu", T0, T0 + 2 * HOUR)
+        assert table.column("ax").to_pylist() == [0.0, 1.0, HOUR]
+
+    def test_readings_go_on_being_taken_and_the_batch_is_not_tried_at_each(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        disk = _Disk(monkeypatch)
+        writer = Writer(root, "sensors/imu", batch_rows=2)
+
+        for i in range(5):
+            assert writer.append(reading(T0 + i, ax=i)) == []
+
+        assert (writer.pending, disk.tries) == (5, 1)
+        assert "cannot write sensors/imu" in caplog.text
+        disk.full = False
+        writer.flush()
+        writer.append(reading(T0 + 5, ax=5))
+        assert len(writer.append(reading(T0 + 6, ax=6))) == 1, "written by the batch again"
+
+    def test_a_disk_that_stays_full_costs_the_oldest_and_says_how_many(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        disk = _Disk(monkeypatch)
+        writer = Writer(root, "sensors/imu", batch_rows=2)
+        held = 2 * BATCHES_HELD
+        for i in range(held + 3):
+            writer.append(reading(T0 + i, ax=i))
+
+        assert (writer.pending, writer.dropped) == (held, 3)
+        disk.full = False
+        writer.flush()
+        table = frame(root, "sensors/imu", T0, T0 + HOUR)
+        assert table.column("ax").to_pylist() == [float(i) for i in range(3, held + 3)]
+
+    def test_one_hour_that_cannot_be_written_leaves_the_others_written(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        write = parquet.write_rows
+
+        def fails_for_one(path: Path, rows: list[dict[str, object]]) -> None:
+            if path.name == "08.parquet":
+                raise OSError(errno.EIO, "a bad sector")
+            write(path, rows)
+
+        monkeypatch.setattr(parquet, "write_rows", fails_for_one)
+        writer = Writer(root, "sensors/imu")
+        writer.append(reading(T0 + HOUR, ax=2))
+        writer.append(reading(T0, ax=1))
+
+        with pytest.raises(OSError, match="bad sector"):
+            writer.flush()
+
+        assert [p.name for p in writer.written] == ["09.parquet"]
+        assert writer.pending == 1
+
+    def test_a_reading_that_arrives_during_a_write_is_kept_once(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        write = parquet.write_rows
+        writing, go_on = threading.Event(), threading.Event()
+
+        def slow(path: Path, rows: list[dict[str, object]]) -> None:
+            writing.set()
+            assert go_on.wait(10)
+            write(path, rows)
+
+        monkeypatch.setattr(parquet, "write_rows", slow)
+        writer = Writer(root, "sensors/imu")
+        writer.append(reading(T0, ax=1))
+        flush = threading.Thread(target=writer.flush)
+        flush.start()
+        assert writing.wait(10)
+        late = threading.Thread(target=writer.append, args=(reading(T0 + 1, ax=2),))
+        late.start()
+        go_on.set()
+        flush.join(10)
+        late.join(10)
+        writer.flush()
+
+        table = frame(root, "sensors/imu", T0, T0 + 10)
+        assert table.column("ax").to_pylist() == [1.0, 2.0]

@@ -4,7 +4,8 @@
 `Writer` takes rows one at a time, keeps them in memory by the hour of their
 event time, and writes each hour's rows as one file when the hour turns, when
 the batch has grown, or when asked; a file is written beside its final name and
-renamed into place, so it is whole or absent. `frame` reads every file whose
+renamed into place, so it is whole or absent. Rows leave the memory once they
+are in a file: a write that fails keeps them for the next. `frame` reads every file whose
 hour overlaps a window and gives the rows inside it, oldest first, as an Arrow
 table with every column any of the files had. The layout is `files`; the
 decision is ``docs/design/data-storage.md``.
@@ -14,6 +15,7 @@ pyarrow is the ``data`` extra; this module imports it, so import the module
 where it is used, not at the top of something that must load without it.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -41,6 +43,13 @@ logger: logging.Logger = logging.getLogger(__name__)
 #: How many rows a writer keeps before it writes a part of the hour out.
 DEFAULT_BATCH_ROWS = 5000
 
+#: How many batches of rows a writer holds while its writes fail. Past that the
+#: oldest rows go, so a disk that stays full does not take the memory as well.
+BATCHES_HELD = 4
+
+#: What a write fails with: the disk's errors, and Arrow's.
+WRITE_ERRORS = (OSError, pa.ArrowException)
+
 #: The columns every file has, whatever the payloads carried.
 TS = "ts"
 ARRIVED = "arrived"
@@ -55,15 +64,20 @@ def normalise(row: Mapping[str, Any]) -> dict[str, Any]:
 
     Every number is a float so that the same column is the same type in every
     file, whether a reading came as ``1`` or ``1.0``; a nested object or a list
-    is kept as its JSON text, which a reader parses when it wants it. Raises
-    `DataError` for a row without an event time.
+    is kept as its JSON text, which a reader parses when it wants it. Text that
+    no file can hold, half of a character that JSON can spell and UTF-8 cannot,
+    has ``?`` in its place: one such value must not keep a batch from being
+    written. Raises `DataError` for a row without an event time.
     """
     if TS not in row:
         raise DataError.no_event_time(row)
     kept: dict[str, Any] = {}
-    for key, value in row.items():
-        if value is None or isinstance(value, (bool, str)):
+    for name, value in row.items():
+        key = _writable(str(name))
+        if value is None or isinstance(value, bool):
             kept[key] = value
+        elif isinstance(value, str):
+            kept[key] = _writable(value)
         elif isinstance(value, (int, float)):
             kept[key] = float(value)
         elif isinstance(value, bytes):
@@ -74,8 +88,17 @@ def normalise(row: Mapping[str, Any]) -> dict[str, Any]:
     return kept
 
 
+def _writable(text: str) -> str:
+    """``text`` with what UTF-8 cannot encode replaced."""
+    return text.encode("utf-8", errors="replace").decode("utf-8")
+
+
 class Writer:
-    """Files the rows of one source under ``root``, an hour of event time per file."""
+    """Files the rows of one source under ``root``, an hour of event time per file.
+
+    Its methods may be called from several threads: a reading arrives while a
+    flush is under way.
+    """
 
     def __init__(self, root: Path, source: str, *, batch_rows: int = DEFAULT_BATCH_ROWS) -> None:
         self.root = root
@@ -84,6 +107,12 @@ class Writer:
         #: Rows waiting to be written, by the start of the hour they fall in.
         self._pending: dict[float, list[dict[str, Any]]] = defaultdict(list)
         self._count = 0
+        #: Whether the last write failed. `append` then leaves writing to `flush`,
+        #: rather than trying the whole batch again at every reading.
+        self._failing = False
+        self._lock = threading.Lock()
+        #: How many rows were let go because writes went on failing.
+        self.dropped: int = 0
         #: Where each row was written, for whoever asks what the last flush did.
         self.written: list[Path] = []
 
@@ -101,39 +130,84 @@ class Writer:
         written alone, so a run of late readings is not a file each. An hour is
         also due once it holds ``batch_rows`` rows, and everything pending once
         that many are waiting in all; `flush` writes the rest.
+
+        The row is kept whatever becomes of the write: one that fails is logged
+        and left to the next `flush`, which raises if it fails too.
         """
         kept = normalise(row)
+        with self._lock:
+            due = self._due_with(kept)
+            if self._failing:
+                self._let_go_of_the_oldest()
+                return []
+            made, error = self._write(due)
+            if error is not None:
+                logger.warning(
+                    "[data] cannot write %s, %d rows wait: %s", self.source, self._count, error
+                )
+            return made
+
+    def _due_with(self, kept: dict[str, Any]) -> list[float]:
+        """Take ``kept`` in, and say which hours are due for writing with it."""
         hour = hour_start(kept[TS])
         newest = max(self._pending, default=None)
         self._pending[hour].append(kept)
         self._count += 1
         if self._count >= self.batch_rows and len(self._pending) > 1:
-            return self._write(list(self._pending))
+            return list(self._pending)
         due = [h for h in self._pending if h < hour] if newest is None or hour > newest else []
         if len(self._pending[hour]) >= self.batch_rows:
             due.append(hour)
-        return self._write(due) if due else []
+        return due
 
     def flush(self) -> list[Path]:
-        """Write every pending row out, whatever hour it is in; the files that made."""
-        return self._write(list(self._pending))
+        """Write every pending row out, whatever hour it is in; the files that made.
+
+        Every hour is tried. If one cannot be written its rows are kept for the
+        next flush, and the error is raised once the others are done.
+        """
+        with self._lock:
+            made, error = self._write(list(self._pending))
+        if error is not None:
+            raise error
+        return made
 
     def close(self) -> list[Path]:
         """`flush`, for a writer that is done."""
         return self.flush()
 
-    def _write(self, hours: Iterable[float]) -> list[Path]:
+    def _write(self, hours: Iterable[float]) -> tuple[list[Path], Exception | None]:
+        """Write ``hours`` out: the files made, and the first error if any could not be."""
         made: list[Path] = []
+        failed: Exception | None = None
         for hour in sorted(hours):
-            rows = self._pending.pop(hour, [])
+            rows = self._pending.get(hour)
             if not rows:
                 continue
-            self._count -= len(rows)
             path = self._next_part(hour)
-            write_rows(path, rows)
+            try:
+                write_rows(path, rows)
+            except WRITE_ERRORS as exc:
+                failed = failed or exc
+                continue
+            del self._pending[hour]
+            self._count -= len(rows)
             made.append(path)
+        self._failing = failed is not None
         self.written.extend(made)
-        return made
+        return made, failed
+
+    def _let_go_of_the_oldest(self) -> None:
+        """Drop the oldest rows past `BATCHES_HELD` batches, and count them."""
+        while (over := self._count - BATCHES_HELD * self.batch_rows) > 0:
+            hour = min(self._pending)
+            rows = self._pending[hour]
+            gone = min(over, len(rows))
+            del rows[:gone]
+            if not rows:
+                del self._pending[hour]
+            self._count -= gone
+            self.dropped += gone
 
     def _next_part(self, hour: float) -> Path:
         """The path the next file of ``hour`` is written to: the hour's own, else its next part."""
@@ -149,12 +223,39 @@ class Writer:
 
 
 def write_rows(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
-    """Write ``rows`` as one Parquet file at ``path``, whole or not at all."""
+    """Write ``rows``, as `normalise` gives them, as one Parquet file at ``path``, whole or not at all."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    table = pa.Table.from_pylist([dict(row) for row in rows])
+    table = table_of(rows)
     temp = path.with_name(path.name + ".tmp")
-    pq.write_table(table, temp, compression="zstd")
-    temp.replace(path)
+    try:
+        pq.write_table(table, temp, compression="zstd")
+        temp.replace(path)
+    except WRITE_ERRORS:
+        # On a full disk, what was written of it is space the next try needs.
+        with contextlib.suppress(OSError):
+            temp.unlink(missing_ok=True)
+        raise
+
+
+def table_of(rows: Sequence[Mapping[str, Any]]) -> pa.Table:
+    """``rows`` as a table with every column any of them has, null where a row lacks it.
+
+    A column whose values are of more than one kind, a number in one row and
+    text in the next, is text, as `frame` reads one that differs between files.
+    """
+    names = dict.fromkeys(name for row in rows for name in row)
+    return pa.table({name: _column([row.get(name) for row in rows]) for name in names})
+
+
+def _column(values: list[Any]) -> pa.Array:
+    if len({type(value) for value in values if value is not None}) > 1:
+        return _text_array(values)
+    return pa.array(values)
+
+
+def _text_array(values: list[Any]) -> pa.Array:
+    """``values`` as text, nulls kept."""
+    return pa.array([None if value is None else _text(value) for value in values], type=pa.string())
 
 
 def frame(
@@ -318,10 +419,7 @@ def _to_text(table: pa.Table, names: Iterable[str]) -> pa.Table:
         index = table.schema.get_field_index(name)
         if index < 0:
             continue
-        values = [
-            None if value is None else _text(value) for value in table.column(index).to_pylist()
-        ]
-        table = table.set_column(index, name, pa.array(values, type=pa.string()))
+        table = table.set_column(index, name, _text_array(table.column(index).to_pylist()))
     return table
 
 

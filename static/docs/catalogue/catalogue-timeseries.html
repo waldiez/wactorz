@@ -205,6 +205,9 @@ a natural companion to the <a href="catalogue-anomaly-detector.html">Anomaly Det
 </tr>
 </tbody>
 </table>
+<p>In words, <code>keep only 2 days of data</code> changes the retention. A longer one is set at once. A shorter
+one deletes history for good, so the agent first says how many rows would go, and does it when you
+answer <code>confirm keep 2 days</code>. The <code>configure</code> action applies what it is given at once.</p>
 <p>Returns <code>total_received</code>, <code>total_written</code>, <code>buffer_sizes</code>, <code>table_rows</code>, and <code>retention_days</code>.</p>
 <h2 id="recording-to-parquet-for-the-model-loop">Recording to Parquet, for the model loop</h2>
 <p>The collector keeps the dashboard's live window in SQLite. Readings the model loop

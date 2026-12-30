@@ -50,7 +50,9 @@ one series: a topic, or a device named inside the payload, with `/` kept as
 directory levels. One file per source per hour; a file is written whole when
 it closes, never appended to, so a reader never sees a half-written file. The
 recorder batches readings in memory and flushes a file when the hour turns or
-the batch reaches a size; a flush that fails keeps the batch for the next.
+the batch reaches a size; a flush that fails keeps the batch for the next, up to
+a few batches, past which the oldest readings go so that a disk that stays full
+does not take the memory as well.
 
 A file holds one row per reading, one column per field the payloads carry, in
 the order they arrived, with three columns the recorder adds:
@@ -63,8 +65,10 @@ the order they arrived, with three columns the recorder adds:
 
 Payload fields keep their names and their types as they came: a number is a
 `float64`, a string a `string`, a boolean a `bool`, a nested object or a list
-is a JSON string. A field that appears later in the stream appears in later
-files only; the loader unifies the files' schemas with nulls, so a frame over a
+is a JSON string. A field that holds more than one of these in one file, a number
+and then `"unavailable"`, is a `string` there, and the loader reads one that
+differs between files the same way. A field that appears later in the stream
+appears in later files only; the loader unifies the files' schemas with nulls, so a frame over a
 window always has every column the window ever had.
 
 The recorder is a catalogue agent, `recorder`, spawned on main or on a node

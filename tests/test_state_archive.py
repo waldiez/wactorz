@@ -20,12 +20,14 @@ from typing import Any
 
 import pytest
 
+from wactorz import state_archive
 from wactorz.core.persistence.pickle_store import PickleStore
 from wactorz.core.state_lock import LOCK_FILE, StateLock
 from wactorz.state_archive import (
     ArchiveExists,
     ArchiveInsideState,
     DamagedArchive,
+    DatabaseNotCopied,
     DirectoryInUse,
     DirectoryNotEmpty,
     NotAnArchive,
@@ -146,6 +148,39 @@ class TestExport:
         import_state(tmp_path / "out.tar.gz", tmp_path / "restored")
 
         assert (tmp_path / "restored" / "notes.db").read_bytes() == b"not sqlite at all"
+
+    def test_a_database_that_cannot_be_copied_fails_the_export(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = _state(tmp_path / "state")
+
+        def full(*_args: Any) -> None:
+            raise sqlite3.OperationalError("database or disk is full")
+
+        monkeypatch.setattr("wactorz.state_archive._database_copy", full)
+
+        with pytest.raises(DatabaseNotCopied, match=r"wactorz\.db could not be copied.*full"):
+            export_state(tmp_path / "out.tar.gz", source)
+
+        assert [p.name for p in tmp_path.iterdir()] == ["state"], "nothing is left behind"
+
+    def test_the_copy_is_made_where_the_archive_goes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = _state(tmp_path / "state")
+        copy = state_archive._database_copy
+        where: list[Path] = []
+
+        def watched(path: Path, scratch: Path) -> Path:
+            where.append(scratch.parent)
+            return copy(path, scratch)
+
+        monkeypatch.setattr(state_archive, "_database_copy", watched)
+        (tmp_path / "backups").mkdir()
+        export_state(tmp_path / "backups" / "out.tar.gz", source)
+
+        assert where == [tmp_path / "backups"]
+        assert [p.name for p in (tmp_path / "backups").iterdir()] == ["out.tar.gz"]
 
     def test_it_is_not_written_into_the_directory_it_holds(self, tmp_path: Path) -> None:
         source = _state(tmp_path / "state")

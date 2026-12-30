@@ -16,6 +16,7 @@ from ..core.integrations.google_calendar_mcp import (
     GoogleCalendarMcpClient,
     calendar_mcp_config_status,
 )
+from ..core.system_zone import SystemZone
 from .llm_agent import LLMAgent, LLMProvider
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -351,8 +352,16 @@ def _calendar_timezone() -> tuple[Any, str | None]:
             return ZoneInfo(name), name
         except Exception:
             logger.debug("Unknown calendar timezone %r; using local time", name)
-    local = datetime.now().astimezone().tzinfo or UTC
-    return local, getattr(local, "key", None)
+    return SystemZone(), None
+
+
+def _later(moment: datetime, by: timedelta) -> datetime:
+    """``moment`` and ``by`` more, as time passes.
+
+    Added to a zoned time, a timedelta moves its wall clock: two hours across a
+    clock change would be one, or three.
+    """
+    return (moment.astimezone(UTC) + by).astimezone(moment.tzinfo)
 
 
 def _list_events_arguments(action: str, count: int) -> dict[str, Any]:
@@ -433,7 +442,7 @@ def _parse_create_details(text: str) -> dict[str, Any]:
             else timedelta(minutes=amount)
         )
         details["start"] = now.isoformat()
-        details["end"] = (now + delta).isoformat()
+        details["end"] = _later(now, delta).isoformat()
         return details
 
     range_match = re.search(
@@ -455,7 +464,7 @@ def _parse_create_details(text: str) -> dict[str, Any]:
         hour, minute, ampm = at_match.groups()
         start_dt = _time_on_day(day, int(hour), int(minute or 0), ampm)
         details["start"] = start_dt.isoformat()
-        details["end"] = (start_dt + timedelta(hours=1)).isoformat()
+        details["end"] = _later(start_dt, timedelta(hours=1)).isoformat()
     return details
 
 

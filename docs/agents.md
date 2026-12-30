@@ -395,6 +395,10 @@ A name that is not a zone is passed over with a warning naming the zone used ins
 - **`once` schedules** — fire if missed within the last 5 minutes; otherwise the agent self-deletes silently.
 - **Recurring schedules** — never catch up. Resume from the next fire time.
 
+#### When the clocks change
+
+A time of day keeps to the wall clock, also in the system's own zone: `17:00` stays 17:00 in summer and in winter. On the night the clocks go back, a time that comes twice fires the first time only; on the night they go forward, a time that is skipped fires as much later as the clocks moved, and a cron one as they move. An interval, and a cron expression for every hour, runs through both of the repeated hours.
+
 The internal sleep is bounded to 5 minutes so DST transitions, system clock jumps, and laptop sleep don't strand the agent.
 
 When it fires is worked out by `wactorz.schedules`, which an agent of your own can use the same way (see *On a schedule of your own* in the library guide).

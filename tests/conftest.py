@@ -11,6 +11,7 @@ import ipaddress
 import pathlib
 import socket
 import sys
+import time
 from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import replace
@@ -397,3 +398,15 @@ def _no_leaked_node_state_writes() -> Iterator[None]:
     """
     yield
     node_state.flush_states()
+
+
+@pytest.fixture(name="machine_in_athens")
+def machine_in_athens_fixture(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """This process with Athens as the machine's own zone."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("the zone of a process cannot be set on this platform")
+    monkeypatch.setenv("TZ", "Europe/Athens")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()

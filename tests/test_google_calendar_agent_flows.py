@@ -14,6 +14,7 @@ the missing part completes it, so "add a meeting" followed by "tomorrow 3pm to
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ from wactorz.agents.google_calendar_agent import (
     _time_on_day,
 )
 from wactorz.core.actor import Message, MessageType
+from wactorz.interfaces import mcp_server
 
 
 class _Llm:
@@ -88,6 +90,45 @@ class TestTimeZone:
         tz, _ = _calendar_timezone()
 
         assert tz is not None
+
+    @pytest.mark.usefixtures("machine_in_athens")
+    @pytest.mark.parametrize("module", [cal_mod, mcp_server])
+    def test_with_none_named_the_machine_s_own_zone_follows_its_clocks(
+        self, module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # `TZ` stands for the machine's setting here, so the calendar is kept from it
+        # by a name that is no zone.
+        monkeypatch.setenv("CALENDAR_MCP_TIMEZONE", "Not/AZone")
+
+        tz, name = module._calendar_timezone()
+
+        assert name is None
+        assert datetime(2026, 7, 1, 10, tzinfo=tz).isoformat() == "2026-07-01T10:00:00+03:00"
+        assert datetime(2026, 12, 1, 10, tzinfo=tz).isoformat() == "2026-12-01T10:00:00+02:00"
+
+    @pytest.mark.parametrize(
+        ("now", "end"),
+        [
+            # An hour before the clocks go back from 04:00 to 03:00, and forward from 03:00.
+            (datetime(2026, 10, 25, 0, tzinfo=UTC), "2026-10-25T04:00:00+02:00"),
+            (datetime(2027, 3, 28, 0, tzinfo=UTC), "2027-03-28T05:00:00+03:00"),
+        ],
+    )
+    def test_two_hours_are_two_hours_across_a_clock_change(
+        self, now: datetime, end: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:  # pyright: ignore[reportIncompatibleMethodOverride]
+                return now.astimezone(tz)
+
+        monkeypatch.setenv("CALENDAR_MCP_TIMEZONE", "Europe/Athens")
+        monkeypatch.setattr(cal_mod, "datetime", Clock)
+
+        details = _parse_create_details("make an event now for 2 hours")
+
+        assert datetime.fromisoformat(details["end"]) - now == timedelta(hours=2)
+        assert details["end"] == end
 
     @pytest.mark.parametrize(
         ("action", "days"), [("today", 1), ("tomorrow", 1), ("week", 7), ("list_events", 365)]

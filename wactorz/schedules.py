@@ -24,6 +24,12 @@ system's zone. A zone that is not known is logged as a warning naming the zone u
 its place, and the schedule runs at that zone's hours rather than being refused: a
 caller that wants a misspelled zone refused checks the name itself before it gets here.
 
+**When the clocks change.** A time of day keeps to the wall clock on both sides of a change.
+On the night the clocks go back, a time that comes twice fires the first time only; on the
+night they go forward, one that is skipped fires as much later as the clocks moved, or for
+a cron expression as they move. A cron expression for every hour runs in both of the
+repeated hours, as an interval does.
+
 **Recurring schedules never catch up.** A fire missed while nothing was running is not
 made up for: a daily or weekly schedule, or a cron one, waits for its next time on the
 clock, and an interval counts a whole interval from the start. A ``once`` that was
@@ -39,9 +45,11 @@ the last fire.
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from .core.system_zone import SystemZone
 
 __all__ = ["ScheduleError", "check_schedule", "next_fire", "ticks"]
 
@@ -391,7 +399,7 @@ def _resolve_timezone(spec_tz: str | None, user_tz: str | None, *, warn: bool = 
         except Exception:
             unknown.append(candidate)
     if zone is None:
-        zone = datetime.now().astimezone().tzinfo or UTC
+        zone = SystemZone()
     if unknown and warn:
         logger.warning(
             "[schedules] Unknown timezone %s: using %s",
@@ -413,13 +421,33 @@ def _parse_hhmm(at: str) -> tuple[int, int]:
     return h, m
 
 
+def _wall_clock(day: date, h: int, m: int, zone: tzinfo | None) -> datetime:
+    """The moment the clocks of ``zone`` show ``h:m`` on ``day``.
+
+    The first of the two where they show it twice, and where they skip it, as
+    much later as they moved.
+    """
+    there = datetime.combine(day, time(h, m), tzinfo=zone)
+    return there.astimezone(UTC).astimezone(zone)
+
+
+def _is_after(moment: datetime, now: datetime) -> bool:
+    """Whether ``moment`` is later than ``now``, by UTC.
+
+    Two times in one zone are compared by their wall clocks, which show the
+    same hour twice on the night they go back.
+    """
+    return moment.astimezone(UTC) > now.astimezone(UTC)
+
+
 def _next_fire_daily(now_local: datetime, at: str) -> datetime:
     """Next fire time for a daily schedule, in the same tz as now_local."""
     h, m = _parse_hhmm(at)
-    candidate = now_local.replace(hour=h, minute=m, second=0, microsecond=0)
-    if candidate <= now_local:
-        candidate += timedelta(days=1)
-    return candidate
+    today = now_local.date()
+    candidate = _wall_clock(today, h, m, now_local.tzinfo)
+    if _is_after(candidate, now_local):
+        return candidate
+    return _wall_clock(today + timedelta(days=1), h, m, now_local.tzinfo)
 
 
 def _next_fire_weekly(now_local: datetime, at: str, days: list[str]) -> datetime:
@@ -437,18 +465,19 @@ def _next_fire_weekly(now_local: datetime, at: str, days: list[str]) -> datetime
         day_nums.add(_DAY_NAMES[key])
 
     # Each named day's next time after now; the soonest wins.
-    return min(_next_on_weekday(now_local, day, h, m) for day in day_nums)
+    return min(
+        (_next_on_weekday(now_local, day, h, m) for day in day_nums),
+        key=lambda moment: moment.astimezone(UTC),
+    )
 
 
 def _next_on_weekday(now_local: datetime, weekday: int, h: int, m: int) -> datetime:
     """The next ``h:m`` on ``weekday`` after ``now_local``: this week's, or next week's."""
-    ahead = (weekday - now_local.weekday()) % 7
-    candidate = (now_local + timedelta(days=ahead)).replace(
-        hour=h, minute=m, second=0, microsecond=0
-    )
-    if candidate <= now_local:
-        candidate += timedelta(days=7)
-    return candidate
+    day = now_local.date() + timedelta(days=(weekday - now_local.weekday()) % 7)
+    candidate = _wall_clock(day, h, m, now_local.tzinfo)
+    if _is_after(candidate, now_local):
+        return candidate
+    return _wall_clock(day + timedelta(days=7), h, m, now_local.tzinfo)
 
 
 def _next_fire_interval(now_local: datetime, seconds: int, since: datetime | None) -> datetime:
@@ -501,10 +530,23 @@ def _next_fire_cron(now_local: datetime, expr: str) -> datetime:
     except ImportError as e:
         raise ScheduleError.no_croniter() from e
     try:
-        it = croniter(expr, now_local)
-        return it.get_next(datetime)
+        return _first_after(croniter(expr, now_local), now_local)
     except Exception as e:
         raise ScheduleError.bad_cron(expr, e) from e
+
+
+def _first_after(cron: Any, now_local: datetime) -> datetime:
+    """The first fire of ``cron``, a croniter, that is after ``now_local``.
+
+    One in the second of two repeated hours counts only for an expression that
+    runs every hour: any other has run in the first.
+    """
+    every_hour = cron.expanded[1] == ["*"]
+    fire = cron.get_next(datetime)
+    # `fold` marks the second time the clocks show an hour.
+    while not _is_after(fire, now_local) or (fire.fold and not every_hour):
+        fire = cron.get_next(datetime)
+    return fire
 
 
 def _parse_duration(s: str) -> int | None:

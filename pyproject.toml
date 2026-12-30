@@ -66,7 +66,9 @@ whatsapp  = ["twilio>=9.10.4"]
 ml        = ["ultralytics>=8.0.0", "torch>=2.5.0", "torchvision>=0.20.0", "numpy>=1.24.0"]
 mcp       = ["mcp>=2.3,<3", "httpx2>=2.10.0"]
 tts       = ["edge-tts>=7.3.1"]
-cron      = ["croniter>=2.0.0"]
+# The first release that is right through a clock change in every zone: older ones
+# miss a fire in a repeated hour, or run an hour off on the day after.
+cron      = ["croniter>=8.0.0"]
 # Bluetooth for Flic buttons. Out of `all`: it needs 3.12, and a host with
 # no Bluetooth adapter has nothing to install it for.
 flic      = ["pyflic-ble>=0.2.5; python_version >= '3.12'"]

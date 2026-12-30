@@ -28,7 +28,7 @@ Claude Desktop config (~/.claude/claude_desktop_config.json):
 import json
 import logging
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -40,6 +40,7 @@ from wactorz.core.integrations.google_calendar_mcp import (
     GOOGLE_CALENDAR_MCP_URL,
     GoogleCalendarMcpClient,
 )
+from wactorz.core.system_zone import SystemZone
 
 
 class McpMissingError(SystemExit):
@@ -181,8 +182,7 @@ def _calendar_timezone() -> tuple[Any, str | None]:
             return ZoneInfo(name), name
         except Exception:
             logger.debug("Unknown calendar timezone %r; using local time", name)
-    local = datetime.now().astimezone().tzinfo or UTC
-    return local, getattr(local, "key", None)
+    return SystemZone(), None
 
 
 def _calendar_range_arguments(range_name: str, count: int = 10) -> dict[str, Any]:

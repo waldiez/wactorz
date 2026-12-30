@@ -43,26 +43,52 @@ VALUE_MARK = "__wactorz_value__"
 def encode(value: Any) -> Any:
     """``value`` as plain JSON, each value JSON cannot hold written as a marked object.
 
-    Raises `TypeError` for a value with no form here, and `RecursionError` for
-    one that contains itself.
+    Raises `TypeError` for a value with no form here, one that contains itself
+    among them, and `RecursionError` for one nested too deep to walk.
+    """
+    return _encode(value, set())
+
+
+def _encode(value: Any, within: set[int]) -> Any:
+    """`encode`, for a value inside the containers whose ids are ``within``.
+
+    A container met again inside itself is refused there and then. Left to run
+    into the recursion limit, it would be refused as well, but whatever else
+    Python did at that depth, such as closing an unrelated object, would fail.
     """
     # bool and int first: they are what most state is, and need nothing.
     if value is None or isinstance(value, (str, bool, int, float)):
         return value
+    if not isinstance(value, (list, dict, tuple, set, frozenset)):
+        return _encode_moment(value)
+    if id(value) in within:
+        raise NoJsonFormError.contains_itself(value)
+    within.add(id(value))
+    encoded: Any
     if isinstance(value, list):
-        return [encode(item) for item in value]
-    if isinstance(value, dict):
+        encoded = [_encode(item, within) for item in value]
+    elif isinstance(value, dict):
         if VALUE_MARK not in value and all(isinstance(key, str) for key in value):
-            return {key: encode(item) for key, item in value.items()}
-        return {
-            VALUE_MARK: "dict",
-            "items": [[encode(key), encode(item)] for key, item in value.items()],
-        }
-    if isinstance(value, tuple):
-        return {VALUE_MARK: "tuple", "items": [encode(item) for item in value]}
-    if isinstance(value, (set, frozenset)):
+            encoded = {key: _encode(item, within) for key, item in value.items()}
+        else:
+            encoded = {
+                VALUE_MARK: "dict",
+                "items": [
+                    [_encode(key, within), _encode(item, within)] for key, item in value.items()
+                ],
+            }
+    elif isinstance(value, tuple):
+        encoded = {VALUE_MARK: "tuple", "items": [_encode(item, within) for item in value]}
+    else:
         kind = "frozenset" if isinstance(value, frozenset) else "set"
-        return {VALUE_MARK: kind, "items": [encode(item) for item in _in_order(value)]}
+        encoded = {VALUE_MARK: kind, "items": [_encode(item, within) for item in _in_order(value)]}
+    # Out of it again: the same value twice side by side is no loop.
+    within.remove(id(value))
+    return encoded
+
+
+def _encode_moment(value: Any) -> dict[str, Any]:
+    """A date, a time or a length of time as a marked object; `NoJsonFormError` for anything else."""
     # datetime before date: a datetime is a date as well.
     if isinstance(value, dt.datetime):
         return {VALUE_MARK: "datetime", "iso": value.isoformat()}
@@ -105,6 +131,11 @@ class NoJsonFormError(TypeError):
     def of(cls, value: Any) -> "NoJsonFormError":
         """The error for ``value``, whose type has no JSON form."""
         return cls(f"a {type(value).__name__} has no JSON form")
+
+    @classmethod
+    def contains_itself(cls, value: Any) -> "NoJsonFormError":
+        """The error for a container found again inside itself."""
+        return cls(f"a {type(value).__name__} that contains itself has no JSON form")
 
     @classmethod
     def items_not_a_list(cls, mark: Any) -> "NoJsonFormError":

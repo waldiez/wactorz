@@ -10,10 +10,12 @@ import datetime as dt
 import json
 import logging
 from collections import namedtuple
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
+from wactorz.core import state_codec
 from wactorz.core.state_codec import (
     VALUE_MARK,
     NotJson,
@@ -123,12 +125,50 @@ def test_what_has_no_json_form_is_refused(value: Any) -> None:
         json_form(value)
 
 
-def test_a_value_that_contains_itself_is_refused() -> None:
+def _in_a_list() -> Any:
     loop: list[Any] = []
     loop.append(loop)
+    return loop
 
-    with pytest.raises(NotJson):
-        json_form(loop)
+
+def _in_a_dict() -> Any:
+    loop: dict[str, Any] = {}
+    loop["deeper"] = [{"back": loop}]
+    return loop
+
+
+def _by_a_number() -> Any:
+    loop: dict[int, Any] = {}
+    loop[1] = (loop,)
+    return loop
+
+
+@pytest.mark.parametrize("make", [_in_a_list, _in_a_dict, _by_a_number])
+def test_a_value_that_contains_itself_is_refused_where_the_loop_closes(
+    make: Callable[[], Any],
+) -> None:
+    # Not by running out of stack, which fails whatever else runs at that depth.
+    with pytest.raises(NotJson, match="contains itself"):
+        json_form(make())
+
+
+def test_the_same_value_in_two_places_is_not_a_loop() -> None:
+    shared = [1, {2}]
+    state = {"one": shared, "two": [shared, shared]}
+
+    assert through_json(state) == state
+
+
+def test_a_value_nested_too_deep_to_walk_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Raised rather than reached: at the bottom of the stack, an unrelated
+    # object closed by the garbage collector would fail, and this test with it.
+    def too_deep(_value: Any) -> Any:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(state_codec, "encode", too_deep)
+
+    with pytest.raises(NotJson, match="recursion depth"):
+        json_form([])
 
 
 def test_a_kind_this_side_does_not_know_is_left_as_it_is() -> None:

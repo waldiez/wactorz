@@ -211,6 +211,62 @@ describe("AgentStore — remote nodes", () => {
         expect(store.nodes.get("edge-2")?.agents).toEqual(["beta", "gamma"]);
     });
 
+    describe("an offline node", () => {
+        const HEARD = 1_000;
+        const LATER = HEARD + NODE_EVICT_MS * 2;
+
+        beforeEach(() => {
+            vi.spyOn(Date, "now").mockReturnValue(HEARD);
+            store.updateRemoteNode("edge", ["alpha", "beta"], undefined, HEARD);
+            store.addOrUpdateAgent(agent({ id: "a", name: "alpha", node: "edge" }));
+            store.addOrUpdateAgent(agent({ id: "b", name: "beta", node: "edge" }));
+        });
+
+        it("stays, with the agents the server keeps on it, though none is running", () => {
+            store.mergeNodeListings(
+                [{ node: "edge", online: false, agents: ["alpha"], kept: ["alpha", "beta"] }],
+                LATER,
+            );
+            store.updateRemoteNode("other", [], undefined, LATER);
+            store.pruneSilentRemoteAgents(undefined, LATER);
+            expect([...store.nodes.keys()]).toEqual(["edge", "other"]);
+            expect(ids()).toEqual(["a", "b"]);
+        });
+
+        it("lets go of an agent the server no longer keeps on it", () => {
+            store.mergeNodeListings(
+                [{ node: "edge", online: false, agents: ["alpha"], kept: ["alpha"] }],
+                LATER,
+            );
+            store.pruneSilentRemoteAgents(undefined, LATER);
+            expect(ids()).toEqual(["a"]);
+            expect(store.nodes.get("edge")?.agents).toEqual(["alpha"]);
+        });
+
+        it("goes once the server no longer lists it, with no other node to report", async () => {
+            store.mergeNodeListings([{ node: "edge", online: false, kept: ["alpha", "beta"] }], LATER);
+            await changes();
+            store.mergeNodeListings([], LATER);
+            store.pruneSilentRemoteAgents(undefined, LATER);
+            expect(store.nodes.size).toBe(0);
+            expect(ids()).toEqual([]);
+            expect(await changes()).not.toEqual([]);
+        });
+
+        it("is not dropped for a gap too short to call it offline", () => {
+            store.mergeNodeListings([], HEARD + STALE_MS);
+            expect(store.nodes.has("edge")).toBe(true);
+        });
+
+        it("is not judged by a listing asked for before it was last heard from", () => {
+            store.mergeNodeListings([], HEARD - 1);
+            store.updateRemoteNode("other", [], undefined, LATER);
+            store.pruneSilentRemoteAgents(undefined, LATER);
+            expect(store.nodes.has("edge")).toBe(true);
+            expect(ids()).toEqual(["a", "b"]);
+        });
+    });
+
     it("takes manifests from a listing, and holds a listed node not heard from yet", () => {
         store.updateRemoteNode("edge-1", ["alpha"]);
         store.mergeNodeListings([

@@ -138,9 +138,8 @@ class LifecycleService:
         """
         marker = f"[SYSTEM] Agent '{name}' was deleted"
         # One note per removal, not per path that notices it. Several paths
-        # remove the same agent — the delete route, the vanished-from-node
-        # prune, the offline sweep, and main reacting to the manifest
-        # withdrawal any of them publishes — and each appends its own pair into
+        # remove the same agent — the delete route, removing its node, and
+        # main reacting to the manifest withdrawal either publishes — and each appends its own pair into
         # history that is persisted and prompted with, so duplicates last.
         #
         # The tail, not the whole history: an agent deleted, spawned again and
@@ -175,7 +174,7 @@ class LifecycleService:
         """Finish removing an agent that took its own manifest back.
 
         The withdrawal is the one removal signal every ending publishes — an
-        agent that ends itself, a delete, a prune, a node going quiet — and it
+        agent that ends itself, a delete, its node removed — and it
         arrives whether the agent ran here or on a node, which an in-process
         call could never cover. What is left after the manifest tables are
         cleared is the spawn registry and, for an agent that lived on a node,
@@ -194,7 +193,7 @@ class LifecycleService:
         manifest the empty payload took off the broker is put back; one for an
         agent its node's latest heartbeat still lists -- recent or not, while
         main still knows that node -- is held for that node's next heartbeat,
-        or for main forgetting the node, which removes its agents anyway
+        or for the node being removed, which removes its agents anyway
         (`settle_withdrawals`). Each that stands, now or then, is told to the
         `watchers`.
         """
@@ -455,7 +454,7 @@ class LifecycleService:
         """The agent a delete of ``name`` (``node``) acts on: its entry, its node, and its id.
 
         Found before anything is torn down. The node first: with no registry
-        record of the agent (e.g. already pruned), the live heartbeats, or a
+        record of the agent (e.g. already removed), the live heartbeats, or a
         remote agent would take the local-only path and keep running on its
         node. Then the id, so its retained topics can be purged once it is
         gone: the running agent's, then the one its entry keeps, then -- for

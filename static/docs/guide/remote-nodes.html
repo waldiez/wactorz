@@ -197,6 +197,10 @@
 </ul>
 <p>Either way the message names the fix, <code>/deploy &lt;node&gt;</code>. The agents a node is already running are left alone, they come back after a reboot, and a stop is always obeyed.</p>
 <p>No extra is needed: everything a node uses — <code>aiomqtt</code>, <code>psutil</code>, <code>aiohttp</code> — is a core dependency. An agent that needs more says so in its spawn config's <code>install</code> list, and the node installs it on the spot.</p>
+<h3 id="when-a-node-goes-offline">When a node goes offline</h3>
+<p>A node that stops answering keeps its agents. <code>/nodes</code> and the dashboard show it offline, main says so in the chat once it has been silent for a minute and a half, and a task for one of its agents is refused with the reason instead of waiting. When the node is back, after a reboot or a network outage, it starts every agent it had, each with its state, and main says it is back. The same goes for <code>/nodes shutdown</code>. An agent leaves only when it is deleted, or when it ends itself.</p>
+<p>For a node that is gone for good, <code>/nodes remove &lt;node&gt;</code> removes it and its agents.</p>
+<p>An agent missing from a node that is up is kept too. Main sends the node its list of agents again, which starts one the node never heard of because the broker lost its data; if the agent still does not run, the chat says so.</p>
 <h4 id="2-start-it-as-a-node">2. Start it as a node</h4>
 <div class="highlight"><pre><span></span><code>~/wactorz/venv/bin/wactorz-node<span class="w"> </span>--node<span class="w"> </span>rpi-livingroom<span class="w"> </span>--mqtt-broker<span class="w"> </span><span class="m">192</span>.168.1.10
 </code></pre></div>
@@ -554,7 +558,7 @@ one for an agent still running on main is ignored, and one for an agent on a
 node waits for that node's next heartbeat, which only the node can publish,
 and is taken only if the heartbeat no longer lists the agent. A node that has
 gone quiet counts too: the withdrawal waits until it speaks again, or until
-main gives up on it after its grace period, which removes its agents anyway.
+the node is removed with <code>/nodes remove</code>, which removes its agents anyway.
 Only for a node main does not know at all, such as one that was down when main
 started, is a withdrawal taken at once. What else a node can publish under
 another agent's topics, such as its status or logs, is taken as given.</p>

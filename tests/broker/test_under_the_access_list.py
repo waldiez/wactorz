@@ -24,7 +24,7 @@ from wactorz.agents.lookup import find_main_actor
 from wactorz.agents.main import history as main_history
 from wactorz.agents.main import node_access
 from wactorz.agents.main.actor import MainActor
-from wactorz.agents.main.nodes import VANISH_MISS_THRESHOLD
+from wactorz.agents.main.nodes import MISSES_BEFORE_ASKING
 from wactorz.core import broker_accounts, node_signing
 from wactorz.core.mqtt_publisher import MQTTPublisher
 from wactorz.core.persistence import WactorzDB
@@ -261,13 +261,13 @@ async def test_an_agent_on_the_node_is_stopped_stays_stopped_and_starts_with_its
     await until(
         lambda: "counter" not in _agents_main_sees(main), "the node stopping the agent", NODE_WAIT_S
     )
-    # Heartbeats without it, as many as main takes for a crash and one more: it
+    # Heartbeats without it, as many as main waits for before asking and one more: it
     # is kept, stopped, and its node goes on not running it.
     seen: set[float] = set()
 
     def _heartbeats_since() -> bool:
         seen.add(float(main._known_nodes[NODE].get("last_seen", 0)))
-        return len(seen) > VANISH_MISS_THRESHOLD + 1
+        return len(seen) > MISSES_BEFORE_ASKING + 1
 
     await until(_heartbeats_since, "the node's next heartbeats", NODE_WAIT_S * 2)
     registry = main._get_spawn_registry()

@@ -133,13 +133,13 @@ The agent's entry is rewritten with the version's program and the agent is put o
 
 ### `GET /api/nodes`
 
-Every remote node main knows: whether it is online, its agents, its latest readings and what its machine is. The readings are the node's last heartbeat; `manifest` is the retained manifest it publishes (`null` from a node that has not sent one). Empty when there is no main.
+Every remote node main knows: whether it is online, its agents, its latest readings and what its machine is. `agents` are those its last heartbeat listed; `kept` is every agent that belongs to the node, also one that is starting, stopped, or away with an offline node. The readings are the node's last heartbeat; `manifest` is the retained manifest it publishes (`null` from a node that has not sent one). Empty when there is no main.
 
 **Response** `200 OK`
 ```json
 {
   "nodes": [
-    {"node": "raspberrypi", "online": true, "agents": ["flic"], "last_seen": 1740000000.0,
+    {"node": "raspberrypi", "online": true, "agents": ["flic"], "kept": ["flic"], "last_seen": 1740000000.0,
      "version": "0.8.0", "runtime": "node", "pid": 1234, "uptime_s": 900.0,
      "cpu_pct": 3.1, "mem_used_mb": 808, "mem_free_mb": 7249, "swap_used_mb": 0,
      "load_1m": 0.1, "load_5m": 0.05, "disk_free_mb": 432492, "temp_c": 56.8, "throttled": [],

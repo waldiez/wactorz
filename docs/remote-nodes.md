@@ -51,6 +51,14 @@ Either way the message names the fix, `/deploy <node>`. The agents a node is alr
 
 No extra is needed: everything a node uses — `aiomqtt`, `psutil`, `aiohttp` — is a core dependency. An agent that needs more says so in its spawn config's `install` list, and the node installs it on the spot.
 
+### When a node goes offline
+
+A node that stops answering keeps its agents. `/nodes` and the dashboard show it offline, main says so in the chat once it has been silent for a minute and a half, and a task for one of its agents is refused with the reason instead of waiting. When the node is back, after a reboot or a network outage, it starts every agent it had, each with its state, and main says it is back. The same goes for `/nodes shutdown`. An agent leaves only when it is deleted, or when it ends itself.
+
+For a node that is gone for good, `/nodes remove <node>` removes it and its agents.
+
+An agent missing from a node that is up is kept too. Main sends the node its list of agents again, which starts one the node never heard of because the broker lost its data; if the agent still does not run, the chat says so.
+
 #### 2. Start it as a node
 
 ```bash
@@ -388,7 +396,7 @@ one for an agent still running on main is ignored, and one for an agent on a
 node waits for that node's next heartbeat, which only the node can publish,
 and is taken only if the heartbeat no longer lists the agent. A node that has
 gone quiet counts too: the withdrawal waits until it speaks again, or until
-main gives up on it after its grace period, which removes its agents anyway.
+the node is removed with `/nodes remove`, which removes its agents anyway.
 Only for a node main does not know at all, such as one that was down when main
 started, is a withdrawal taken at once. What else a node can publish under
 another agent's topics, such as its status or logs, is taken as given.

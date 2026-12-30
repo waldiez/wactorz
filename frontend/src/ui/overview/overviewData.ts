@@ -48,6 +48,8 @@ export class OverviewData {
     readonly nodeTrends = new Map<string, NodeTrend>();
     /** Each node as the server lists it, manifest included, by name. */
     readonly listings = new Map<string, NodeListing>();
+    /** When the server was asked for `listings` (ms), or null while it has not answered. */
+    listedAt: number | null = null;
     private _timer: ReturnType<typeof setInterval> | null = null;
 
     constructor(
@@ -76,6 +78,7 @@ export class OverviewData {
 
     /** Fetch everything once, keeping what a failed request would have replaced. */
     async refresh(): Promise<void> {
+        const askedAt = Date.now();
         const [rates, listings] = await Promise.all([
             this._read.agentsField("messages_processed", CARD_HOURS),
             this._read.nodes(),
@@ -87,6 +90,7 @@ export class OverviewData {
             }
         }
         if (listings) {
+            this.listedAt = askedAt;
             this.listings.clear();
             for (const listing of listings) {
                 this.listings.set(listing.node, listing);

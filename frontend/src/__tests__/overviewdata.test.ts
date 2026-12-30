@@ -56,7 +56,10 @@ describe("OverviewData.refresh", () => {
     it("keeps what it had when a request fails", async () => {
         const read = readers();
         const data = new OverviewData(host({ nodeNames: () => [] }), read);
+        const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+        expect(data.listedAt).toBeNull();
         await data.refresh();
+        clock.mockReturnValue(2_000);
         read.agentsField.mockResolvedValueOnce(null);
         read.nodes.mockResolvedValueOnce(null);
         read.history.mockResolvedValueOnce(null);
@@ -65,6 +68,8 @@ describe("OverviewData.refresh", () => {
 
         expect(data.agentRates.has("weather")).toBe(true);
         expect(data.listings.has("rpi")).toBe(true);
+        expect(data.listedAt).toBe(1_000); // still the listing asked for first
+        clock.mockRestore();
         expect(data.nodeTrends.has("rpi")).toBe(true);
     });
 });

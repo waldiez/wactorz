@@ -1326,10 +1326,11 @@ Output:
 ```
   local                online   @main @monitor @installer @home-assistant-agent
   rpi-kitchen          online   @temp-sensor
-  rpi-bedroom          OFFLINE  (no agents)
+  rpi-bedroom          OFFLINE  @door-sensor
 ```
 
-A node is considered online if it sent a heartbeat in the last 30 seconds.
+A node is considered online if it sent a heartbeat in the last 30 seconds. An offline one keeps
+its agents, which start again when it is back; `/nodes remove <node>` removes it with its agents.
 
 ### Remote Agent API
 

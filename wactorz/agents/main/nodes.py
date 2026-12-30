@@ -51,7 +51,7 @@ from ...core.topics import (
 from .hosts import NodeHost
 from .installs import HEALTH_TOPIC, OtherInstalls
 from .manifests import ManifestRegistry
-from .spawn_registry import SpawnRegistry
+from .spawn_registry import SpawnRegistry, placed_on
 from .voices import speaks_for
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -63,20 +63,24 @@ RECONNECT_DELAY_S = 5.0
 #: runner predates the `runtime` field, so silence means that runtime.
 DEFAULT_NODE_RUNTIME = "runner"
 
-#: Consecutive heartbeats an agent must be missing from before it counts as
-#: gone rather than late.
+#: Consecutive heartbeats an agent must be missing from before main sends its
+#: node the desired state again.
 #:
-#: One miss is a gap — a slow node, a dropped packet, a heartbeat that crossed
-#: a restart. Acting on the first one deletes agents that are alive, and a
-#: deletion here is not reversible: the spawn registry entry goes with it.
-VANISH_MISS_THRESHOLD = 3
+#: One miss is a gap -- a slow node, a dropped packet, a heartbeat that crossed
+#: a restart. Several in a row, from a node that is up, can mean the node never
+#: got its list: the broker holds it, and a broker can lose what it holds.
+MISSES_BEFORE_ASKING = 3
+
+#: Heartbeats the node is then given to start the agent, before the user is told
+#: it is not running there.
+MISSES_BEFORE_SAYING = 3
 
 #: How recently a node must have reported to count as online.
 #:
 #: Short on purpose: this drives the indicator a person is looking at, so a node
-#: that has gone away should say so quickly. It is not the window for acting on
-#: a node's absence — deciding its agents are gone waits considerably longer, so
-#: a brief network gap costs a grey dot rather than a deletion.
+#: that has gone away should say so quickly. It is not the window for saying in
+#: chat that a node is offline, which waits considerably longer, so a brief
+#: network gap costs a grey dot rather than a message.
 ONLINE_WINDOW_S = 30.0
 
 #: Told of each heartbeat main takes, with the node and what main took from it.
@@ -137,11 +141,11 @@ RESOURCE_READINGS = (
 )
 
 
-#: How long a node may stay silent before its agents are treated as lost.
+#: How long a node may stay silent before main says it is offline.
 #:
 #: Longer than the window above on purpose. That one drives the indicator in the
-#: dashboard, where being quick to say "offline" costs nothing; this one deletes
-#: agents, where being quick would turn a network blip into a resurrection loop.
+#: dashboard, where being quick to say "offline" costs nothing; this one writes
+#: in the chat and has tasks for the node refused, which a blip should not.
 OFFLINE_GRACE_S = 90.0
 
 #: How often the watcher looks for nodes that have gone quiet.
@@ -155,6 +159,10 @@ def _runner_restarted(record: dict[str, Any], before: dict[str, Any]) -> bool:
     uptime, was_uptime = record.get("uptime_s"), before.get("uptime_s")
     if isinstance(uptime, (int, float)) and isinstance(was_uptime, (int, float)):
         return uptime < was_uptime
+    return False
+
+
+def _never(_name: str) -> bool:
     return False
 
 
@@ -196,6 +204,21 @@ class NodeManager:
         )
         #: (node, agent) -> consecutive heartbeats that agent has been missing.
         self.agent_misses: dict[tuple[str, str], int] = {}
+        #: (node, agent) -> the misses counted when the desired state was sent
+        #: again for it, since the node's runner last started. Once each: an agent
+        #: that keeps failing would otherwise be started afresh every time it goes.
+        self.asked_again: dict[tuple[str, str], int] = {}
+        #: Whether an agent of this name is being moved. `Migration` answers it;
+        #: until there is one, none is.
+        self.being_moved: Callable[[str], bool] = _never
+        #: node -> monotonic time of its last heartbeat. `last_seen` is the wall
+        #: clock, for showing; a clock that is set must not make a node silent.
+        self.heard_at: dict[str, float] = {}
+        #: Monotonic time the heartbeat subscription began, None while there is
+        #: none. Silence main could not have heard through is not counted.
+        self.listening_since: float | None = None
+        #: Nodes said in chat to be offline and not heard from since.
+        self.given_up: set[str] = set()
         #: Nodes a deploy is restarting right now. Their silence and their empty
         #: heartbeats are main's own doing, not a crash, and are not acted on.
         self.redeploying: set[str] = set()
@@ -203,9 +226,8 @@ class NodeManager:
         #: what its heartbeat said about signing.
         self.signing_republished_at: dict[str, float] = {}
         #: node -> what its machine is, from its retained manifest. Kept apart
-        #: from `known` and not dropped with it: a node forgotten for going
-        #: quiet does not send its manifest again when it comes back -- the
-        #: broker delivers a retained message on subscribing, not on reconnects.
+        #: from `known`: a node sends it when it starts, and the broker hands it
+        #: over on subscribing, either of which may be before any heartbeat.
         self.node_manifests: dict[str, NodeManifest] = {}
         #: node -> run id -> the count of the newest signed heartbeat from that run,
         #: so each heartbeat is taken once. See `wactorz.core.node_publications`.
@@ -230,10 +252,18 @@ class NodeManager:
         and visible there.
         """
         now = time.time()
+        placed: dict[str, set[str]] = {}
+        for entry in self.host._get_spawn_registry() if self.host is not None else ():
+            placed.setdefault(placed_on(entry), set()).add(entry["name"])
         return [
             {
                 "node": name,
                 "agents": info.get("agents", []),
+                # Every agent that belongs to it, running or not: also those
+                # starting, stopped, or away with an offline node.
+                "kept": sorted(
+                    {*info.get("agents", []), *info.get("pending", []), *placed.get(name, ())}
+                ),
                 "last_seen": info.get("last_seen", 0),
                 "online": self._is_fresh(info, now),
                 "pid": info.get("pid"),
@@ -266,12 +296,11 @@ class NodeManager:
     def begin_redeploy(self, node_name: str) -> None:
         """Say that `node_name` is about to be stopped and started by a deploy.
 
-        Until :meth:`end_redeploy`, the node's agents are not pruned when its
-        heartbeats stop listing them, and the node is not forgotten when the
-        heartbeats stop altogether. Both are what a redeploy looks like from
-        here: the old process is killed, the new one comes up with no agents and
-        only then reconciles against the desired state. Reading either as a
-        crash is what deleted the agents a redeploy was meant to keep.
+        Until :meth:`end_redeploy`, nothing is said or asked about agents its
+        heartbeats stop listing, or about the heartbeats stopping altogether.
+        Both are what a redeploy looks like from here: the old process is
+        killed, the new one comes up with no agents and only then reconciles
+        against the desired state.
         """
         self.redeploying.add(node_name)
 
@@ -280,11 +309,36 @@ class NodeManager:
 
         The miss counters are reset rather than kept: whatever was counted during
         the deploy was the deploy, and the new node's first heartbeats -- sent
-        before it has reconciled -- must not carry that count over the threshold.
+        before it has reconciled -- must not add to that count.
         """
         self.redeploying.discard(node_name)
-        for key in [k for k in self.agent_misses if k[0] == node_name]:
-            self.agent_misses.pop(key, None)
+        self._forget_misses(node_name)
+
+    def _forget_misses(self, node_name: str) -> None:
+        """Start counting the node's missing agents afresh, and be ready to ask again."""
+        for counts in (self.agent_misses, self.asked_again):
+            for key in [k for k in counts if k[0] == node_name]:
+                counts.pop(key, None)
+
+    def drop_removed(self, name: str | None = None) -> None:
+        """Take agents main no longer places on an offline node off that node's listing.
+
+        An online node's next heartbeat leaves out what was removed from it. An
+        offline one's last listing stands until it is back, and would go on
+        naming an agent deleted meanwhile. Only the agent ``name``, when given.
+        """
+        if self.host is None:
+            return
+        registry = self.host._get_spawn_registry()
+        for node, info in self.known.items():
+            if self.is_online(node):
+                continue
+            for listing in ("agents", "pending"):
+                info[listing] = [
+                    agent
+                    for agent in info.get(listing, [])
+                    if (name is not None and agent != name) or registry.at(agent, node) is not None
+                ]
 
     def version_mismatch(self, node_name: str) -> str | None:
         """Why an agent must not be sent to `node_name`, or None when it may be.
@@ -344,11 +398,17 @@ class NodeManager:
     def last_listed_on(self, name: str) -> str:
         """The node whose latest heartbeat lists ``name``, recent or not, or "".
 
-        Unlike `running_agent`, a quiet node still answers until main forgets
-        it: what it last said stands until it says something else.
+        Unlike `running_agent`, a quiet node still answers: what it last said
+        stands until it says something else. An agent it said it is starting,
+        or waiting to restart, counts as listed.
         """
         return next(
-            (node for node, info in self.known.items() if name in info.get("agents", [])), ""
+            (
+                node
+                for node, info in self.known.items()
+                if name in info.get("agents", []) or name in info.get("pending", [])
+            ),
+            "",
         )
 
     @staticmethod
@@ -356,9 +416,10 @@ class NodeManager:
         """Whether a heartbeat is recent enough to count.
 
         Missing `last_seen` reads as 0, which is 1970 and always stale — the
-        honest answer for a node that has never reported.
+        honest answer for a node that has never reported. One whose last word
+        was that it is stopping is away at once.
         """
-        return (now - info.get("last_seen", 0)) < ONLINE_WINDOW_S
+        return not info.get("away") and (now - info.get("last_seen", 0)) < ONLINE_WINDOW_S
 
     # ── Heartbeats ─────────────────────────────────────────────────────────
 
@@ -375,6 +436,7 @@ class NodeManager:
         last_error: str | None = None
         while host.state.value not in ("stopped", "failed"):
             try:
+                self.listening_since = None
                 async with mqtt_client(
                     host._mqtt_broker,
                     host._mqtt_port,
@@ -396,6 +458,7 @@ class NodeManager:
                     await client.subscribe(node_topic("+", "migrate_result"), qos=1)
                     await client.subscribe(node_topic("+", "manifest"), qos=1)
                     logger.info("[main] Subscribed to node heartbeats.")
+                    self.listening_since = time.monotonic()
                     last_error = None
                     async for message in client.messages:
                         if str(message.topic) == HEALTH_TOPIC:
@@ -407,6 +470,7 @@ class NodeManager:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
+                self.listening_since = None
                 if host.state.value in ("stopped", "failed"):
                     break
                 text = str(exc)
@@ -525,7 +589,18 @@ class NodeManager:
         ]
 
     def refuses_tasks(self, node_name: str) -> str | None:
-        """Why no task should go to ``node_name``, when its replies would be refused anyway.
+        """Why no task should go to ``node_name`` now, or None when one may.
+
+        An agent on an offline node is kept, so it is still found; a task sent
+        to it would wait at the broker and run whenever the node is back, long
+        after its asker had given up. A node only just gone quiet is not refused.
+        """
+        if node_name in self.given_up or (self.known.get(node_name) or {}).get("away") == "offline":
+            return f"node '{node_name}' is offline; its agents are kept, and start when it is back"
+        return self.goes_unheard(node_name)
+
+    def goes_unheard(self, node_name: str) -> str | None:
+        """Why main would take nothing an agent on ``node_name`` says, or None when it does.
 
         A node whose heartbeats are unsigned is one deployed before nodes signed
         what they publish, and under ``enforce`` main takes no reply from it: a
@@ -689,13 +764,16 @@ class NodeManager:
         self.known.pop(node_name, None)
         self.node_manifests.pop(node_name, None)
         self.heartbeat_counts.pop(node_name, None)
+        self.heard_at.pop(node_name, None)
+        self.given_up.discard(node_name)
+        self._forget_misses(node_name)
         self.unsigned_reported.discard(node_name)
         self.ids_reported.discard(node_name)
 
     async def receive_heartbeat(
         self, node_name: str, data: dict[str, Any], *, signed: bool = True
     ) -> None:
-        """Take one heartbeat: prune what vanished, record the node, fill gaps.
+        """Take one heartbeat: record the node, look for missing agents, fill gaps.
 
         One that is not ``signed`` with the node's key is, under ``enforce``,
         evidence that the node is up and nothing more: see `_take_unsigned`.
@@ -707,6 +785,7 @@ class NodeManager:
                 # runner does not stop signing: something else wrote this one.
                 logger.debug("[main] Ignoring an unsigned heartbeat for %r", node_name)
                 return
+            self._heard(node_name, back=True)
             self._say_unsigned(node_name)
             if NODE_SIGNING == "enforce":
                 self._take_unsigned(node_name, data, before)
@@ -716,9 +795,14 @@ class NodeManager:
                 return
         if signed:
             self._now_signed(node_name)
+        if data.get("status"):
+            await self._take_goodbye(node_name, data, before)
+            return
+        self._heard(node_name, back=True)
         agents = data.get("agents", [])
-        previous = set((before or {}).get("agents", []))
-        await self._prune_vanished(node_name, set(agents), previous)
+        # Being started, or waiting for the supervisor to restart them: not
+        # running, and not missing. None from a runner that does not say.
+        pending = _as_names(data["pending"]) if "pending" in data else None
         self.known[node_name] = {
             "last_seen": time.time(),
             "agents": agents,
@@ -743,19 +827,56 @@ class NodeManager:
             # crashes. A heartbeat without it comes from a runner older than
             # slow retry, which reports none.
             "slow_retry": _as_names(data.get("slow_retry")),
+            "pending": pending or [],
             # Whether the node signs what it publishes; see `refuses_tasks`.
             "signed": signed,
         }
         if host := self.host:
             # After `known` is updated: a held withdrawal is decided by this
             # heartbeat, not by the one that made it wait.
-            await host.settle_withdrawals(node_name, set(agents))
+            await host.settle_withdrawals(node_name, {*agents, *(pending or [])})
             host.node_reported(node_name)
+        await self._follow_missing(node_name, agents, pending, before)
         self._bootstrap_contracts(node_name, agents)
         self._touch_monitor(node_name, agents)
         await self.follow_signing(node_name, self.known[node_name], before)
         self.follow_restarts(node_name, self.known[node_name], before)
         await self._tell_watchers(node_name, data)
+
+    def _heard(self, node_name: str, *, back: bool) -> None:
+        """Note that the node spoke, and with ``back`` say so if it had been given up on."""
+        self.heard_at[node_name] = time.monotonic()
+        if not back or node_name not in self.given_up:
+            return
+        self.given_up.discard(node_name)
+        self._forget_misses(node_name)
+        logger.info("[main] Node %r is back", node_name)
+        if self.host is not None:
+            self.host._queue_notification(
+                {
+                    "_monitor_notification": True,
+                    "message": f"Node '{node_name}' is back online.",
+                    "severity": "info",
+                    "timestamp": time.time(),
+                }
+            )
+
+    async def _take_goodbye(
+        self, node_name: str, data: dict[str, Any], before: dict[str, Any] | None
+    ) -> None:
+        """Take a node's word that it is stopping or restarting.
+
+        It names no agents, which says nothing about them: they stopped with it
+        and start with it again. So the node is away from now, and what it last
+        listed stands, for the withdrawals weighed against it as well.
+        """
+        self._heard(node_name, back=False)
+        self.known[node_name] = {
+            **(before or {"agents": []}),
+            "last_seen": time.time(),
+            "away": str(data["status"]),
+        }
+        await self._tell_watchers(node_name, {**data, "agents": self.known[node_name]["agents"]})
 
     async def _tell_watchers(self, node_name: str, taken: dict[str, Any]) -> None:
         """Hand a heartbeat, as main took it, to whatever watches the node table.
@@ -774,14 +895,14 @@ class NodeManager:
     ) -> None:
         """Record an unsigned heartbeat as a sign of life, and believe nothing else in it.
 
-        Refusing it outright would read as the node going silent, and main gives
-        up on a silent node's agents and deletes them, so a node that needs
-        deploying again would lose its agents for want of a signature. Taken
-        whole, it would let anything that can publish there say which agents
-        the node runs, and have the others pruned. So the node stays online and
-        its agents stay as main last knew them, until it is deployed again.
+        Refusing it outright would read as the node going silent, when it is up
+        and needs deploying again. Taken whole, it would let anything that can
+        publish there say which agents the node runs, which decides whether a
+        withdrawal of one stands. So the node stays online and its agents stay
+        as main last knew them, until it is deployed again.
         """
         record = dict(before or {})
+        record.pop("away", None)
         record.update(
             {
                 "last_seen": time.time(),
@@ -975,62 +1096,93 @@ class NodeManager:
         self.signing_republished_at[node_name] = now
         return True
 
-    def agents_to_prune(self, node_name: str, current: set[str], previous: set[str]) -> list[str]:
-        """Registry agents on this node that have now missed enough heartbeats.
+    def count_missing(
+        self, node_name: str, accounted: set[str], previous: set[str]
+    ) -> dict[str, int]:
+        """The agents placed on this node that it does not account for, and for how long.
 
-        Presence resets the count, absence increments it. An agent that has not
-        appeared yet is never started on — a freshly spawned one is absent
-        because its first heartbeat is still coming, not because it died. An
-        agent the registry now places elsewhere has migrated, and is not this
-        node's to lose. One kept stopped is absent because it was stopped, and
-        its entry is what starts it again.
+        In consecutive heartbeats: being accounted for -- running, starting, or
+        waiting to be restarted -- resets the count. An agent the node has not
+        accounted for yet (``previous``) is never started on: a freshly spawned
+        one is absent because its first heartbeat is still coming. An agent the
+        registry now places elsewhere is not this node's, one kept stopped is
+        absent because it was stopped, and one being moved is stopped on its
+        source by the move.
         """
         host = self.host
         if host is None or node_name in self.redeploying:
-            return []
-        to_prune: list[str] = []
+            return {}
+        missing: dict[str, int] = {}
         for cfg in host._get_spawn_registry().running_on(node_name):
             agent_name = cfg["name"]
             key = (node_name, agent_name)
-            if agent_name in current:
+            if agent_name in accounted or self.being_moved(agent_name):
                 self.agent_misses.pop(key, None)
-                continue
-            if key not in self.agent_misses and agent_name not in previous:
-                continue
-            misses = self.agent_misses.get(key, 0) + 1
-            if misses >= VANISH_MISS_THRESHOLD:
-                self.agent_misses.pop(key, None)
-                to_prune.append(agent_name)
-            else:
-                self.agent_misses[key] = misses
-        return to_prune
+            elif key in self.agent_misses or agent_name in previous:
+                self.agent_misses[key] = missing[agent_name] = self.agent_misses.get(key, 0) + 1
+        return missing
 
-    async def _prune_vanished(self, node_name: str, current: set[str], previous: set[str]) -> None:
-        """Delete agents the node has stopped reporting.
+    async def _follow_missing(
+        self,
+        node_name: str,
+        agents: list[str],
+        pending: list[str] | None,
+        before: dict[str, Any] | None,
+    ) -> None:
+        """Have the node start agents it should run and does not, and say so if it cannot.
 
-        The same cleanup as a manual delete, minus the stop signal — there is
-        nothing left on the node to send it to.
+        Nothing is removed for being absent: an agent goes when somebody deletes
+        it, or when it ends itself, which it says. A node up without one of its
+        agents may never have got its desired state -- the broker lost it --
+        so it is published again. If the agent still does not appear, the user
+        is told, by a node whose heartbeat says what it is still starting.
         """
         host = self.host
         if host is None:
             return
-        for agent_name in self.agents_to_prune(node_name, current, previous):
+        placed = [cfg["name"] for cfg in host._get_spawn_registry().on_node(node_name)]
+        if before is None or _runner_restarted(self.known[node_name], before):
+            # A run main has not heard from before should start all it is to run.
+            self._forget_misses(node_name)
+            expected = set(placed)
+        else:
+            # One it was starting and has given up on is missing too.
+            expected = {*before.get("agents", []), *before.get("pending", [])}
+        missing = self.count_missing(node_name, {*agents, *(pending or [])}, expected)
+        for key in [k for k in self.asked_again if k[0] == node_name and k[1] in agents]:
+            # It runs again: should it go missing later, it is asked for afresh.
+            self.asked_again.pop(key)
+        ask = {
+            name: misses
+            for name, misses in missing.items()
+            if misses >= MISSES_BEFORE_ASKING and (node_name, name) not in self.asked_again
+        }
+        # The list names every agent of the node, and one being moved off it
+        # must not be started there again: a later heartbeat asks instead.
+        if ask and not any(self.being_moved(name) for name in placed):
+            self.asked_again.update({(node_name, name): misses for name, misses in ask.items()})
             logger.warning(
-                "[main] Agent %r silently disappeared from node %r (crash/kill suspected)",
-                agent_name,
+                "[main] Node %r does not run %s; sending its desired state again",
                 node_name,
+                ", ".join(sorted(ask)),
             )
-            host._remove_from_spawn_registry(agent_name, node_name)
-            # The node's retained desired_state is what it reconciles against on
-            # its next reboot. Dropping the spawn entry without rewriting it
-            # leaves the instruction to start this agent in place, so the node
-            # brings it back to a main that no longer has a registry entry for
-            # it: running and heartbeating, but unsupervised and unmanaged.
-            await host._update_node_desired_state(node_name, remove_name=agent_name)
-            await host._clear_agent_manifest(agent_name)
-            host._record_agent_deletion(
-                agent_name,
-                reason=f"vanished from node '{node_name}' (crash or external kill)",
+            await host._update_node_desired_state(node_name)
+        if pending is None:
+            return
+        for name in sorted(missing):
+            asked_at = self.asked_again.get((node_name, name))
+            if asked_at is None or missing[name] - asked_at != MISSES_BEFORE_SAYING:
+                continue
+            host._queue_notification(
+                {
+                    "severity": "warning",
+                    "message": (
+                        f"**{name}** is not running on node '{node_name}', which is online, and "
+                        "did not start when main asked again. The feed and the node's log may "
+                        f"say why. It is kept: `/agents restart {name}@{node_name}` tries once "
+                        f"more, `/agents delete {name}@{node_name}` removes it."
+                    ),
+                }
             )
 
     def _bootstrap_contracts(self, node_name: str, agents: list[str]) -> None:
@@ -1107,15 +1259,7 @@ class NodeManager:
         )
 
     async def _node_offline_watcher(self) -> None:
-        """Periodically check for nodes that have gone silent. If a node has not
-        sent a heartbeat in OFFLINE_GRACE_S, treat all its agents as gone
-        and drop the node from our tracking.
-
-        Uses a longer threshold (90s) than the visual "offline" indicator (30s)
-        so brief network blips don't trigger false deletion notes. The visual
-        indicator stays at 30s for snappy UX; this watcher waits long enough
-        to be sure the node is genuinely down.
-        """
+        """Look for nodes that have gone silent, on a timer, until the actor stops."""
         host = self.host
         if host is None:
             return
@@ -1123,75 +1267,48 @@ class NodeManager:
         while host.state.value not in ("stopped", "failed"):
             try:
                 await asyncio.sleep(OFFLINE_CHECK_INTERVAL_S)
-                await self.forget_offline_nodes(time.time())
+                self.say_offline_nodes(time.monotonic())
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.warning("[%s] Node offline watcher error: %s", host.name, e)
 
-    async def forget_offline_nodes(self, now: float) -> None:
-        """Treat every node silent for longer than OFFLINE_GRACE_S as gone.
+    def say_offline_nodes(self, now: float) -> None:
+        """Say once of every node silent for longer than OFFLINE_GRACE_S that it is offline.
 
-        Its agents are removed as a delete removes them, and a stop is queued for
-        each on the node. The node is away, so the broker holds the stop in its
-        session until it returns, behind whatever already waits there -- a spawn
-        published while it was gone included. On its return the node stops what
-        main has already forgotten, instead of starting a withdrawn spawn or
-        carrying on with agents nothing supervises any more.
+        ``now`` is the monotonic clock's. Nothing else is done about it: a node
+        that reboots, or is out of reach for a while, comes back to the agents
+        it had, so its place in the table, its agents and its desired state all
+        stay until somebody removes them. Only silence main was listening
+        through counts, or an outage of its own link would read as every node's.
         """
         host = self.host
-        if host is None:
+        if host is None or self.listening_since is None:
             return
-
-        # Snapshot to avoid mutation-during-iteration
-        stale_nodes = [
-            (name, info)
-            for name, info in list(self.known.items())
-            if (now - info.get("last_seen", 0)) > OFFLINE_GRACE_S and name not in self.redeploying
-        ]
-        if not stale_nodes:
-            return
-
-        reg = host._get_spawn_registry()
-        for node_name, _info in stale_nodes:
+        for node_name in list(self.known):
+            if node_name in self.redeploying or node_name in self.given_up:
+                continue
+            quiet_since = max(self.listening_since, self.heard_at.get(node_name, 0.0))
+            if now - quiet_since <= OFFLINE_GRACE_S:
+                continue
+            self.given_up.add(node_name)
             logger.warning(
-                "[main] Node %r has been silent for >%.0fs — treating as offline",
-                node_name,
-                OFFLINE_GRACE_S,
+                "[main] Node %r has been silent for >%.0fs: offline", node_name, OFFLINE_GRACE_S
             )
-            # Find all agents that belong to this node according to the
-            # spawn registry (the heartbeat's last-known agent list may
-            # be stale). An agent kept stopped is not running there to be
-            # lost: its entry stays, to be started when the node is back.
-            lost = [cfg["name"] for cfg in reg.running_on(node_name)]
-            for agent_name in lost:
-                host._remove_from_spawn_registry(agent_name, node_name)
-                # As in _prune_vanished: the retained desired_state has
-                # to lose the agent too, or the node resurrects it on
-                # its next reconcile into a main that has forgotten it.
-                await host._update_node_desired_state(node_name, remove_name=agent_name)
-                # Queued in the node's session while it is away, behind
-                # anything already waiting there, so on its return it
-                # stops this agent rather than starting a withdrawn spawn.
-                await host._mqtt_publish(node_topic(node_name, "stop"), {"name": agent_name}, qos=1)
-                await host._clear_agent_manifest(agent_name)
-                host._record_agent_deletion(
-                    agent_name,
-                    reason=f"node '{node_name}' went offline",
-                )
-            # Drop the node from our tracking. If it comes back, the
-            # heartbeat listener will re-add it as a fresh entry.
-            self.known.pop(node_name, None)
-            # A withdrawal held for the node's word is decided: it will not speak again.
-            await host.settle_withdrawals(node_name, set())
-            if lost:
-                host._queue_notification(
-                    {
-                        "_monitor_notification": True,
-                        "message": (
-                            f"Node '{node_name}' is offline. Lost agents: {', '.join(lost)}."
-                        ),
-                        "severity": "warning",
-                        "timestamp": now,
-                    }
-                )
+            kept = [cfg["name"] for cfg in host._get_spawn_registry().running_on(node_name)]
+            agents = (
+                f" Its agents are kept and start again when it is back: {', '.join(kept)}."
+                if kept
+                else ""
+            )
+            host._queue_notification(
+                {
+                    "_monitor_notification": True,
+                    "message": (
+                        f"Node '{node_name}' is offline.{agents} If it is gone for good: "
+                        f"/nodes remove {node_name}"
+                    ),
+                    "severity": "warning",
+                    "timestamp": time.time(),
+                }
+            )

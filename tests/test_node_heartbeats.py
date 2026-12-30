@@ -3,14 +3,12 @@
 
 Every remote node reports itself on `nodes/+/heartbeat`: who it is, which agents
 it is running, and some system metrics. Three things happen on each one — the
-node table is refreshed, agents that have stopped appearing are pruned, and
-agents whose manifest has not arrived yet get a provisional contract so the
-planner can see them.
+node table is refreshed, a node that stopped listing one of its agents is sent
+its desired state again, and agents whose manifest has not arrived yet get a
+provisional contract so the planner can see them.
 
-The prune is the part worth care. An agent missing from one heartbeat is a
-transient gap, not a death; only a run of consecutive misses counts. Getting
-that wrong deletes live agents, which is why the counter is pinned here rather
-than left to the number in the source.
+An agent missing from the heartbeats is kept: what main does about it is pinned
+in `test_node_vanish_prune`.
 """
 
 import asyncio
@@ -24,7 +22,7 @@ from wactorz.agents.main.actor import MainActor
 from wactorz.agents.main.lifecycle import LifecycleService
 from wactorz.agents.main.manifests import ManifestRegistry
 from wactorz.agents.main.migration import Migration
-from wactorz.agents.main.nodes import VANISH_MISS_THRESHOLD, NodeManager
+from wactorz.agents.main.nodes import MISSES_BEFORE_ASKING, NodeManager
 from wactorz.agents.main.placement import Placement
 from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.core import topics
@@ -101,8 +99,8 @@ class _Run:
         self.cleared_manifests: list[str] = []
         self.deletions: list[tuple[str, str]] = []
         self.notifications: list[dict[str, Any]] = []
-        #: (node, agent) the listener asked to drop from a node's desired state.
-        self.desired_state_drops: list[tuple[str, str]] = []
+        #: Nodes the listener sent their desired state to again.
+        self.desired_state_sent: list[str] = []
 
     @property
     def nodes(self) -> dict[str, dict[str, Any]]:
@@ -148,7 +146,6 @@ async def run_heartbeats(
     main.state = ActorState.RUNNING
     main._mqtt_broker = "localhost"
     main._mqtt_port = 1883
-    main._node_agent_misses = {}
     main._agent_manifests = dict(manifests or {})
     setattr(main, "_registry", None)
 
@@ -177,13 +174,13 @@ async def run_heartbeats(
 
     setattr(main, "_clear_agent_manifest", _clear)
 
-    async def _drop_from_desired_state(
+    async def _send_desired_state(
         node: str, new_config: dict[str, Any] | None = None, remove_name: str | None = None
     ) -> None:
-        if remove_name:
-            run.desired_state_drops.append((node, remove_name))
+        assert remove_name is None
+        run.desired_state_sent.append(node)
 
-    setattr(main, "_update_node_desired_state", _drop_from_desired_state)
+    setattr(main, "_update_node_desired_state", _send_desired_state)
 
     def _stop() -> None:
         main.state = ActorState.STOPPED
@@ -315,118 +312,65 @@ class TestTheMachineANodeRunsOn:
         assert run.main.nodes.node_manifests["rpi"].get("ram_total_mb") == 4096
 
 
-class TestPruningAnAgentThatStoppedAppearing:
-    """A single miss is a gap; a run of them is a death.
+class TestAnAgentThatStoppedAppearing:
+    """What becomes of it is `test_node_vanish_prune`'s to say; here, that the listener acts on it."""
 
-    Deleting on the first miss removes live agents whenever a heartbeat is
-    late, so the threshold is the whole safety of this path.
-    """
-
-    @staticmethod
-    def _registry() -> dict[str, dict[str, Any]]:
-        return {"collector": {"name": "collector", "node": "rpi"}}
-
-    async def test_one_missed_heartbeat_deletes_nothing(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        run = await run_heartbeats(
-            monkeypatch,
-            [heartbeat(agents=["collector"]), heartbeat(agents=[])],
-            spawn_registry=self._registry(),
-        )
-
-        assert not run.removed_from_registry
-
-    async def test_the_threshold_is_what_triggers_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        absent = [heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD)]
-
-        run = await run_heartbeats(
-            monkeypatch,
-            [heartbeat(agents=["collector"]), *absent],
-            spawn_registry=self._registry(),
-        )
-
-        assert run.removed_from_registry == ["collector"]
-
-    async def test_reappearing_resets_the_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # A node that flaps must not accumulate misses towards a deletion.
-        misses = [heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD - 1)]
-
-        run = await run_heartbeats(
-            monkeypatch,
-            [heartbeat(agents=["collector"]), *misses, heartbeat(agents=["collector"]), *misses],
-            spawn_registry=self._registry(),
-        )
-
-        assert not run.removed_from_registry
-
-    async def test_an_agent_that_never_appeared_is_never_pruned(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # Just spawned, first heartbeat still pending: absent, but not lost.
-        absent = [heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD + 2)]
-
-        run = await run_heartbeats(monkeypatch, absent, spawn_registry=self._registry())
-
-        assert not run.removed_from_registry
-
-    async def test_an_agent_the_registry_puts_elsewhere_is_left_alone(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # Migrated away: absent from this node because it lives on another one.
-        absent = [heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD + 2)]
-
-        run = await run_heartbeats(
-            monkeypatch,
-            [heartbeat(agents=["collector"]), *absent],
-            spawn_registry={"collector": {"node": "other-node"}},
-        )
-
-        assert not run.removed_from_registry
-
-    async def test_a_prune_clears_every_trace(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        absent = [heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD)]
-
-        run = await run_heartbeats(
-            monkeypatch,
-            [heartbeat(agents=["collector"]), *absent],
-            spawn_registry=self._registry(),
-        )
-
-        assert run.removed_from_registry == ["collector"]
-        assert run.cleared_manifests == ["collector"]
-        assert [name for name, _ in run.deletions] == ["collector"]
-        # The retained desired_state is the fourth trace, and the one a reboot
-        # reads: leaving it names an agent main has just forgotten, so the node
-        # starts it again into a main with no registry entry for it.
-        assert run.desired_state_drops == [("rpi", "collector")]
-
-    async def test_the_deletion_note_says_why(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # The note goes into conversation history so the model does not keep
-        # believing an agent it spawned is still there.
-        absent = [heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD)]
-
-        run = await run_heartbeats(
-            monkeypatch,
-            [heartbeat(agents=["collector"]), *absent],
-            spawn_registry=self._registry(),
-        )
-
-        assert "rpi" in run.deletions[0][1]
-
-    async def test_it_is_logged(
+    async def test_it_is_kept_and_its_node_sent_its_list_again(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        absent = [heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD)]
+        absent = [heartbeat(agents=[]) for _ in range(MISSES_BEFORE_ASKING * 3)]
 
         with caplog.at_level(logging.WARNING, logger="wactorz.agents.main.nodes"):
-            await run_heartbeats(
+            run = await run_heartbeats(
                 monkeypatch,
                 [heartbeat(agents=["collector"]), *absent],
-                spawn_registry=self._registry(),
+                spawn_registry={"collector": {"name": "collector", "node": "rpi"}},
             )
 
+        assert run.desired_state_sent == ["rpi"]
         assert "collector" in caplog.text
+        assert not run.removed_from_registry
+        assert not run.cleared_manifests
+        assert not run.deletions
+
+    async def test_silence_counts_only_while_the_listener_is_subscribed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Its connection fails once every message is in, and it waits to try again.
+        waiting: list[float | None] = []
+        listening: list[float | None] = []
+
+        async def _lost(self: _Client) -> Any:
+            for message in self._messages:
+                yield message
+            raise ConnectionError("broker gone")
+
+        async def _taken(self: NodeManager, *_said: Any, **_more: Any) -> None:
+            listening.append(self.listening_since)
+
+        def _wait(_delay: float) -> float:
+            manager = managers[0]
+            waiting.append(manager.listening_since)
+            assert manager.host is not None
+            setattr(manager.host, "state", ActorState.STOPPED)
+            return 0.0
+
+        managers: list[NodeManager] = []
+        built = NodeManager.__init__
+
+        def _kept(self: NodeManager, *args: Any, **kwargs: Any) -> None:
+            built(self, *args, **kwargs)
+            managers.append(self)
+
+        monkeypatch.setattr(NodeManager, "__init__", _kept)
+        monkeypatch.setattr(NodeManager, "receive_node_message", _taken)
+        monkeypatch.setattr(_Client, "messages", property(_lost))
+        monkeypatch.setattr("wactorz.agents.main.nodes.reconnect_wait", _wait)
+
+        await run_heartbeats(monkeypatch, [heartbeat()])
+
+        assert listening[0] is not None
+        assert waiting == [None]
 
 
 class TestTheProvisionalContract:
@@ -619,11 +563,9 @@ class TestAnUnsignedHeartbeat:
         assert run.nodes["rpi"]["agents"] == []
 
     async def test_it_prunes_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # Refused outright, the node would read as silent, and a silent node's
-        # agents are deleted: a node that only needs deploying again would lose
-        # them. Taken whole, a forgery could have them pruned.
+        # Taken whole, a forgery would say which agents the node runs.
         _signing(monkeypatch, "enforce")
-        absent = [unsigned_heartbeat(agents=[]) for _ in range(VANISH_MISS_THRESHOLD + 1)]
+        absent = [unsigned_heartbeat(agents=[]) for _ in range(MISSES_BEFORE_ASKING + 1)]
 
         run = await run_heartbeats(
             monkeypatch,

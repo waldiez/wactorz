@@ -236,6 +236,7 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         self.labels: LabelRecorder = LabelRecorder(self)
         self.nodes: NodeManager = NodeManager(self, self.manifests)
         self.migration: Migration = Migration(self, self.nodes)
+        self.nodes.being_moved = self.migration.being_moved
         self.code_versions: CodeVersions = CodeVersions(self)
         self.code_refresh: CodeRefresh = CodeRefresh(self, record=self.code_versions.record)
         self.hot_swap: HotSwap = HotSwap(self)
@@ -463,9 +464,11 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         self, name: str, node: str | None = None, *, actor_id: str | None = None
     ) -> None:
         self.spawns._remove_from_spawn_registry(name, node, actor_id=actor_id)
+        self.nodes.drop_removed(name)
 
     def _clear_spawn_registry(self) -> None:
         self.spawns._clear_spawn_registry()
+        self.nodes.drop_removed()
 
     async def _clear_agent_manifest(self, name: str, actor_id: str | None = None) -> None:
         await self.lifecycle._clear_agent_manifest(name, actor_id)
@@ -1397,20 +1400,6 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
     # ── Node registry ──────────────────────────────────────────────────────
 
     @property
-    def _node_agent_misses(self) -> dict[tuple[str, str], int]:
-        """Consecutive heartbeats each agent has been missing, owned by `self.nodes`."""
-        return self.nodes.agent_misses
-
-    @_node_agent_misses.setter
-    def _node_agent_misses(self, value: dict[tuple[str, str], int]) -> None:
-        self.nodes.agent_misses = value
-
-    def _agents_to_prune(
-        self, node_name: str, curr_agents: set[str], prev_agents: set[str]
-    ) -> list[str]:
-        return self.nodes.agents_to_prune(node_name, curr_agents, prev_agents)
-
-    @property
     def _agent_manifests(self) -> dict[str, AgentManifest]:
         """Latest manifest per agent, owned by `self.manifests`.
 
@@ -1473,7 +1462,7 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
 
     def _node_refuses_tasks(self, node_name: str) -> str | None:
         """Why main would hear nothing an agent on ``node_name`` says, or None."""
-        return self.nodes.refuses_tasks(node_name)
+        return self.nodes.goes_unheard(node_name)
 
     def _online_node_names(self) -> list[str]:
         """Names of all nodes currently considered online."""

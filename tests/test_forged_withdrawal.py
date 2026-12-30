@@ -247,17 +247,18 @@ class TestTheNextHeartbeat:
         assert host.listed_when_settled[-1] == []
 
 
-class TestANodeMainForgets:
-    async def test_what_was_held_for_it_is_settled(self) -> None:
+class TestANodeThatWentQuiet:
+    async def test_what_is_held_for_it_goes_on_waiting(self) -> None:
         host = _NodeHost()
         nodes = NodeManager(cast("NodeHost", host), ManifestRegistry(cast("Any", host)))
         host.nodes = nodes
         await nodes.receive_heartbeat("rpi", {"agents": ["collector"]})
-        nodes.known["rpi"]["last_seen"] = 0.0
+        nodes.listening_since = 0.0
 
-        await nodes.forget_offline_nodes(now=1_000_000.0)
+        nodes.say_offline_nodes(nodes.heard_at["rpi"] + 1_000_000.0)
 
-        assert host.settled[-1] == ("rpi", set())
+        assert host.settled == [("rpi", {"collector"})]
+        assert nodes.last_listed_on("collector") == "rpi"
 
     def test_the_latest_listing_counts_whether_or_not_it_is_fresh(self) -> None:
         nodes = NodeManager()

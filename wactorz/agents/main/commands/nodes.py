@@ -57,11 +57,17 @@ async def remove_node(ctx: CommandContext, argument: str) -> str:
     removed = [c["name"] for c in placed]
     for c in placed:
         ctx.actor._remove_from_spawn_registry(c["name"], actor_id=c["actor_id"])
+        # The node may be gone for good, so main takes the manifest back for
+        # it: that is what has the agent leave the dashboard too.
+        await ctx.actor._clear_agent_manifest(c["name"], c["actor_id"])
+        ctx.actor._record_agent_deletion(c["name"], reason=f"node '{node_name}' was removed")
     ctx.actor.nodes.forget(node_name)
+    # A withdrawal held for the node's word is decided: main no longer listens for it.
+    await ctx.actor.settle_withdrawals(node_name, set())
     return (
         f"Node '{node_name}' removed. "
         f"Cleared {len(removed)} agent(s): {', '.join(removed) or 'none'}. "
-        f"The node will disappear from /nodes within 30s."
+        f"If it is up, it stops; /deploy {node_name} brings it back."
     )
 
 
@@ -137,7 +143,8 @@ async def shutdown_node(ctx: CommandContext, argument: str) -> str:
     )
     return (
         f"Shutdown signal sent to node '{node_name}'. "
-        f"All agents will stop. The node will disappear from /nodes within 30s. "
+        f"All agents will stop. They and the node are kept: /nodes shows it offline, and its "
+        f"agents start again with it. /nodes remove {node_name} forgets both. "
         f"(It stays down until redeployed: the unit restarts on failure, and a "
         f"shutdown is not one.)"
     )

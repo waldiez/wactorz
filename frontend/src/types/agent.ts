@@ -128,6 +128,8 @@ export interface NodeListing {
     online: boolean;
     /** Seconds since the epoch it was last heard from. */
     last_seen?: number;
+    /** Every agent that belongs to it, by name: running, starting, stopped, or away with it. */
+    kept?: string[];
     /** What its machine is, or null from a node that has not said. */
     manifest?: Record<string, unknown> | null;
     /** Its latest readings, under the names its heartbeat uses. */

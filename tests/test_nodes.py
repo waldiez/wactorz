@@ -61,6 +61,7 @@ class TestWhatTheNodeListingReports:
         assert set(entry) == {
             "node",
             "agents",
+            "kept",
             "last_seen",
             "online",
             "pid",

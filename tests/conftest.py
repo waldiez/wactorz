@@ -208,7 +208,13 @@ def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
             return real_getaddrinfo(host, *args, **kwargs)
         raise socket.gaierror(socket.EAI_NONAME, f"no name lookups in tests ({host})")
 
+    def _name_of(host: Any) -> Any:
+        raise socket.herror(1, f"no name lookups in tests ({host})")
+
     monkeypatch.setattr(socket, "getaddrinfo", _lookup)
+    # The other way round, an address to its name: what `socket.getfqdn` asks,
+    # which then answers with the name this machine has for itself.
+    monkeypatch.setattr(socket, "gethostbyaddr", _name_of)
 
 
 #: The real factory, for the tests that exist to exercise it.

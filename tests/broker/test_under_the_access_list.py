@@ -118,6 +118,8 @@ def node_process_fixture(
     }
     env.update(
         HOME=str(home),
+        # The settings here are all it has: not those of a `.env` in the checkout.
+        WACTORZ_ENV_FILE="",
         MQTT_USERNAME=NODE,
         MQTT_PASSWORD=broker_accounts.password(NODE),
         WACTORZ_NODE_KEY=node_signing.node_key(NODE),

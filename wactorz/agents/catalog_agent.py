@@ -43,6 +43,8 @@ from ..core.pip import missing_requirements, pending_restart
 from ..core.topics import agent_topic
 from .dependency_install import InstallOutcome, install_for_agent
 from .dynamic import DynamicAgent
+from .gmail_agent import GmailAgent
+from .google_calendar_agent import GoogleCalendarAgent
 from .lookup import find_main_actor
 from .mixins import KeptHere, spawn_actor_id
 
@@ -279,75 +281,65 @@ def _build_native_catalog() -> dict[str, Any]:
     except ImportError as e:
         logger.warning("[catalog] flic unavailable: %s", e)
 
-    try:
-        from .google_calendar_agent import GoogleCalendarAgent
+    native["google-calendar-agent"] = {
+        "name": "google-calendar-agent",
+        "type": "native",
+        "factory": GoogleCalendarAgent,
+        "description": "Accesses Google Calendar: list today/upcoming events, create events, and delete events.",
+        "capabilities": [
+            "google_calendar",
+            "calendar",
+            "schedule",
+            "events",
+            "list_events",
+            "create_event",
+            "delete_event",
+        ],
+        "input_schema": {
+            "text": "str - natural-language calendar request, e.g. 'what is on my calendar today?'",
+            "operation": "status | list_events | today | tomorrow | week | create_event | delete_event",
+            "summary": "str - event title for create_event",
+            "start": "str - ISO-8601 start datetime for create_event",
+            "event_id": "str - event id for delete_event",
+        },
+        "output_schema": {
+            "result": "str - human-readable calendar response",
+            "events": "list - returned events for list operations",
+            "event": "dict - created event for create_event",
+        },
+    }
+    logger.info("[catalog] Loaded google-calendar-agent recipe")
 
-        native["google-calendar-agent"] = {
-            "name": "google-calendar-agent",
-            "type": "native",
-            "factory": GoogleCalendarAgent,
-            "description": "Accesses Google Calendar: list today/upcoming events, create events, and delete events.",
-            "capabilities": [
-                "google_calendar",
-                "calendar",
-                "schedule",
-                "events",
-                "list_events",
-                "create_event",
-                "delete_event",
-            ],
-            "input_schema": {
-                "text": "str - natural-language calendar request, e.g. 'what is on my calendar today?'",
-                "operation": "status | list_events | today | tomorrow | week | create_event | delete_event",
-                "summary": "str - event title for create_event",
-                "start": "str - ISO-8601 start datetime for create_event",
-                "event_id": "str - event id for delete_event",
-            },
-            "output_schema": {
-                "result": "str - human-readable calendar response",
-                "events": "list - returned events for list operations",
-                "event": "dict - created event for create_event",
-            },
-        }
-        logger.info("[catalog] Loaded google-calendar-agent recipe")
-    except ImportError as e:
-        logger.warning("[catalog] google-calendar-agent unavailable: %s", e)
-
-    try:
-        from .gmail_agent import GmailAgent
-
-        native["gmail-agent"] = {
-            "name": "gmail-agent",
-            "type": "native",
-            "factory": GmailAgent,
-            "description": "Accesses Gmail: search/read mail, list labels and drafts, and create drafts (never sends).",
-            "capabilities": [
-                "gmail",
-                "email",
-                "mail",
-                "inbox",
-                "search_email",
-                "read_email",
-                "create_draft",
-                "labels",
-            ],
-            "input_schema": {
-                "text": "str - natural-language Gmail request, e.g. 'any unread email?'",
-                "operation": "status | search | unread | inbox | read | labels | drafts | create_draft",
-                "query": "str - Gmail search query for search",
-                "to": "str - recipient for create_draft",
-                "subject": "str - subject for create_draft",
-                "body": "str - body text for create_draft",
-                "thread_id": "str - thread/message id for read",
-            },
-            "output_schema": {
-                "result": "str - human-readable Gmail response",
-                "status": "dict - sanitized Gmail configuration status",
-            },
-        }
-        logger.info("[catalog] Loaded gmail-agent recipe")
-    except ImportError as e:
-        logger.warning("[catalog] gmail-agent unavailable: %s", e)
+    native["gmail-agent"] = {
+        "name": "gmail-agent",
+        "type": "native",
+        "factory": GmailAgent,
+        "description": "Accesses Gmail: search/read mail, list labels and drafts, and create drafts (never sends).",
+        "capabilities": [
+            "gmail",
+            "email",
+            "mail",
+            "inbox",
+            "search_email",
+            "read_email",
+            "create_draft",
+            "labels",
+        ],
+        "input_schema": {
+            "text": "str - natural-language Gmail request, e.g. 'any unread email?'",
+            "operation": "status | search | unread | inbox | read | labels | drafts | create_draft",
+            "query": "str - Gmail search query for search",
+            "to": "str - recipient for create_draft",
+            "subject": "str - subject for create_draft",
+            "body": "str - body text for create_draft",
+            "thread_id": "str - thread/message id for read",
+        },
+        "output_schema": {
+            "result": "str - human-readable Gmail response",
+            "status": "dict - sanitized Gmail configuration status",
+        },
+    }
+    logger.info("[catalog] Loaded gmail-agent recipe")
 
     # The agents this deployment brings, beside the packaged ones: listed,
     # described and spawned the same way, and restored from the registry by

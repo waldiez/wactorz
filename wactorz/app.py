@@ -43,7 +43,7 @@ from wactorz.arguments import get_args
 from wactorz.broker_files import prepare_broker_files
 from wactorz.config import CONFIG, RETENTION_OUTBOX_DAYS, AppConfig
 from wactorz.core import cancellation, own_tasks
-from wactorz.core.actor import Actor, SupervisorStrategy
+from wactorz.core.actor import DEFAULT_ASK_TIMEOUT_S, Actor, SupervisorStrategy
 from wactorz.core.cancellation import cancel_all_until_done, cancel_until_done
 from wactorz.core.mqtt import broker_exposure_warning
 from wactorz.core.mqtt_publisher import MQTTPublisher
@@ -60,7 +60,7 @@ from wactorz.core.state_lock import StateInUseError, StateLock
 from wactorz.core.topic_bus import init_topic_bus
 from wactorz.core.topics import NAMESPACE_REFUSAL
 from wactorz.dev_reload import start_reloader
-from wactorz.errors import StartupError
+from wactorz.errors import NoSystemError, StartupError
 from wactorz.llm_factory import close_cached_providers, close_provider, provider_for
 from wactorz.monitoring.log_buffer import install as install_log_buffer
 from wactorz.monitoring.log_buffer import uninstall as uninstall_log_buffer
@@ -209,6 +209,27 @@ def system() -> "ActorSystem | None":
     cleared when the run is over.
     """
     return _current_system
+
+
+async def ask(target: str, payload: Any, *, timeout: float = DEFAULT_ASK_TIMEOUT_S) -> Any:
+    """Send the running agent called ``target`` a task and wait for its reply.
+
+    For host code beside the system -- a notebook cell, a web handler, a test
+    that started :func:`serve` in the background::
+
+        score = await wactorz.ask("imu-anomaly", {"ax": 9, "ay": 0, "az": 1})
+
+    Returns what the agent answered: a decorated function's return value (a
+    non-dict wrapped as ``{"result": ...}``), less the correlation id. Raises
+    ``RuntimeError`` when no system is running or the agent answered with an
+    error, ``LookupError`` when no agent of that name is running, and
+    ``asyncio.TimeoutError`` after ``timeout`` seconds. An agent asks another
+    the same way with :meth:`Actor.ask`.
+    """
+    running = system()
+    if running is None:
+        raise NoSystemError()
+    return await running.registry.ask(target, payload, timeout=timeout)
 
 
 async def _start_web_ui(

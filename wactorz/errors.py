@@ -34,6 +34,7 @@ from .core.labels import LabelError
 from .core.models import ModelError
 from .core.outbound import OptionsError, UnknownChannelError
 from .core.questions import QuestionIdError
+from .core.redelivery import RedeliveryError
 from .core.subscriptions import ConcurrencyError
 from .llm_factory import ProviderUnavailableError
 from .pipelines import NotAPipelineError, PipelineError
@@ -60,6 +61,7 @@ __all__ = [
     "ProviderUnavailableError",
     "QuestionClosedError",
     "QuestionIdError",
+    "RedeliveryError",
     "ReplyError",
     "RuleError",
     "ScheduleError",

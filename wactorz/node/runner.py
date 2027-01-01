@@ -73,6 +73,7 @@ from ..core.node_signing import CONTROL_LEAVES
 from ..core.outbound import Answer
 from ..core.paths import agent_state_dir
 from ..core.pip import install_command, install_destination, is_installable_name
+from ..core.redelivery import remove_tries
 from ..core.registry import ActorRegistry, Supervisor
 from ..core.sd_notify import watchdog_loop
 from ..core.state_lock import StateLock
@@ -708,7 +709,9 @@ class NodeRunner:
             # Empty only, as `NodeAgent.delete_state` does: anything unexpected
             # inside survives to be looked at. ValueError: a name that cannot be
             # a directory never had one.
-            agent_state_dir(self.state_dir, name).rmdir()
+            agent_dir = agent_state_dir(self.state_dir, name)
+            remove_tries(agent_dir)
+            agent_dir.rmdir()
         logger.info(
             "[runner] '%s' was not running; deleted what it left here%s.",
             name,

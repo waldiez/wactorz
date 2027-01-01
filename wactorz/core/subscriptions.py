@@ -51,7 +51,8 @@ def decode_payload(raw: Any) -> Any:
         return {"raw": bytes(raw)}
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # Nested deeper than the parser goes is not JSON anybody meant to send.
         return {"raw": text}
 
 
@@ -106,6 +107,8 @@ class Binding:
         self.workers: list[asyncio.Task[Any]] = []
         #: Messages discarded because the callback fell behind, for the log.
         self.dropped: int = 0
+        #: How many of its workers are running the callback now.
+        self.running: int = 0
 
     @property
     def worker(self) -> asyncio.Task[Any] | None:
@@ -149,6 +152,8 @@ class SubscriptionHub:
     RECONNECT_DELAY = 5.0
     #: Messages held per subscription while its callback catches up.
     QUEUE_MAX = 100
+    #: What sets this connection's client id apart from the actor's others.
+    PURPOSE: str | None = None
     #: Shared with the actor's own command listener, so an agent's connections
     #: age out together rather than by two separate numbers.
     SESSION_EXPIRY_SECONDS = AGENT_SESSION_EXPIRY_SECONDS
@@ -225,6 +230,7 @@ class SubscriptionHub:
         # that binding's worker; cancelling it there would cut the work off at
         # its next await. `_drain` ends such a worker once the binding is gone.
         current = asyncio.current_task()
+        unhandled = self._unhandled(binding)
         for worker in binding.live_workers():
             if worker is not current:
                 worker.cancel()
@@ -235,6 +241,22 @@ class SubscriptionHub:
                 binding.topic,
                 binding.dropped,
             )
+        if unhandled:
+            logger.warning(
+                "[%s] Stopped listening to %s with %d message(s) not handled; they are lost",
+                self._actor.name,
+                binding.topic,
+                unhandled,
+            )
+
+    def _unhandled(self, binding: Binding) -> int:
+        """How many messages are lost with ``binding``: those waiting, and those cut off part-way.
+
+        The one being handled by the task this runs in is neither: a binding
+        dropped by its own callback's failure has finished with that message.
+        """
+        own = 1 if asyncio.current_task() in binding.workers else 0
+        return binding.queue.qsize() + max(0, binding.running - own)
 
     def _ensure_workers(self) -> None:
         """Give every binding its workers, reviving any that were cancelled."""
@@ -256,6 +278,10 @@ class SubscriptionHub:
         the client goes away, so there is nowhere for a held message to wait.
         """
         return 1 if self._durable else 0
+
+    def _subscribe_options(self) -> dict[str, Any]:
+        """What each subscription asks the broker for."""
+        return {"qos": self._qos()}
 
     def _session_kwargs(self) -> dict[str, Any]:
         """Connect arguments that make the broker keep this session, or not."""
@@ -286,7 +312,7 @@ class SubscriptionHub:
             self._actor._mqtt_broker,
             self._actor._mqtt_port,
             identifier=agent_client_id(
-                str(self._actor.actor_id), getattr(self._actor, "_node", "") or ""
+                str(self._actor.actor_id), getattr(self._actor, "_node", "") or "", self.PURPOSE
             ),
             **self._session_kwargs(),
         )
@@ -297,7 +323,7 @@ class SubscriptionHub:
         if client is None:
             return
         try:
-            await client.subscribe(topic, qos=self._qos())
+            await client.subscribe(topic, **self._subscribe_options())
         except Exception:
             # The reconnect path resubscribes everything still bound, so a
             # failure here costs a delay rather than the subscription.
@@ -315,7 +341,7 @@ class SubscriptionHub:
                     async with self._connect() as client:
                         self._client = client
                         for topic in self._topics():
-                            await client.subscribe(topic, qos=self._qos())
+                            await client.subscribe(topic, **self._subscribe_options())
                         logger.info(
                             "[%s] Subscribed to %d topic(s) on one connection",
                             self._actor.name,
@@ -362,9 +388,11 @@ class SubscriptionHub:
         """Run one binding's callbacks, strictly one message at a time."""
         while True:
             payload = await binding.queue.get()
+            binding.running += 1
             try:
                 await self._invoke(binding, payload)
             finally:
+                binding.running -= 1
                 binding.queue.task_done()
             if binding not in self._bindings:
                 # Unbound while its callback ran. Whatever replaced it has bound

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import aiomqtt
+from paho.mqtt.enums import MQTTErrorCode
 from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
@@ -264,7 +265,34 @@ class Client(aiomqtt.Client):
     registered with the event loop, with nothing left to close it. An agent
     stopped just after it starts is such a task. Here the connect is left to
     finish and then closed, without holding up the cancelled caller.
+
+    With ``manual_ack`` the broker is not told a message arrived until `confirm`
+    is called for it, and sends it again on a later connection until it is.
     """
+
+    def __init__(self, *args: Any, manual_ack: bool = False, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        #: The numbers of the messages the broker marked as sent before.
+        self._sent_before: set[int] = set()
+        if manual_ack:
+            self._client.manual_ack_set(True)
+
+    def _on_message(self, client: Any, userdata: Any, message: Any) -> None:
+        # The mark is on paho's message and not on the one aiomqtt makes of it.
+        # A number is not used again until its message is confirmed.
+        if message.dup:
+            self._sent_before.add(message.mid)
+        else:
+            self._sent_before.discard(message.mid)
+        super()._on_message(client, userdata, message)
+
+    def sent_before(self, mid: int) -> bool:
+        """Whether the broker had sent message ``mid`` on an earlier connection."""
+        return mid in self._sent_before
+
+    def confirm(self, mid: int, qos: int) -> bool:
+        """Tell the broker message ``mid`` was handled. False when it could not be told."""
+        return self._client.ack(mid, qos) == MQTTErrorCode.MQTT_ERR_SUCCESS
 
     async def __aenter__(self) -> "Client":
         attempt = asyncio.ensure_future(super().__aenter__())

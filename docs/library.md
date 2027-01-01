@@ -344,6 +344,63 @@ A task keeps its place until it is answered. An agent whose task leads back to
 itself, by asking itself or another agent that asks it, needs a `concurrency`
 above one, or it waits for itself until the ask times out.
 
+### Messages that must not be lost
+
+What waits for its turn when an agent stops, or its process dies, is lost: the
+broker was told of its arrival and has nothing left to send. A stop says in the
+log how many messages that was. For a sensor the next reading is along in a
+moment. For an order or a ticket, ask for `redeliver=True`:
+
+```python
+@wactorz.agent(subscribes="orders/new", redeliver=True)
+async def take_order(order: dict, me: wactorz.FunctionAgent) -> None:
+    if me.recall(f"order-{order['id']}"):
+        return
+    await book(order)
+    me.persist(f"order-{order['id']}", True)
+
+class Orders(Actor):
+    async def on_start(self) -> None:
+        self.subscribe("orders/new", self.take, redeliver=True)
+```
+
+The broker then keeps each message until the function has returned, and sends it
+again if the agent stopped or died first.
+
+- **A message can come twice.** One that was half handled is handled again from
+  the start, so the function has to cope with that: look up what it has already
+  done, as above, or do only what can be done twice. A plain `def` runs on a
+  thread, which a stop cannot end, so it may still be at work on a message when
+  that message comes again. Forget what you look up once it is old, or the
+  agent's state only grows.
+- **A message that fails is tried three times in all**, after two seconds and
+  then fifteen. Then it is logged and given up, so that it does not hold up the
+  rest. For a service that may be away for longer, wait for it in the function.
+  One that fails for good can make way for the next five times in a row; then the
+  agent is restarted, and what is left waits for it.
+- **A message that takes the whole process down is given up too**, after it was
+  in hand for several such ends. Messages that were only in hand beside it are
+  kept apart from it, but the end of a process says nothing of its cause: a
+  message that takes hours, on a machine that loses power each time, goes the
+  same way.
+- **Publish it at QoS 1** (`publish(topic, payload, qos=1)`). One sent at QoS 0
+  can be lost before it reaches the agent, and is not kept.
+- **The broker keeps messages for up to an hour** while the agent is away, and no
+  more of them than its own limit (`max_queued_messages` in Mosquitto). A broker
+  that is restarted has them only if it writes them to disk (`persistence`).
+  They wait for the agent where it ran: one moved to another machine does not
+  get them, and nor does one whose topic filter was changed.
+- **Each such subscription is a connection to the broker** of its own, so that a
+  slow topic does not hold up the others. Use it for the topics that need it.
+- **The agent needs a name of its own**, which a decorated function has. Without
+  one the broker would not know it again, and `subscribe` raises
+  `RedeliveryError`.
+
+Such a topic is never thinned out. An ordinary one drops its oldest messages when
+the function falls far behind, and this one works through them all. `concurrency`
+means the same on both. Tasks are not covered: whoever sent one is waiting for
+the answer, and asks again.
+
 ## Models
 
 A model kept with `wactorz-artifacts` (see the deployment guide) is named by the
@@ -953,6 +1010,7 @@ except NoAnswerError:
 | `wactorz.ask`, `Actor.ask` | `ReplyError` | `RuntimeError` | the agent answered with an error; `reply` is its whole answer |
 | `wactorz.ask`, `Actor.ask` | `AskError` | `RuntimeError` | the request could not be sent: the agent's mailbox is full, or the asking actor is in no system |
 | `wactorz.agent`, `Actor.subscribe` | `ConcurrencyError` | `ValueError` | `concurrency` below one |
+| `wactorz.agent`, `Actor.subscribe` | `RedeliveryError` | `ValueError` | `redeliver=True` for an actor with no name of its own, or a function that subscribes to nothing |
 | `wactorz.agent` | `AvatarError` | `ValueError` | an `avatar` that is not a kind's name or a small dictionary of parts |
 | `Actor.subscribe` | `NotCallableError` | `TypeError` | a callback that cannot be called with a payload |
 | `wactorz.pipeline` | `PipelineError` | `ValueError` | no name, neither steps nor rules, or steps that do not connect, each problem named |
@@ -1017,6 +1075,7 @@ What this guide uses is the surface you can rely on:
 | `label(source, value, start=..., end=...)` | a label written as the agent's own, on main (see *Answers that become labels* in the interfaces guide) |
 | `models=` on `wactorz.agent`, `MODELS` on an `Actor`, with `artifact_path`, `load_model` and `artifacts` | the models an agent loads |
 | `concurrency=` on `wactorz.agent` and `Actor.subscribe` | messages and tasks at once |
+| `redeliver=` on `wactorz.agent` and `Actor.subscribe` | messages kept by the broker until they are handled |
 | `wactorz.core.integrations.langchain.CostCallback`, `wactorz.core.integrations.ag2.model_config` and `record_reply` | LangChain and AG2 beside the system |
 | `wactorz.FunctionAgent` | the actor behind a decorated function: `call`, `options`, `log`, `llm`, `llm_for` |
 | `wactorz.RuleConfig`, `RuleCondition`, `RuleAction`, `wactorz.RuleAgent` | typed rules |

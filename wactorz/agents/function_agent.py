@@ -53,6 +53,7 @@ from ..core import models
 from ..core.actor import Actor, Message, MessageType, run_callable
 from ..core.avatars import Avatar, checked_avatar
 from ..core.paths import resolve_state_dir
+from ..core.redelivery import RedeliveryError
 from ..core.subscriptions import ConcurrencyError
 from ..core.topics import agent_topic
 from ..llm_factory import agent_provider, close_provider
@@ -132,6 +133,9 @@ class AgentSpec:
     #: messages on a topic in order; more is for a function that waits on a
     #: model or a job and would otherwise queue its topic behind itself.
     concurrency: int = 1
+    #: Whether the broker keeps each message until the function has returned,
+    #: and sends it again if the agent stopped first. See `Actor.subscribe`.
+    redeliver: bool = False
 
     @property
     def wants_actor(self) -> bool:
@@ -195,6 +199,7 @@ def agent(
     models: dict[str, Any] | None = None,
     autostart: bool = True,
     concurrency: int = 1,
+    redeliver: bool = False,
     avatar: str | Mapping[str, str | int] | None = None,
 ) -> Any:
     """Declare a function as an agent. Works bare, ``@agent``, or with arguments.
@@ -203,6 +208,9 @@ def agent(
     ``__wactorz_spec__``; :mod:`wactorz.plugins` reads it from there, and
     ``spec.build()`` makes the actor. ``concurrency`` above one runs that many
     messages and tasks at once, out of order; see :class:`AgentSpec`.
+    ``redeliver`` has the broker keep each message until the function has
+    returned, and send it again if the agent stopped first, so the function may
+    see one twice; see :meth:`~wactorz.core.actor.Actor.subscribe`.
     ``models`` names the artifacts the function loads -- ``{"model":
     "imu-detector:3"}`` -- which are found before the agent starts, and read
     with ``me.artifact_path("model")`` or ``await me.load_model("model")``.
@@ -215,9 +223,12 @@ def agent(
     worn = _declared_avatar(avatar)
 
     def _declare(target: Callable[..., Any]) -> Callable[..., Any]:
+        agent_name = name or agent_name_from(target.__name__)
+        if redeliver and not _topics(subscribes):
+            raise RedeliveryError.no_topic(agent_name)
         spec = AgentSpec(
             fn=target,
-            name=name or agent_name_from(target.__name__),
+            name=agent_name,
             subscribes=_topics(subscribes),
             publishes=publishes,
             description=description or (inspect.getdoc(target) or "").split("\n")[0],
@@ -227,6 +238,7 @@ def agent(
             requires=dict(requires or {}),
             models=dict(models or {}),
             concurrency=concurrency,
+            redeliver=redeliver,
             autostart=autostart,
             avatar=worn,
         )
@@ -407,7 +419,12 @@ class FunctionAgent(Actor):
             subscribes=list(self.spec.subscribes),
         )
         for topic in self.spec.subscribes:
-            self.subscribe(topic, self._listener(topic), concurrency=self.spec.concurrency)
+            self.subscribe(
+                topic,
+                self._listener(topic),
+                concurrency=self.spec.concurrency,
+                redeliver=self.spec.redeliver,
+            )
         if self.spec.subscribes:
             await self.log(f"Listening on {', '.join(self.spec.subscribes)}")
         await self._resolve_shadows()

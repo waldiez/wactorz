@@ -28,6 +28,7 @@ from ..agents.function_agent import FunctionAgent
 from ..core import agent_reset
 from ..core.actor import Actor, ReplyError, ask_through, forbidden
 from ..core.manifests import AgentManifest
+from ..core.redelivery import remove_tries
 from ..core.state_codec import decode_state
 from ..llm_factory import ProviderUnavailableError
 from .state import JsonState, agent_state, flush_states
@@ -149,6 +150,7 @@ class NodeHosted(_Base):
         # an agent on a node does not use. `rmdir`, so anything unexpectedly
         # inside it survives to be looked at.
         try:
+            remove_tries(self._persistence_dir)
             self._persistence_dir.rmdir()
         except OSError:
             logger.debug("[%s] Left %s in place", self.name, self._persistence_dir)

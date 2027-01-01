@@ -7,16 +7,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- `redeliver=True` on `Actor.subscribe` and `@wactorz.agent`: the broker keeps each message until it has been handled, and
+  sends it again if the agent stopped or its process died first. A message can then arrive twice.
 - **Remove node** on the card of an offline node in the dashboard, which removes the node and its agents as
   `/nodes remove` does. `DELETE /api/nodes/{node}` is the same for a program.
 
 ### Changed
 
+- An agent that stops with messages of a topic still waiting, or part-way through one, says in the log how many are lost.
 - `import wactorz` loads each part of the package when it is first used. The commands that need little of it, such as
   `wactorz-reset`, and each training run start faster, as they no longer load every agent.
 
 ### Fixed
 
+- A message of JSON nested too deep to read no longer ends an agent's connection to the broker. Its callback gets the
+  text.
 - Passwords, tokens and keys in an agent's errors, tracebacks, log lines and alerts are redacted on the broker too, not
   only in the log, and so are those in the text of a question an agent asks, one kept from before this release included.
 - An agent made from a function runs no more tasks at once on a node than its `concurrency` allows, one unless it says

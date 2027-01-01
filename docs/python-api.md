@@ -306,13 +306,18 @@ built-in a caller would catch (`LookupError`, `asyncio.TimeoutError`,
 `ValueError`, `TypeError`, `RuntimeError`). The library guide's
 [What to catch](library.md#what-to-catch) says which call raises which.
 
-### `Actor.subscribe(topic, callback, *, concurrency=1)`
+### `Actor.subscribe(topic, callback, *, concurrency=1, redeliver=False)`
 
 Calls `callback(payload)` for every message matching the MQTT filter `topic`,
 on one broker connection per actor. One message at a time, in order, unless
 `concurrency` is above one, which runs that many at once, out of order. The
 same `concurrency=` on `@wactorz.agent` covers a decorated function's
 messages and tasks alike.
+
+With `redeliver=True` the broker keeps each message until the callback has
+returned, and sends it again if the actor stopped or died first, so the callback
+may see one twice. See
+[Messages that must not be lost](library.md#messages-that-must-not-be-lost).
 
 ### `Actor.state_dir`
 

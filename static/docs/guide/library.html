@@ -507,6 +507,59 @@ race. A plain <code>def</code> under concurrency runs on that many worker thread
 <p>A task keeps its place until it is answered. An agent whose task leads back to
 itself, by asking itself or another agent that asks it, needs a <code>concurrency</code>
 above one, or it waits for itself until the ask times out.</p>
+<h3 id="messages-that-must-not-be-lost">Messages that must not be lost</h3>
+<p>What waits for its turn when an agent stops, or its process dies, is lost: the
+broker was told of its arrival and has nothing left to send. A stop says in the
+log how many messages that was. For a sensor the next reading is along in a
+moment. For an order or a ticket, ask for <code>redeliver=True</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="nd">@wactorz</span><span class="o">.</span><span class="n">agent</span><span class="p">(</span><span class="n">subscribes</span><span class="o">=</span><span class="s2">"orders/new"</span><span class="p">,</span> <span class="n">redeliver</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">take_order</span><span class="p">(</span><span class="n">order</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">me</span><span class="p">:</span> <span class="n">wactorz</span><span class="o">.</span><span class="n">FunctionAgent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">me</span><span class="o">.</span><span class="n">recall</span><span class="p">(</span><span class="sa">f</span><span class="s2">"order-</span><span class="si">{</span><span class="n">order</span><span class="p">[</span><span class="s1">'id'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">):</span>
+        <span class="k">return</span>
+    <span class="k">await</span> <span class="n">book</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+    <span class="n">me</span><span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="sa">f</span><span class="s2">"order-</span><span class="si">{</span><span class="n">order</span><span class="p">[</span><span class="s1">'id'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Orders</span><span class="p">(</span><span class="n">Actor</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">on_start</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">subscribe</span><span class="p">(</span><span class="s2">"orders/new"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">take</span><span class="p">,</span> <span class="n">redeliver</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+
+<p>The broker then keeps each message until the function has returned, and sends it
+again if the agent stopped or died first.</p>
+<ul>
+<li><strong>A message can come twice.</strong> One that was half handled is handled again from
+  the start, so the function has to cope with that: look up what it has already
+  done, as above, or do only what can be done twice. A plain <code>def</code> runs on a
+  thread, which a stop cannot end, so it may still be at work on a message when
+  that message comes again. Forget what you look up once it is old, or the
+  agent's state only grows.</li>
+<li><strong>A message that fails is tried three times in all</strong>, after two seconds and
+  then fifteen. Then it is logged and given up, so that it does not hold up the
+  rest. For a service that may be away for longer, wait for it in the function.
+  One that fails for good can make way for the next five times in a row; then the
+  agent is restarted, and what is left waits for it.</li>
+<li><strong>A message that takes the whole process down is given up too</strong>, after it was
+  in hand for several such ends. Messages that were only in hand beside it are
+  kept apart from it, but the end of a process says nothing of its cause: a
+  message that takes hours, on a machine that loses power each time, goes the
+  same way.</li>
+<li><strong>Publish it at QoS 1</strong> (<code>publish(topic, payload, qos=1)</code>). One sent at QoS 0
+  can be lost before it reaches the agent, and is not kept.</li>
+<li><strong>The broker keeps messages for up to an hour</strong> while the agent is away, and no
+  more of them than its own limit (<code>max_queued_messages</code> in Mosquitto). A broker
+  that is restarted has them only if it writes them to disk (<code>persistence</code>).
+  They wait for the agent where it ran: one moved to another machine does not
+  get them, and nor does one whose topic filter was changed.</li>
+<li><strong>Each such subscription is a connection to the broker</strong> of its own, so that a
+  slow topic does not hold up the others. Use it for the topics that need it.</li>
+<li><strong>The agent needs a name of its own</strong>, which a decorated function has. Without
+  one the broker would not know it again, and <code>subscribe</code> raises
+  <code>RedeliveryError</code>.</li>
+</ul>
+<p>Such a topic is never thinned out. An ordinary one drops its oldest messages when
+the function falls far behind, and this one works through them all. <code>concurrency</code>
+means the same on both. Tasks are not covered: whoever sent one is waiting for
+the answer, and asks again.</p>
 <h2 id="models">Models</h2>
 <p>A model kept with <code>wactorz-artifacts</code> (see the deployment guide) is named by the
 agent that loads it, under a key of its own:</p>
@@ -1115,6 +1168,12 @@ NotFoundError</code> does. The message always says what went wrong.</p>
 <td><code>concurrency</code> below one</td>
 </tr>
 <tr>
+<td><code>wactorz.agent</code>, <code>Actor.subscribe</code></td>
+<td><code>RedeliveryError</code></td>
+<td><code>ValueError</code></td>
+<td><code>redeliver=True</code> for an actor with no name of its own, or a function that subscribes to nothing</td>
+</tr>
+<tr>
 <td><code>wactorz.agent</code></td>
 <td><code>AvatarError</code></td>
 <td><code>ValueError</code></td>
@@ -1325,6 +1384,10 @@ it refuses in its reply in the same way.</p>
 <tr>
 <td><code>concurrency=</code> on <code>wactorz.agent</code> and <code>Actor.subscribe</code></td>
 <td>messages and tasks at once</td>
+</tr>
+<tr>
+<td><code>redeliver=</code> on <code>wactorz.agent</code> and <code>Actor.subscribe</code></td>
+<td>messages kept by the broker until they are handled</td>
 </tr>
 <tr>
 <td><code>wactorz.core.integrations.langchain.CostCallback</code>, <code>wactorz.core.integrations.ag2.model_config</code> and <code>record_reply</code></td>

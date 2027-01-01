@@ -13,8 +13,9 @@ import os
 import subprocess
 import sys
 import uuid
-from collections.abc import Mapping
 from pathlib import Path
+
+from .conftest import without_wactorz_settings
 
 #: Generous: the script connects to a real broker and waits for its agent.
 SCRIPT_TIMEOUT_S = 120
@@ -68,7 +69,7 @@ def test_a_script_serves_an_agent_and_asks_it(broker: tuple[str, int], tmp_path:
     suffix = uuid.uuid4().hex[:8]
     script = tmp_path / "script.py"
     script.write_text(_SCRIPT, encoding="utf-8")
-    env = _without_wactorz_settings(os.environ)
+    env = without_wactorz_settings(os.environ)
     env.update({"WACTORZ_NAMESPACE": f"lib-{suffix}", "PYTHONIOENCODING": "utf-8"})
     result = subprocess.run(
         [
@@ -91,12 +92,3 @@ def test_a_script_serves_an_agent_and_asks_it(broker: tuple[str, int], tmp_path:
 
     assert result.returncode == 0, result.stderr[-3000:]
     assert "'twice': 42" in result.stdout, result.stdout[-2000:]
-
-
-def _without_wactorz_settings(environ: Mapping[str, str]) -> dict[str, str]:
-    """The test's environment less what configures Wactorz, so the script sets its own."""
-    return {
-        key: value
-        for key, value in environ.items()
-        if not key.startswith(("WACTORZ_", "MQTT_", "DEPLOY_", "LLM_"))
-    }

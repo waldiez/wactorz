@@ -66,8 +66,12 @@ _NOT_REACHED: dict[str, dict[str, str]] = {
     "ask_operator": {
         "NotCallableError": "its answer listener is its own method",
         "NotFoundError": "it waits on the question it has just written",
+        "RedeliveryError": "its answer listener is an ordinary subscription",
     },
-    "wait_for_answer": {"NotCallableError": "its answer listener is its own method"},
+    "wait_for_answer": {
+        "NotCallableError": "its answer listener is its own method",
+        "RedeliveryError": "its answer listener is an ordinary subscription",
+    },
     "wactorz.pipeline": {
         "OptionsError": "a rule's question re-raises it as RuleError",
         "UnknownChannelError": "a rule's question re-raises it as RuleError",

@@ -65,6 +65,7 @@ from .questions import (
     questions_topic,
     same_question,
 )
+from .redelivery import RedeliveryHub, hub_for_redelivery
 from .spawn_introduction import mark_introductions_changed
 from .state_versions import Upgrade, declared_version, upgraded
 from .subscriptions import SubscriptionHub, is_durable_actor
@@ -664,6 +665,8 @@ class Actor(ABC):
         #: the first `subscribe`. None until then, so an actor that never
         #: subscribes never connects for it.
         self._sub_hub: SubscriptionHub | None = None
+        #: The connections of its ``redeliver=True`` subscriptions, one for each.
+        self._redelivery_hubs: list[RedeliveryHub] = []
         #: Rolling windows by topic, from `window`. One per topic: a second call
         #: for the same topic returns the window that has been filling.
         self._windows: dict[str, StreamWindow] = {}
@@ -918,6 +921,7 @@ class Actor(ABC):
     def _forget_subscriptions(self) -> None:
         """Drop what this run subscribed to, its connection being closed already."""
         self._sub_hub = None
+        self._redelivery_hubs = []
         self._hearing_answers = False
 
     async def _run_on_stop(self) -> bool:
@@ -2083,7 +2087,12 @@ class Actor(ABC):
         return SubscriptionHub(self, durable=is_durable_actor(self))
 
     def subscribe(
-        self, topic: str, callback: Callable[[Any], Any], *, concurrency: int = 1
+        self,
+        topic: str,
+        callback: Callable[[Any], Any],
+        *,
+        concurrency: int = 1,
+        redeliver: bool = False,
     ) -> None:
         """Call ``callback(payload)`` for every message matching ``topic``.
 
@@ -2093,11 +2102,21 @@ class Actor(ABC):
         plain one; messages on one topic are handled one at a time, in order,
         so a callback that keeps state between calls is never run against
         itself. Every subscription of this actor shares one broker connection,
-        opened by the first call and closed when the actor stops.
+        opened by the first call and closed when the actor stops, but for those
+        with ``redeliver``, which have one each.
 
         ``concurrency`` above one runs that many messages of the topic at once,
         for a callback that waits on a model or a job rather than computes:
         order is then not kept, and the callback runs against itself.
+
+        What is waiting for its turn when the actor stops is lost. With
+        ``redeliver`` the broker keeps each message until the callback has
+        returned, and sends it again if the actor stopped or its process died
+        first. The callback may then be given a message twice. One it raises on
+        is tried again twice, and then logged and given up. It holds for
+        messages published at QoS 1, which the broker keeps for up to an hour
+        while the actor is away, and needs an actor with a name of its own:
+        :class:`~wactorz.core.redelivery.RedeliveryError` says so otherwise.
 
         A callback that keeps raising marks the actor FAILED after a few
         failures in a row, which is the supervisor's cue to restart it. A topic
@@ -2106,9 +2125,13 @@ class Actor(ABC):
         if not callable(callback):
             raise NotCallableError(topic, callback)
         topic = wire_topic(topic)
-        if self._sub_hub is None:
-            self._sub_hub = self._make_hub()
-        task = self._sub_hub.bind(topic, _as_coroutine_callback(callback), concurrency=concurrency)
+        if redeliver:
+            hub: SubscriptionHub = hub_for_redelivery(self, topic, self._redelivery_hubs)
+        else:
+            if self._sub_hub is None:
+                self._sub_hub = self._make_hub()
+            hub = self._sub_hub
+        task = hub.bind(topic, _as_coroutine_callback(callback), concurrency=concurrency)
         if task is not None:
             self._tasks.append(task)
 

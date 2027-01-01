@@ -153,7 +153,7 @@ class TestOnStart:
         actor = _build(fn, tmp_path)
         subscribed: list[str] = []
         monkeypatch.setattr(
-            actor, "subscribe", lambda topic, cb, concurrency=1: subscribed.append(topic)
+            actor, "subscribe", lambda topic, cb, **_options: subscribed.append(topic)
         )
 
         await actor.on_start()

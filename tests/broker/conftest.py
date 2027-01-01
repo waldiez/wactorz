@@ -14,7 +14,7 @@ import asyncio
 import faulthandler
 import os
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -39,6 +39,15 @@ class FastNode(NodeRunner):
 
     async def _node_heartbeat_loop(self, interval: float = 0.3) -> None:
         await super()._node_heartbeat_loop(interval)
+
+
+def without_wactorz_settings(environ: Mapping[str, str]) -> dict[str, str]:
+    """The test's environment less what configures Wactorz, so the script sets its own."""
+    return {
+        key: value
+        for key, value in environ.items()
+        if not key.startswith(("WACTORZ_", "MQTT_", "DEPLOY_", "LLM_"))
+    }
 
 
 async def until(condition: Callable[[], object], what: str, timeout: float = WAIT_S) -> None:

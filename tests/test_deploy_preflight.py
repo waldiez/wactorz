@@ -19,7 +19,6 @@ import shlex
 import socket
 import subprocess
 import sys
-import time
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -64,7 +63,6 @@ def _agent() -> Any:
     agent = InstallerAgent.__new__(InstallerAgent)
     agent.name = "installer"
     agent._registry = None
-    agent._deploy_started_at = 0.0
     logs = _Logs()
     agent._log_remote = logs  # pyright: ignore[reportAttributeAccessIssue]  # records instead of publishing
     agent.logs = logs  # pyright: ignore[reportAttributeAccessIssue]  # for the assertions below
@@ -317,7 +315,7 @@ class TestWaitingForTheFirstHeartbeat:
     ) -> None:
         agent = _agent()
         main = _with_main(monkeypatch)
-        agent._deploy_started_at = time.time()
+        main.nodes.begin_redeploy("rpi")
 
         async def arrive() -> None:
             await asyncio.sleep(0.05)
@@ -335,17 +333,79 @@ class TestWaitingForTheFirstHeartbeat:
         agent = _agent()
         main = _with_main(monkeypatch)
         await main.nodes.receive_heartbeat("rpi", {"agents": []})
-        agent._deploy_started_at = time.time() + 1.0
+        main.nodes.begin_redeploy("rpi")
 
         assert await agent._await_first_heartbeat("rpi") is not None
+
+    @pytest.mark.parametrize(
+        ("heard", "new"),
+        [
+            pytest.param({"pid": 7, "uptime_s": 500.0}, False, id="the-old-one-still-sending"),
+            pytest.param({"status": "offline"}, False, id="the-old-ones-goodbye"),
+            pytest.param({"pid": 8, "uptime_s": 2.0}, True, id="a-new-process"),
+            pytest.param({"pid": 7, "uptime_s": 2.0}, True, id="a-container-with-the-same-pid"),
+            pytest.param({"pid": 8, "uptime_s": 9e6}, True, id="a-clock-set-while-it-started"),
+        ],
+    )
+    async def test_only_the_new_runner_ends_a_redeploys_wait(
+        self, monkeypatch: pytest.MonkeyPatch, heard: dict[str, Any], new: bool
+    ) -> None:
+        # The old runner goes on until it is stopped, minutes into a slow install.
+        monkeypatch.setattr(installer_agent, "FIRST_HEARTBEAT_TIMEOUT_S", 0.1)
+        agent = _agent()
+        main = _with_main(monkeypatch)
+        await main.nodes.receive_heartbeat("rpi", {"agents": [], "pid": 7, "uptime_s": 490.0})
+        main.nodes.begin_redeploy("rpi")
+        before, stopped_at = main.nodes._replaced["rpi"]
+        main.nodes._replaced["rpi"] = (before, stopped_at - 10.0)
+
+        await main.nodes.receive_heartbeat("rpi", {"agents": [], **heard})
+
+        assert (await agent._await_first_heartbeat("rpi") is None) is new
+
+    @pytest.mark.parametrize("old", [None, {}], ids=["nothing-heard", "gave-no-pid"])
+    async def test_a_node_whose_clock_jumps_counts_when_the_old_one_gave_no_pid(
+        self, monkeypatch: pytest.MonkeyPatch, old: dict[str, Any] | None
+    ) -> None:
+        # A board with no battery sets its clock while the node starts, which
+        # makes its uptime the time since whatever date it woke up with.
+        monkeypatch.setattr(installer_agent, "FIRST_HEARTBEAT_TIMEOUT_S", 0.1)
+        main = _with_main(monkeypatch)
+        if old is not None:
+            await main.nodes.receive_heartbeat("rpi", {"agents": [], **old})
+        main.nodes.begin_redeploy("rpi")
+        before, stopped_at = main.nodes._replaced["rpi"]
+        main.nodes._replaced["rpi"] = (before, stopped_at - 10.0)
+
+        await main.nodes.receive_heartbeat("rpi", {"agents": [], "pid": 8, "uptime_s": 9e6})
+
+        assert await _agent()._await_first_heartbeat("rpi") is None
+
+    @pytest.mark.parametrize(("mode", "counts"), [("enforce", True), ("warn", False)])
+    async def test_an_unsigned_heartbeat_is_read_as_far_as_it_is_believed(
+        self, monkeypatch: pytest.MonkeyPatch, mode: str, counts: bool
+    ) -> None:
+        # Under `enforce` main keeps what it knew of the process, so nothing tells
+        # the two runners apart; under `warn` it reads that this is the old one.
+        monkeypatch.setattr(installer_agent, "FIRST_HEARTBEAT_TIMEOUT_S", 0.1)
+        monkeypatch.setattr("wactorz.agents.main.nodes.NODE_SIGNING", mode)
+        main = _with_main(monkeypatch)
+        old = {"agents": [], "pid": 7, "uptime_s": 490.0}
+        await main.nodes.receive_heartbeat("rpi", old, signed=False)
+        main.nodes.begin_redeploy("rpi")
+        before, stopped_at = main.nodes._replaced["rpi"]
+        main.nodes._replaced["rpi"] = (before, stopped_at - 10.0)
+
+        await main.nodes.receive_heartbeat("rpi", {**old, "uptime_s": 500.0}, signed=False)
+
+        assert (await _agent()._await_first_heartbeat("rpi") is None) is counts
 
     async def test_no_heartbeat_in_time_says_so_and_where_to_look(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(installer_agent, "FIRST_HEARTBEAT_TIMEOUT_S", 0.1)
         agent = _agent()
-        _with_main(monkeypatch)
-        agent._deploy_started_at = time.time()
+        _with_main(monkeypatch).nodes.begin_redeploy("rpi")
 
         problem = await agent._await_first_heartbeat("rpi")
 

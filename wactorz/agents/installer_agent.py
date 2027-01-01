@@ -448,9 +448,9 @@ class InstallerAgent(Actor):
         # Serialises the read-then-append on the known-hosts file: two deploys
         # to new hosts at once would otherwise both read "unknown" and race.
         self._known_hosts_lock = asyncio.Lock()
-        #: When the current deploy began: a heartbeat older than this belongs to
-        #: whatever ran on the node before it.
-        self._deploy_started_at = 0.0
+        #: The nodes being deployed. Two deploys of one would install into the
+        #: same virtualenv, and each restart the node the other waits for.
+        self._deploying: set[str] = set()
         #: The questions about packages still waiting for the operator, by id.
         self._asking: dict[str, _Asking] = {}
         #: Packages the operator refused, or was asked about and did not answer,
@@ -1687,9 +1687,15 @@ class InstallerAgent(Actor):
         # runner into a different account than the one it authenticates as.
         user = target.user
 
+        if node_name in self._deploying:
+            return {
+                "success": False,
+                "node_name": node_name,
+                "host": host,
+                "error": f"Node '{node_name}' is already being deployed; wait for that to end.",
+            }
         self._log_remote(f"Deploying node '{node_name}' to {user}@{host}...")
-        # A heartbeat older than this is the previous runner's, not the new one's.
-        self._deploy_started_at = time.time()
+        self._deploying.add(node_name)
 
         try:
             async with asyncssh.connect(**(await self._ssh_kwargs(payload))) as conn:
@@ -1838,6 +1844,8 @@ class InstallerAgent(Actor):
                     f"Its first heartbeat has arrived."
                 ),
             }
+        finally:
+            self._deploying.discard(node_name)
 
     async def _check_broker_reachable(
         self, conn: Any, node_name: str, broker: str, port: int
@@ -1905,7 +1913,10 @@ class InstallerAgent(Actor):
             main.nodes.end_redeploy(node_name)
 
     async def _await_first_heartbeat(self, node_name: str) -> str | None:
-        """Wait for main to record a heartbeat from the node; the failure text if none.
+        """Wait for main to record a heartbeat from the new runner; the failure text if none.
+
+        Not from the one it replaces, which goes on sending them for as long as
+        the packages take to install (`NodeManager.new_runner_heard`).
 
         Read off main's own node table, so the deploy reports the same fact the
         dashboard does. No main in the registry -- the installer running on its
@@ -1917,8 +1928,7 @@ class InstallerAgent(Actor):
             return None
         deadline = time.monotonic() + FIRST_HEARTBEAT_TIMEOUT_S
         while time.monotonic() < deadline:
-            seen = main._known_nodes.get(node_name, {}).get("last_seen", 0.0)
-            if seen and seen >= self._deploy_started_at:
+            if main.nodes.new_runner_heard(node_name):
                 return None
             await asyncio.sleep(1.0)
         return (

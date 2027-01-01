@@ -162,6 +162,37 @@ def _runner_restarted(record: dict[str, Any], before: dict[str, Any]) -> bool:
     return False
 
 
+def _started_since(
+    record: dict[str, Any], before: dict[str, Any] | None, stopped_at: float
+) -> bool:
+    """Whether ``record``, what main last heard from a node, came from a runner started since ``stopped_at``.
+
+    ``stopped_at`` is when the runner before it was told to stop, on this
+    machine's clock, and ``before`` what main had heard from that one. The old
+    runner can be heard after that: a heartbeat on its way, and its goodbye.
+
+    A runner up for longer than it has been since ``stopped_at`` is the old one,
+    which no difference between the two machines' clocks can change. A new
+    process id says as much by itself, for a node whose clock is set while it
+    starts, as that of a board with no battery is, and so does any id when none
+    was heard from the old one. An id that is the same says nothing, since in a
+    container it always is.
+    """
+    seen = record.get("last_seen", 0.0)
+    if record.get("away") or seen <= stopped_at:
+        return False
+    uptime, pid = record.get("uptime_s"), record.get("pid")
+    if isinstance(uptime, (int, float)) and uptime <= seen - stopped_at:
+        return True
+    if pid is not None and pid != (before or {}).get("pid"):
+        return True
+    if NODE_SIGNING == "enforce" and record.get("signed") is False:
+        # A sign of life and no more: what the record says of the process is
+        # from an earlier heartbeat (`_take_unsigned`).
+        return True
+    return uptime is None and pid is None
+
+
 def _never(_name: str) -> bool:
     return False
 
@@ -224,6 +255,9 @@ class NodeManager:
         #: Nodes a deploy is restarting right now. Their silence and their empty
         #: heartbeats are main's own doing, not a crash, and are not acted on.
         self.redeploying: set[str] = set()
+        #: For each node being deployed, what was last heard from the runner it
+        #: replaces, and when that one was told to stop.
+        self._replaced: dict[str, tuple[dict[str, Any] | None, float]] = {}
         #: node -> monotonic time its desired state was last republished because of
         #: what its heartbeat said about signing.
         self.signing_republished_at: dict[str, float] = {}
@@ -319,6 +353,15 @@ class NodeManager:
         against the desired state.
         """
         self.redeploying.add(node_name)
+        self._replaced[node_name] = (self.known.get(node_name), time.time())
+
+    def new_runner_heard(self, node_name: str) -> bool:
+        """Whether the runner a deploy is starting on `node_name` has been heard from.
+
+        Not the one it replaces, which goes on sending heartbeats until it is stopped.
+        """
+        heard, replaced = self.known.get(node_name), self._replaced.get(node_name)
+        return heard is not None and replaced is not None and _started_since(heard, *replaced)
 
     def end_redeploy(self, node_name: str) -> None:
         """The deploy is over, one way or the other: judge the node normally again.
@@ -328,6 +371,7 @@ class NodeManager:
         before it has reconciled -- must not add to that count.
         """
         self.redeploying.discard(node_name)
+        self._replaced.pop(node_name, None)
         self._forget_misses(node_name)
 
     def _forget_misses(self, node_name: str) -> None:

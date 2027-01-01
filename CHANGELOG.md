@@ -20,6 +20,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- A deploy over a running node is reported as done only when the new node has answered. It took the word of the old one,
+  so a node that did not start again was said to be live.
+- A node that is being deployed is not deployed again until that ends: the second `/deploy` is refused and says so.
 - `/deploy` no longer says it failed when a slow board is still installing after two minutes. It says the deploy is still
   going, and posts the result when it ends.
 - A repair that is empty, or that leaves out a function the agent's program has, such as `process()`, no longer replaces

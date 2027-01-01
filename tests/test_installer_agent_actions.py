@@ -836,6 +836,31 @@ class TestNodeDeploy:
         # The node is not recorded as deployed: nothing says it is reachable.
         assert persisted == []
 
+    async def test_a_node_being_deployed_is_not_deployed_again_until_that_ends(
+        self, installer: InstallerAgent, conn: _Conn, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._target(monkeypatch, installer)
+        reached, let_go = asyncio.Event(), asyncio.Event()
+
+        async def _tls(*_args: Any) -> NodeTls:
+            reached.set()
+            await let_go.wait()
+            raise OSError("sftp closed")
+
+        monkeypatch.setattr(installer, "_decide_node_tls", _tls)
+        wanted = {"host": "10.0.0.5", "node_name": "rpi"}
+        first = asyncio.create_task(installer._node_deploy(wanted))
+        await reached.wait()
+
+        second = await installer._node_deploy(wanted)
+
+        assert second["success"] is False
+        assert "already being deployed" in second["error"]
+        let_go.set()
+        assert "sftp closed" in (await first)["error"]
+        # A deploy that failed does not keep the next one out.
+        assert "sftp closed" in (await installer._node_deploy(wanted))["error"]
+
     async def test_a_failure_part_way_is_reported_with_the_node(
         self, installer: InstallerAgent, conn: _Conn, monkeypatch: pytest.MonkeyPatch
     ) -> None:

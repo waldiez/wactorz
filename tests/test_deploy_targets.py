@@ -812,3 +812,84 @@ def test_upgrading_removes_credentials_written_by_earlier_versions(installer) ->
     stored = installer._test_store["_node_credentials"]
     assert stored == {"rpi-kitchen": {"host": "10.0.0.5", "user": "pi"}}
     assert SECRET not in repr(stored)
+
+
+# ── A deploy that outlasts the reply ───────────────────────────────────────
+
+
+class _SlowInstaller:
+    """An installer that answers ``result`` once it is told to finish."""
+
+    def __init__(self, result: dict[str, Any]) -> None:
+        self.started = asyncio.Event()
+        self.finish = asyncio.Event()
+        self._result = result
+
+    async def __call__(self, payload: dict[str, Any], timeout: float = 0.0) -> dict[str, Any]:
+        self.started.set()
+        await self.finish.wait()
+        return self._result
+
+
+@pytest.fixture
+def posted(main_actor: MainActor, monkeypatch: pytest.MonkeyPatch) -> "asyncio.Queue[str]":
+    """What main posts in the chat outside any reply."""
+    said: asyncio.Queue[str] = asyncio.Queue()
+
+    async def _notify(text: str, **_kwargs: Any) -> str:
+        said.put_nowait(text)
+        return "id"
+
+    monkeypatch.setattr(main_actor, "notify_user", _notify)
+    return said
+
+
+@pytest.mark.parametrize(
+    ("result", "report"),
+    [
+        ({"success": True}, "[OK] Node 'opi' is live"),
+        ({"success": False, "error": "no route to host"}, "[FAIL] Deploy failed: no route to host"),
+    ],
+)
+async def test_a_slow_deploy_is_still_going_and_then_posts_its_result(
+    targets, main_actor, posted, monkeypatch: pytest.MonkeyPatch, result: Any, report: str
+) -> None:
+    targets(DeployTarget(name="opi", host="10.0.0.5"))
+    installer = _SlowInstaller(result)
+    monkeypatch.setattr(main_actor, "delegate_to_installer", installer)
+    monkeypatch.setattr("wactorz.agents.main.actor.REPLY_WAIT_S", 0.01)
+
+    out = await _collect(main_actor, "/deploy opi")
+
+    assert "still being installed" in out
+    assert "[FAIL]" not in out
+    assert posted.empty()
+
+    installer.finish.set()
+    async with asyncio.timeout(10):
+        assert (await posted.get()).startswith(report)
+
+
+async def test_a_deploy_goes_on_when_the_reply_is_stopped(
+    targets, main_actor, posted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    targets(DeployTarget(name="opi", host="10.0.0.5"))
+    installer = _SlowInstaller({"success": True})
+    monkeypatch.setattr(main_actor, "delegate_to_installer", installer)
+
+    reply = asyncio.create_task(_collect(main_actor, "/deploy opi"))
+    async with asyncio.timeout(10):
+        await installer.started.wait()
+        reply.cancel()
+        await asyncio.gather(reply, return_exceptions=True)
+        installer.finish.set()
+        assert (await posted.get()).startswith("[OK] Node 'opi' is live")
+
+
+async def test_a_result_the_reply_gave_is_not_posted_again(targets, main_actor, posted) -> None:
+    targets(DeployTarget(name="opi", host="10.0.0.5"))
+
+    out = await _collect(main_actor, "/deploy opi")
+
+    assert "[OK] Node 'opi' is live" in out
+    assert posted.empty()

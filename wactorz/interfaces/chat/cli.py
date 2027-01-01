@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from ...agents.main.addresses import registered_agent
+from ...agents.main.deploys import DEPLOY_LIMIT_S, HOW_LONG, deploy_request
 from ...config import (
     deploy_env_prefix,
     deploy_target,
@@ -247,21 +248,14 @@ class CLIInterface:
             print(f"[discover] Found via mDNS: {node_name}.local → {host}")
 
         print(f"\n  Deploying to {target.user}@{host} as node '{node_name}'...")
-        print("  (This may take 20-60s while packages install on the remote machine)")
+        print(f"  ({HOW_LONG})")
 
         if not hasattr(self.agent, "delegate_to_installer"):
             print("[error] delegate_to_installer not available. Is the installer agent running?")
             return
 
         result = await self.agent.delegate_to_installer(
-            {
-                "action": "node_deploy",
-                "host": host,
-                "node_name": target.name,
-                "broker": target.broker or "localhost",
-                "port": target.broker_port,
-            },
-            timeout=120.0,
+            deploy_request(target, host), timeout=DEPLOY_LIMIT_S
         )
 
         if result.get("success"):

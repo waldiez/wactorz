@@ -1261,6 +1261,8 @@ DEPLOY_RPI_KITCHEN_BROKER=192.168.1.10
 6. Start it under a systemd unit, so it survives a reboot
 7. Wait for the node's first heartbeat; a node that sends none fails the deploy with the last lines of its log
 
+A small board can need several minutes, since some packages have no ready-made build for it and are compiled there. The chat waits two minutes for the result. After that it says that the deploy is still going, and the result is posted in the dashboard's chat when there is one. Stopping the reply does not stop the deploy. The terminal waits until the deploy ends.
+
 **From the chat:**
 
 ```

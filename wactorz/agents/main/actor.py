@@ -47,6 +47,14 @@ from .commands.info import terminal_command, terminal_command_reply
 from .data_files import DataFiles
 from .data_retention import DataRetention
 from .delegation import DelegationManager
+from .deploys import (
+    DEPLOY_LIMIT_S,
+    HOW_LONG,
+    REPLY_WAIT_S,
+    deploy_report,
+    deploy_request,
+    still_deploying,
+)
 from .hot_swap import HotSwap
 from .labels import LabelRecorder
 from .lifecycle import LifecycleService
@@ -1633,35 +1641,34 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
             yield "[error] Installer agent not available."
             return
 
-        yield (
-            f"[deploy] Deploying to {target.user}@{host} as node '{node_name}'...\n"
-            f"(This may take 20-60 seconds while packages install on the remote machine)\n"
+        yield f"[deploy] Deploying to {target.user}@{host} as node '{node_name}'...\n({HOW_LONG})\n"
+        waiting = asyncio.Event()
+        waiting.set()
+        deploy = self.run_detached(
+            self._deploy_and_report(node_name, deploy_request(target, host), waiting),
+            name=f"deploy-{node_name}",
         )
         try:
-            result = await self.delegate_to_installer(
-                {
-                    "action": "node_deploy",
-                    "host": host,
-                    "node_name": target.name,
-                    "broker": target.broker or "localhost",
-                    "port": target.broker_port,
-                },
-                timeout=120.0,
-            )
+            # `wait` and not `wait_for`: the end of this wait must not end the deploy.
+            done, _running = await asyncio.wait({deploy}, timeout=REPLY_WAIT_S)
+        finally:
+            # Also when the reply was stopped: the result is then still told.
+            waiting.clear()
+        yield deploy.result() if done else still_deploying(node_name)
+
+    async def _deploy_and_report(
+        self, node_name: str, request: dict[str, Any], waiting: asyncio.Event
+    ) -> str:
+        """Have the installer deploy a node; the report, also posted when nobody is ``waiting``."""
+        try:
+            result = await self.delegate_to_installer(request, timeout=DEPLOY_LIMIT_S)
         except Exception as exc:
             logger.exception("[main] /deploy failed for node %r", node_name)
-            yield f"[FAIL] Deploy failed: {exc}"
-            return
-
-        if result.get("success"):
-            yield (
-                f"[OK] Node '{node_name}' is live and its first heartbeat has arrived.\n\n"
-                f"Spawn agents on it:\n"
-                f'  "spawn a CPU monitor agent on {node_name}"\n'
-                f'  "spawn a temperature sensor on {node_name}"'
-            )
-        else:
-            yield f"[FAIL] Deploy failed: {result.get('error', result)}"
+            result = {"error": str(exc)}
+        report = deploy_report(node_name, result)
+        if not waiting.is_set():
+            await self.notify_user(report)
+        return report
 
     async def migrate_agent(
         self, agent_name: str, target_node: str, *, force: bool = False

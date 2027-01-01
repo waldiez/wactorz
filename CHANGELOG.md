@@ -20,6 +20,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- `/deploy` no longer says it failed when a slow board is still installing after two minutes. It says the deploy is still
+  going, and posts the result when it ends.
 - A repair that is empty, or that leaves out a function the agent's program has, such as `process()`, no longer replaces
   the program. The agent was left running with nothing to do, and was saved that way.
 - When main does not answer an agent on a node, `agent.llm.complete` and `converse` raise a `TimeoutError` and

@@ -17,6 +17,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- An agent made from a function runs no more tasks at once on a node than its `concurrency` allows, one unless it says
+  otherwise, and its metrics count them. Every task sent to it there ran at the same time.
 - `ANTHROPIC_AUTH_TOKEN` works on its own, for the system's model, an agent's and AG2's. Every request was refused, as an
   empty API key was sent in its place.
 - `aiohttp` 3.14.4 or later is needed. Older ones have known vulnerabilities, and an upgrade with pip could keep one.

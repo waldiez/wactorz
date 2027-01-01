@@ -200,13 +200,15 @@ class NodeHosted(_Base):
         """Answer a task that arrived on this agent's task topic.
 
         A function agent's function is called with it, as a task in its mailbox
-        would be; any other actor is sent it as a task, through its own
+        would be: counted, and no more at once than its ``concurrency``, the
+        rest waiting their turn. Any other actor is sent it as a task, through its own
         mailbox, and its reply returned. A value that is not a dict comes back
         as ``{"result": value}``, as an answer from main would.
         """
         try:
             if isinstance(self, FunctionAgent):
-                result = await self.call(payload)
+                async with self._slots:
+                    result = await self._call_for_task(payload)
             else:
                 result = await ask_through(self, self.name, payload)
         except ReplyError as exc:

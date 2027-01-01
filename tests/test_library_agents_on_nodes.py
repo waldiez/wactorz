@@ -8,6 +8,7 @@ the agent finds them there rather than in a store the node does not have. An
 `Actor` subclass is built the same way and answers a task through its mailbox.
 """
 
+import asyncio
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
@@ -205,6 +206,79 @@ class TestTheNodeRunningOne:
             assert hosted is not None
 
             assert await hosted.run_task({"x": 2}) == {"result": 4}
+
+    @pytest.mark.parametrize("limit", [1, 2])
+    async def test_no_more_tasks_run_at_once_than_its_concurrency(
+        self, runner: RecordingRunner, limit: int
+    ) -> None:
+        running: set[int] = set()
+        most = 0
+
+        @agent(name="waits", concurrency=limit)
+        async def waits(payload: dict[str, Any]) -> int:
+            nonlocal most
+            running.add(payload["x"])
+            most = max(most, len(running))
+            # Long enough for every other task to start, were it let to.
+            for _ in range(20):
+                await asyncio.sleep(0)
+            running.remove(payload["x"])
+            return payload["x"]
+
+        with plugins.registered([waits]) as (plugin,):
+            await runner.spawn_agent({"name": "waits", "type": "module", "target": plugin.target})
+            hosted = runner.hosted("waits")
+            assert hosted is not None
+
+            answers = await asyncio.gather(*(hosted.run_task({"x": x}) for x in range(5)))
+
+        assert answers == [{"result": x} for x in range(5)]
+        assert most == limit
+
+    async def test_a_task_cancelled_while_it_waits_lets_the_next_one_run(
+        self, runner: RecordingRunner
+    ) -> None:
+        started, finish = asyncio.Event(), asyncio.Event()
+        ran: list[int] = []
+
+        @agent(name="holds")
+        async def holds(payload: dict[str, Any]) -> int:
+            ran.append(payload["x"])
+            started.set()
+            await finish.wait()
+            return payload["x"]
+
+        with plugins.registered([holds]) as (plugin,):
+            await runner.spawn_agent({"name": "holds", "type": "module", "target": plugin.target})
+            hosted = runner.hosted("holds")
+            assert hosted is not None
+            first, waiting, last = (
+                asyncio.create_task(hosted.run_task({"x": x})) for x in range(3)
+            )
+            await started.wait()
+
+            waiting.cancel()
+            finish.set()
+            answers = await asyncio.gather(first, last)
+
+        assert answers == [{"result": 0}, {"result": 2}]
+        assert waiting.cancelled()
+        assert ran == [0, 2]
+
+    async def test_its_tasks_are_counted_and_a_failed_one_frees_its_place(
+        self, runner: RecordingRunner
+    ) -> None:
+        with plugins.registered([plain]) as (plugin,):
+            await runner.spawn_agent({"name": "plain", "type": "module", "target": plugin.target})
+            hosted = runner.hosted("plain")
+            assert hosted is not None
+
+            failed = await hosted.run_task({})
+            answered = await hosted.run_task({"x": 3})
+
+        assert failed == {"error": "'x'", "agent": "plain"}
+        assert answered == {"result": 6}
+        assert (hosted.metrics.tasks_failed, hosted.metrics.tasks_completed) == (1, 1)
 
 
 @agent(description="Doubles what it is sent.")

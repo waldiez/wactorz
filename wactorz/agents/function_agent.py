@@ -338,7 +338,7 @@ class FunctionAgent(Actor):
         #: The model the system uses, for a function that wants it, with every
         #: call counted on this actor's card and against the cost limit.
         self.llm: Any = MeteredLLM(llm_provider, self) if llm_provider is not None else None
-        #: Bounds the tasks in flight when the spec allows more than one.
+        #: Bounds the tasks in flight to the spec's concurrency, here and on a node.
         self._slots = asyncio.Semaphore(spec.concurrency)
         #: The version on trial beside each model this agent serves, by the key
         #: the function reads it under, with the path it is read at here; only
@@ -690,19 +690,31 @@ class FunctionAgent(Actor):
         async with self._slots:
             await self._answer_now(msg)
 
+    async def _call_for_task(self, payload: Any) -> Any:
+        """:meth:`call` for a task, counted in the metrics as completed or failed.
+
+        Whoever calls this holds one of ``_slots`` and sends the answer: here as
+        a message, on a node on the topic the task named.
+        """
+        try:
+            result = await self.call(payload)
+        except Exception:
+            self.metrics.tasks_failed += 1
+            raise
+        self.metrics.tasks_completed += 1
+        return result
+
     async def _answer_now(self, msg: Message) -> None:
         payload = msg.payload
         task_id = payload.get("_task_id") if isinstance(payload, dict) else None
         if isinstance(payload, dict):
             payload = {k: v for k, v in payload.items() if k != "_task_id"}
         try:
-            result = await self.call(payload)
+            result = await self._call_for_task(payload)
         except Exception as exc:
-            self.metrics.tasks_failed += 1
             logger.exception("[%s] %s() failed on a task", self.name, self.spec.fn.__name__)
             reply: dict[str, Any] = {"error": str(exc)}
         else:
-            self.metrics.tasks_completed += 1
             reply = dict(result) if isinstance(result, dict) else {"result": result}
         if task_id is not None:
             reply["_task_id"] = task_id

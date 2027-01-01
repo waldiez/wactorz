@@ -498,11 +498,15 @@ behind it.</p>
         <span class="bp">self</span><span class="o">.</span><span class="n">subscribe</span><span class="p">(</span><span class="s2">"mlops/candidates"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">train</span><span class="p">,</span> <span class="n">concurrency</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
 </code></pre></div>
 
-<p><code>concurrency=N</code> runs up to N messages of the topic, and N tasks, at once.
+<p><code>concurrency=N</code> runs up to N messages of the topic, and N tasks, at once, on a
+node as on main.
 Order within the topic is then not kept, and the function runs against
 itself, so what it shares between calls must cope with that; a model loaded
 once and read by every call is fine, a counter updated with <code>persist</code> is a
 race. A plain <code>def</code> under concurrency runs on that many worker threads.</p>
+<p>A task keeps its place until it is answered. An agent whose task leads back to
+itself, by asking itself or another agent that asks it, needs a <code>concurrency</code>
+above one, or it waits for itself until the ask times out.</p>
 <h2 id="models">Models</h2>
 <p>A model kept with <code>wactorz-artifacts</code> (see the deployment guide) is named by the
 agent that loads it, under a key of its own:</p>

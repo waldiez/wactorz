@@ -333,11 +333,16 @@ class Trainer(Actor):
         self.subscribe("mlops/candidates", self.train, concurrency=2)
 ```
 
-`concurrency=N` runs up to N messages of the topic, and N tasks, at once.
+`concurrency=N` runs up to N messages of the topic, and N tasks, at once, on a
+node as on main.
 Order within the topic is then not kept, and the function runs against
 itself, so what it shares between calls must cope with that; a model loaded
 once and read by every call is fine, a counter updated with `persist` is a
 race. A plain `def` under concurrency runs on that many worker threads.
+
+A task keeps its place until it is answered. An agent whose task leads back to
+itself, by asking itself or another agent that asks it, needs a `concurrency`
+above one, or it waits for itself until the ask times out.
 
 ## Models
 

@@ -166,6 +166,25 @@ def redact(text: str) -> str:
     return _ASSIGNMENT.sub(rf"\1\2{REDACTED}", text)
 
 
+#: How much of a text past a cut is redacted with it: more than any secret the
+#: patterns know, so none is met without the part it is known by.
+_CUT_MARGIN = 16_384
+
+
+def redacted_head(text: str, chars: int) -> str:
+    """The first ``chars`` characters of ``text``, redacted before they are cut.
+
+    Cut first, a password in a URL could lose the ``@`` it is recognised by and
+    be left standing. Only the part near the cut is read, however long ``text`` is.
+    """
+    return redact(text[: chars + _CUT_MARGIN])[:chars]
+
+
+def redacted_tail(text: str, chars: int) -> str:
+    """The last ``chars`` characters of ``text``, redacted before they are cut, as `redacted_head` does."""
+    return redact(text[-(chars + _CUT_MARGIN) :])[-chars:]
+
+
 def redacted_message(record: logging.LogRecord) -> str | None:
     """The record's message, args merged and secrets removed.
 

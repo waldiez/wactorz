@@ -91,6 +91,7 @@ from ..core.topics import (
     task_target,
 )
 from ..core.turns import turn_of, working_on
+from ..monitoring.log_redaction import redact
 from ..monitoring.loop_lag import LoopLagMonitor
 from . import machine, resources
 from .agent import NodeAgent
@@ -785,11 +786,12 @@ class NodeRunner:
         return []
 
     async def _log_to_dashboard(self, kind: str, message: str) -> None:
+        """Say ``message`` on the node's own logs topic, redacted as an agent's is."""
         await self.publish(
             agent_topic(self.node_name, "logs"),
             {
                 "type": kind,
-                "message": message,
+                "message": redact(message),
                 "node": self.node_name,
                 "timestamp": time.time(),
             },

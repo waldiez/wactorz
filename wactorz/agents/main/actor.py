@@ -28,6 +28,7 @@ from ...core.outbound import Answer
 from ...core.persistence import chat_turn_recorded
 from ...core.topics import agent_topic
 from ...core.turns import acting_as, turn_scope
+from ...monitoring.log_redaction import redacted_head
 from ..llm_agent import LLMAgent, LLMProvider
 from ..mixins import SpawnMixin, SpawnPlaceholder
 from ..one_off_actuator_agent import SOCIAL_ACTUATE_DOMAINS
@@ -946,7 +947,11 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
 
         await self._mqtt_publish(
             agent_topic(self.actor_id, "logs"),
-            {"type": "user_interaction", "input": text[:100], "response": clean[:200]},
+            {
+                "type": "user_interaction",
+                "input": redacted_head(text, 100),
+                "response": redacted_head(clean, 200),
+            },
         )
 
         summary = TurnActions(
@@ -1252,7 +1257,11 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
 
         await self._mqtt_publish(
             agent_topic(self.actor_id, "logs"),
-            {"type": "user_interaction", "input": text[:100], "response": full_response[:200]},
+            {
+                "type": "user_interaction",
+                "input": redacted_head(text, 100),
+                "response": redacted_head(full_response, 200),
+            },
         )
         # Before the dict: a consumer may stop reading at it.
         self._log_delivered_turn(text, "".join(sent), ts_user=ts_user)

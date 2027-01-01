@@ -100,7 +100,7 @@ Every agent publishes to its own namespace: `agents/{actor_id}/...`
 ### `agents/{id}/logs`
 **Published by:** MainActor, PlannerAgent, Dynamic agents, and other agents with explicit log publishes
 **Trigger:** On user interaction, task completion, spawn events, custom log calls
-**Purpose:** Event log entries visible in the dashboard.
+**Purpose:** Event log entries visible in the dashboard. Their texts are redacted as a log line is.
 
 ```json
 { "type": "user_interaction", "input": "hello", "response": "Hi there!" }
@@ -113,7 +113,7 @@ Every agent publishes to its own namespace: `agents/{actor_id}/...`
 ### `agents/{id}/alert`
 **Published by:** Monitor agent, Dynamic agents via `agent.alert()`, and DynamicAgent error handling
 **Trigger:** Agent missing heartbeat for > 60 seconds, explicit alert, or structured error
-**Purpose:** Health alerts.
+**Purpose:** Health alerts. Their texts are redacted as a log line is.
 
 ```json
 {
@@ -225,7 +225,7 @@ Monitor heartbeat alerts use `last_seen_ago` and `state` instead of `message`.
 ### `agents/{id}/errors`
 **Published by:** Dynamic agents
 **Trigger:** Structured setup/process/handler failure
-**Purpose:** Error event stream consumed by the monitor.
+**Purpose:** Error event stream consumed by the monitor. Its texts are redacted as a log line is.
 
 ```json
 {

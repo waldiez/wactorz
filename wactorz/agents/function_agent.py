@@ -56,6 +56,7 @@ from ..core.paths import resolve_state_dir
 from ..core.subscriptions import ConcurrencyError
 from ..core.topics import agent_topic
 from ..llm_factory import agent_provider, close_provider
+from ..monitoring.log_redaction import redacted_head
 from .shadow_serving import PairRecorder, ShadowView, flush_every, now_ms, pair_row, shadow_topic
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def _topics(value: str | Iterable[str] | None) -> tuple[str, ...]:
 def _summary(value: Any, limit: int = 160) -> str:
     """``value`` on one line, cut short for a feed row."""
     text = json.dumps(value, default=str) if isinstance(value, (dict, list)) else str(value)
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    return text if len(text) <= limit else redacted_head(text, limit - 1) + "…"
 
 
 def _same_version(pin: Mapping[str, Any], other: Mapping[str, Any]) -> bool:

@@ -26,6 +26,7 @@ from ...core import topic_bus
 from ...core.actor import Actor, Message, MessageType
 from ...core.addresses import MAIN_NODE, Address
 from ...core.topics import agent_topic, display_topic
+from ...monitoring.log_redaction import redacted_head
 from ..llm_agent import LLMProvider, accumulate_global_cost
 from ..lookup import find_main_actor
 from ..mixins.spawning import SpawnMixin
@@ -220,7 +221,7 @@ class PlannerAgent(Actor, SpawnMixin, ContextMixin, ExecutionMixin, PipelineMixi
                 payload.get("_reply_to") or msg.reply_to or msg.sender_id or self._reply_to_id
             )
             task_id = payload.get("_task_id")
-            await self._log(f"Received task: {task_text[:80]}")
+            await self._log(f"Received task: {redacted_head(task_text, 80)}")
             result = await self._run_plan(task_text)
             if self._reply_to_id:
                 # Use the initiating task_id (from main) so the future resolves,

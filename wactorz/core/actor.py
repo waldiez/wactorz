@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from ..monitoring import actor_metrics
 from ..monitoring.agent_metrics import RecentDurations
+from ..monitoring.log_redaction import redact
 from . import models, topic_bus
 from .artifacts import ArtifactError
 from .atomic_io import quarantine_unreadable, write_bytes
@@ -69,7 +70,7 @@ from .state_versions import Upgrade, declared_version, upgraded
 from .subscriptions import SubscriptionHub, is_durable_actor
 from .task_text import TaskEnvelope
 from .topic_bus import StreamWindow
-from .topics import agent_topic, wire_topic
+from .topics import AGENTS, agent_topic, own_topic_parts, wire_topic
 from .turns import TURN_KEY, current_turn, is_task_topic, outside_any_turn, working_on
 
 if TYPE_CHECKING:
@@ -313,6 +314,24 @@ async def run_callable(fn: Callable[..., Any], *args: Any) -> Any:
     if inspect.isawaitable(result):
         return await result
     return result
+
+
+#: The leaves of an agent's own topics that say how it is doing, in words: a log
+#: line, an error and its traceback, an alert.
+_REPORTS = frozenset({"logs", "errors", "alert"})
+
+
+def _as_sent(topic: str, frame: dict[str, Any]) -> dict[str, Any]:
+    """``frame`` as it goes out on ``topic``: each text redacted when it is an agent's report.
+
+    Such words come from exceptions and programs as a log line's do, and the log
+    is redacted where it is written. Anything on another topic is the agent's
+    data, and is sent as it is.
+    """
+    parts = own_topic_parts(topic)
+    if parts is None or parts[0] != AGENTS or len(parts) != 3 or parts[2] not in _REPORTS:
+        return frame
+    return {k: redact(v) if isinstance(v, str) else v for k, v in frame.items()}
 
 
 def _as_coroutine_callback(callback: Callable[[Any], Any]) -> Callable[[Any], Any]:
@@ -750,6 +769,7 @@ class Actor(ABC):
         await self.on_start()
         if self._published_manifest is None:
             await self._announce_declared()
+        self._redact_kept_questions()
         # A question asked before a restart is still open: listen for its
         # answer, which goes to `on_operator_answer` since nothing awaits it,
         # and say again what the book holds, for a reader that missed it. A
@@ -2192,6 +2212,8 @@ class Actor(ABC):
                 elif isinstance(payload, (bytes, bytearray)):
                     encoded = payload
                 else:
+                    if isinstance(payload, dict):
+                        payload = _as_sent(topic, payload)
                     encoded = json.dumps(payload)
                 user_properties = self._publish_properties(topic, encoded)
                 if user_properties:
@@ -2341,7 +2363,7 @@ class Actor(ABC):
         spec = None if label is None else LabelSpec.parse(label, checked)
         question = Question(
             id=uuid.uuid4().hex if id is None else checked_id(id),
-            text=str(text),
+            text=redact(str(text)),
             options=checked,
             channel=check_channel(channel),
             user=str(user).strip(),
@@ -2375,7 +2397,7 @@ class Actor(ABC):
         # Nothing came from the chat channel: the same question, the same id,
         # on the dashboard, where the operator looks when a channel is quiet.
         await self.notify_user(
-            f"Still waiting for an answer (asked on {question.channel}): {text}",
+            f"Still waiting for an answer (asked on {question.channel}): {question.text}",
             options=options,
             id=question_id,
             **_free_text_flag(question),
@@ -2483,14 +2505,14 @@ class Actor(ABC):
         # come once it is, and the book is what it is checked against.
         question = Question(
             id=uuid.uuid4().hex,
-            text=str(text),
+            text=redact(str(text)),
             options=check_options(options),
             channel=DASHBOARD,
             asked_at=time.time(),
             permission=True,
         )
         await self._write_question(question)
-        await self.notify_user(text, options=options, id=question.id)
+        await self.notify_user(question.text, options=options, id=question.id)
         return question.id
 
     async def permission_answered(self, answer: Answer) -> None:
@@ -2629,6 +2651,19 @@ class Actor(ABC):
         """Put ``question`` in the book, replacing its earlier record, and say so."""
         self._record_question(question)
         await self._publish_questions()
+
+    def _redact_kept_questions(self) -> None:
+        """Redact the texts in the book a release that kept them as they were asked has left.
+
+        Before the book is published, or a question in it sent.
+        """
+        book = self.questions()
+        cleaned = {
+            key: dataclasses.replace(question, text=redact(question.text))
+            for key, question in book.items()
+        }
+        if cleaned != book:
+            self.persist(QUESTIONS_KEY, book_of(cleaned))
 
     def _record_question(self, question: Question) -> None:
         """Put ``question`` in the book, replacing its earlier record, without saying so yet."""

@@ -226,6 +226,10 @@ the broker. Anything that can publish to it can drive Wactorz.
   and in the longer JWT one. This is a floor, not a
   guarantee: a log can carry a secret nobody chose to write into it. Treat the
   log view as shareable with care.
+- **What agents say on the broker is redacted the same way**: their `logs`,
+  `errors` (the traceback included) and `alert` topics, and the questions they
+  ask a person with `ask_operator`. The data an agent publishes, its replies and its other chat
+  messages are sent as they are: an agent should not put a secret in them.
 - **Raising a library to `DEBUG`** puts request bodies and headers into that same
   log. It is refused through the API unless `WACTORZ_LOG_DEBUG_CAPTURE=1` is set
   on the host, so turning it on requires reaching the machine.

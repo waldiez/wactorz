@@ -24,6 +24,7 @@ from ...core import topic_bus
 from ...core.actor import ask_through
 from ...core.artifacts import ArtifactError, ArtifactStore, summary
 from ...core.paths import resolve_state_dir
+from ...monitoring.log_redaction import redacted_head
 from ...plugins import AgentPlugin
 from ..lookup import find_main_actor
 from ..mixins.spawning import PlacedOnNode
@@ -853,7 +854,7 @@ class PipelineMixin(_Host):
                 timeout=15.0,
             )
             said = result.get("result", "") if isinstance(result, dict) else result
-            await self._log(f"Bootstrap — HA agent responded: {str(said)[:120]}")
+            await self._log(f"Bootstrap — HA agent responded: {redacted_head(str(said), 120)}")
         except TimeoutError:
             await self._log("Bootstrap — HA agent timed out")
         except Exception as exc:

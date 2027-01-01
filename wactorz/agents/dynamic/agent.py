@@ -42,7 +42,7 @@ from ...core.state_versions import StateUpgradeError
 from ...core.topics import agent_topic
 from ...core.turns import current_turn, outside_any_turn
 from ...monitoring import agent_metrics
-from ...monitoring.log_redaction import redact
+from ...monitoring.log_redaction import redact, redacted_head, redacted_tail
 from ..llm_agent import accumulate_global_cost
 from ..lookup import find_main_actor
 from .api import AgentAPI
@@ -982,12 +982,14 @@ class DynamicAgent(Actor):
             "no markdown fences, no commentary.\n\n"
             f"```python\n{bad_code}\n```"
         )
-        logger.info("[%s] Asking LLM to fix syntax error: %s", self.name, error_msg[:120])
+        logger.info(
+            "[%s] Asking LLM to fix syntax error: %s", self.name, redacted_head(error_msg, 120)
+        )
         await self._mqtt_publish(
             agent_topic(self.actor_id, "logs"),
             {
                 "type": "log",
-                "message": f"Syntax error — asking LLM to fix: {error_msg[:120]}",
+                "message": f"Syntax error — asking LLM to fix: {redacted_head(error_msg, 120)}",
                 "timestamp": time.time(),
             },
         )
@@ -1267,12 +1269,14 @@ class DynamicAgent(Actor):
             "no markdown fences, no commentary.\n\n"
             f"```python\n{code}\n```"
         )
-        logger.info("[%s] Asking LLM to fix runtime error: %s", self.name, error_msg[:120])
+        logger.info(
+            "[%s] Asking LLM to fix runtime error: %s", self.name, redacted_head(error_msg, 120)
+        )
         await self._mqtt_publish(
             agent_topic(self.actor_id, "logs"),
             {
                 "type": "log",
-                "message": f"Runtime error — asking LLM to fix: {error_msg[:120]}",
+                "message": f"Runtime error — asking LLM to fix: {redacted_head(error_msg, 120)}",
                 "timestamp": time.time(),
             },
         )
@@ -1726,12 +1730,15 @@ class DynamicAgent(Actor):
         severity = (
             "critical" if fatal or self._consecutive_errors >= self._error_threshold else "warning"
         )
+        words = redact(str(error))
         event = {
             "actor_id": self.actor_id,
             "name": self.name,
             "phase": phase,
-            "error": str(error),
-            "traceback": traceback_str[-1200:] if traceback_str else "",
+            "error": words,
+            # Redacted before the cut, which could take away the start of a
+            # secret and leave the rest with nothing to know it by.
+            "traceback": redacted_tail(traceback_str, 1200),
             "consecutive": self._consecutive_errors,
             "fatal": fatal,
             "severity": severity,
@@ -1769,7 +1776,7 @@ class DynamicAgent(Actor):
             {
                 "actor_id": self.actor_id,
                 "name": self.name,
-                "message": f"[{phase}] {error}",
+                "message": f"[{phase}] {words}",
                 "severity": severity,
                 "timestamp": time.time(),
             },

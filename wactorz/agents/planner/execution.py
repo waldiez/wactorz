@@ -11,6 +11,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ...core.actor import Actor, ReplyError, ask_through
+from ...monitoring.log_redaction import redacted_head
 from ..lookup import find_main_actor
 from ..mixins.spawning import NotSpawned, PlacedOnNode, SpawnPlaceholder
 
@@ -276,14 +277,14 @@ class ExecutionMixin(_Host):
         if agent_name in ("main", self.name):
             return {"result": await self._llm_answer(task_text)}
 
-        await self._log(f"  → @{agent_name}: {task_text[:60]}")
+        await self._log(f"  → @{agent_name}: {redacted_head(task_text, 60)}")
         result = await self._delegate(agent_name, task_text)
         if not result:
             return {"error": f"No response from {agent_name}"}
         # If agent reported an error, check if we can replan around it
         if "error" in result and "error_phase" in result:
             await self._log(
-                f"  ⚠ @{agent_name} failed ({result['error_phase']}): {result['error'][:80]}"
+                f"  ⚠ @{agent_name} failed ({result['error_phase']}): {redacted_head(str(result['error']), 80)}"
             )
             # Try main as fallback synthesizer
             await self._log("  → falling back to @main for this step")

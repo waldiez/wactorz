@@ -71,6 +71,7 @@ from ..core.pip import (
 )
 from ..core.refusals import REFUSED, UNANSWERED, RecentRefusals
 from ..core.topics import agent_topic, node_topic
+from ..monitoring.log_redaction import redacted_head, redacted_tail
 from . import node_service
 from .lookup import find_main_actor
 
@@ -842,7 +843,7 @@ class InstallerAgent(Actor):
                 if success:
                     pip_name = "pymupdf"
 
-            results[pip_name] = "installed" if success else f"failed: {output[-300:]}"
+            results[pip_name] = "installed" if success else f"failed: {redacted_tail(output, 300)}"
             if not success:
                 failed.append(pip_name)
 
@@ -851,7 +852,7 @@ class InstallerAgent(Actor):
                     "package": pip_name,
                     "success": success,
                     "timestamp": time.time(),
-                    "output": output[-500:],
+                    "output": redacted_tail(output, 500),
                 }
             )
 
@@ -859,7 +860,7 @@ class InstallerAgent(Actor):
                 status = f"✓ {pip_name} installed"
             else:
                 # Show the actual pip error so failures are diagnosable
-                err_snippet = output[-400:].strip().replace("\n", " | ")
+                err_snippet = redacted_tail(output, 400).strip().replace("\n", " | ")
                 status = f"✗ {pip_name} FAILED: {err_snippet}"
             logger.info("[%s] %s", self.name, status)
             await self._mqtt_publish(
@@ -1611,7 +1612,7 @@ class InstallerAgent(Actor):
                         "packages": packages,
                         "output": output[-300:],
                     }
-                self._log_remote(f"✗ Install failed on {host}: {output[-200:]}")
+                self._log_remote(f"✗ Install failed on {host}: {redacted_tail(output, 200)}")
                 return {"success": False, "host": host, "error": output[-400:]}
 
         except Exception as e:
@@ -1932,7 +1933,7 @@ class InstallerAgent(Actor):
         """For a deploy that failed: the last lines the node logged, or why there are none."""
         run_on_node = functools.partial(self._ssh_run, conn)
         tail = await node_service.log_tail(run_on_node, rung, node_name=node_name, user=user)
-        lines = tail.lines.strip()[:1500]
+        lines = redacted_head(tail.lines.strip(), 1500)
         return f"The node's log ends with:\n{lines}" if lines else tail.why_empty
 
     @staticmethod

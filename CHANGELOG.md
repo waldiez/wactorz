@@ -17,6 +17,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Passwords, tokens and keys in an agent's errors, tracebacks, log lines and alerts are redacted on the broker too, not
+  only in the log, and so are those in the text of a question an agent asks, one kept from before this release included.
 - An agent made from a function runs no more tasks at once on a node than its `concurrency` allows, one unless it says
   otherwise, and its metrics count them. Every task sent to it there ran at the same time.
 - `ANTHROPIC_AUTH_TOKEN` works on its own, for the system's model, an agent's and AG2's. Every request was refused, as an

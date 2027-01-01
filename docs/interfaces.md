@@ -373,6 +373,7 @@ if answer == "maintenance":
     me.persist("regime_change_at", "14:02")
 ```
 
+- The question's text is redacted as a log line is, before it is kept or sent, so a word after `token =`, `bearer` or `basic` may be hidden from the person. Its options are not, since the pick is matched against them.
 - The question is written into the agent's state until it is answered, so a restart in between loses nothing. When the agent starts it listens again, and a pick that arrives while nothing waits for it reaches `on_operator_answer(question, option)` on an `Actor`, or `async def on_answer(agent, question, option)` in a generated agent's program. `me.open_questions()` lists what is still unanswered, and `await me.wait_for_answer(question_id)` waits for one of them by id.
 - A pick may come with a note, what the person added in their own words; it is kept as `question.answer_note`, empty when there is none.
 - `id="..."` names the question, for an agent that asks again after a restart and must not ask twice: a replay, or a step it resumes. When the agent's book already holds a question by that id asking the same thing (the words, options, channel, person, label and context), nothing is sent, and its answer is returned, or waited for while it is open; one that asks something else is refused with `QuestionIdError`. Without it, the question gets an id of its own. Either way the question is in the book before it is sent, and `me.questions()[id]` reads it back, `answer_note` included (`agent.question(id)` in a generated agent).

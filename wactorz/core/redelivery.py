@@ -254,7 +254,7 @@ class RedeliveryHub(SubscriptionHub):
         # From the topic, so that after a restart each subscription finds its own
         # messages, and one the agent no longer makes is forgotten by the broker.
         self._name = f"{hashlib.sha256(topic.encode()).hexdigest()[:16]}-{nth}"
-        self.PURPOSE = f"redeliver-{self._name}"
+        self.PURPOSE: str | None = f"redeliver-{self._name}"
         self.topic = topic
         #: How many messages the broker may have sent and not been told of.
         self._window = self.QUEUE_MAX

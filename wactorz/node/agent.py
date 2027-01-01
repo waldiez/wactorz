@@ -27,8 +27,9 @@ import asyncio
 import logging
 import traceback
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..agents.dynamic.agent import DynamicAgent, _ProgramHalted
 from ..core.avatars import spawn_avatar
@@ -37,7 +38,7 @@ from ..core.topic_bus import TopicContract
 from ..monitoring.agent_metrics import RecentDurations
 from .history import read_history, read_stats
 from .hosted import NodeHosted
-from .llm import BridgeProvider, request_over_mqtt
+from .llm import REPAIR_TIMEOUT_S, BridgeProvider, request_over_mqtt
 
 if TYPE_CHECKING:
     from .runner import NodeRunner
@@ -47,6 +48,8 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 class NodeAgent(NodeHosted, DynamicAgent):
     """A dynamic agent whose host is a node rather than main."""
+
+    _REPAIR_CALL: ClassVar[Mapping[str, Any]] = {"timeout": REPAIR_TIMEOUT_S}
 
     def __init__(
         self, config: dict[str, Any], runner: "NodeRunner", state_dir: str | Path | None = None

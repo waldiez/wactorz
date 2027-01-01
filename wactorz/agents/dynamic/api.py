@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
 
 from ..lookup import find_main_actor
@@ -123,6 +124,25 @@ class LLMInterface:
             if not history and isinstance(stored, list):
                 history.extend(m for m in stored if isinstance(m, dict))
         return history
+
+
+class ProgramExitError(RuntimeError):
+    """A program asked to exit, where that would have ended the whole process."""
+
+    def __init__(self, exit_: SystemExit) -> None:
+        super().__init__(f"it called sys.exit({exit_.code!r}); only agent.stop() ends an agent")
+
+
+async def _exit_as_failure(coro: Coroutine[Any, Any, Any]) -> Any:
+    """Run ``coro``, with a ``sys.exit()`` in it failing the task rather than the process.
+
+    asyncio keeps any other exception on the task, and passes this one to the
+    event loop, which ends with every agent in it.
+    """
+    try:
+        return await coro
+    except SystemExit as exit_:
+        raise ProgramExitError(exit_) from exit_
 
 
 def _keep_last_turns(history: list[dict[str, Any]], turns: int) -> None:
@@ -298,7 +318,14 @@ class AgentAPI(StreamsMixin, QueriesMixin, MessagingMixin):
         ack from handle_task, do the work in here, then call notify_user() with
         the result when it's ready.
         """
-        return self._actor.run_detached(coro, name="background")
+        if not asyncio.iscoroutine(coro):
+            return self._actor.run_detached(coro, name="background")
+        task = self._actor.run_detached(_exit_as_failure(coro), name="background")
+        # A task cancelled before its first step never reaches the coroutine
+        # inside, which would be reported as never awaited. Closing one that
+        # has run does nothing.
+        task.add_done_callback(lambda _task: coro.close())
+        return task
 
     # ── Persistence ────────────────────────────────────────────────────────
 

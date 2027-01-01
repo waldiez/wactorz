@@ -1702,12 +1702,12 @@ class NodeRunner:
 
         No ``sys.exit`` here, although that is what this did: shutdown is driven
         from a signal handler and from a `stop_all` off the broker, and both run
-        it as a task. ``SystemExit`` raised in a task does not end the process —
-        it is stored on the task, reported at exit as "Task exception was never
-        retrieved", and the loops carry on until something else stops them. The
-        loops are cancelled instead, which unwinds `run` and returns from `main`
-        with status 0. That status matters: `Restart=on-failure` is what lets
-        `/nodes shutdown` actually stop a node rather than restart it.
+        it as a task. ``SystemExit`` raised in a task goes to the event loop and
+        ends it there and then, with the agents' cleanup and the state still to
+        be written cut off. The loops are cancelled instead, which
+        unwinds `run` and returns from `main` with status 0. That status
+        matters: `Restart=on-failure` is what lets `/nodes shutdown` actually
+        stop a node rather than restart it.
         """
         self._running = False
         await self.stop_all()

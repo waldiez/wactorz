@@ -98,7 +98,8 @@ async def _one_step(
         result = upgrade(state, version)
         if inspect.isawaitable(result):
             result = await result
-    except Exception as exc:
+    # `SystemExit` too: out of here it would end the process, and every agent in it.
+    except (Exception, SystemExit) as exc:
         raise StateUpgradeError(agent, version, exc) from exc
     if not isinstance(result, dict):
         raise StateUpgradeError(

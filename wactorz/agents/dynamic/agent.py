@@ -26,7 +26,7 @@ import re
 import secrets
 import time
 import traceback
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -50,7 +50,13 @@ from .carryover import Held, carry_over_globals, give_back, hold
 from .cv2_shim import resilient_cv2_module
 from .listener import hub_for
 from .resources import release_open_resources
-from .safety import extract_function_body, imports_a_repair_adds, validate_code_safety
+from .safety import (
+    HOST_CALLS,
+    entry_points_a_repair_drops,
+    extract_function_body,
+    imports_a_repair_adds,
+    validate_code_safety,
+)
 from .sanitize import sanitize_code
 
 if TYPE_CHECKING:
@@ -93,6 +99,16 @@ async def _bounded_call(call: Any, timeout: float) -> Any:
             raise _ProgramHalted(e) from e
         finally:
             _call_deadline.reset(held)
+
+
+async def _called(hook: Callable[..., Any], *args: Any) -> Any:
+    """What ``hook`` gives for ``args``, whether it is a coroutine function or a plain one.
+
+    Called in here, so that what a plain one raises meets the same guard as
+    what a coroutine does.
+    """
+    result = hook(*args)
+    return await result if inspect.isawaitable(result) else result
 
 
 @contextmanager
@@ -677,9 +693,9 @@ class DynamicAgent(Actor):
             await super().on_operator_answer(question, option)
             return
         try:
-            result = hook(self._api, question.to_dict(), option)
-            if inspect.isawaitable(result):
-                await _bounded_call(result, self._HANDLE_TASK_TIMEOUT)
+            await _bounded_call(
+                _called(hook, self._api, question.to_dict(), option), self._HANDLE_TASK_TIMEOUT
+            )
         except TimeoutError:
             logger.warning("[%s] on_answer() timed out", self.name)
         except _ProgramHalted as halted:
@@ -704,9 +720,7 @@ class DynamicAgent(Actor):
             await super().on_model_swapped(key, model)
             return
         try:
-            result = hook(self._api, key, model)
-            if inspect.isawaitable(result):
-                await _bounded_call(result, self._HANDLE_TASK_TIMEOUT)
+            await _bounded_call(_called(hook, self._api, key, model), self._HANDLE_TASK_TIMEOUT)
         except TimeoutError:
             logger.warning("[%s] on_model() timed out", self.name)
         except _ProgramHalted as halted:
@@ -721,7 +735,7 @@ class DynamicAgent(Actor):
         cleanup = self._ns.get("cleanup")
         if cleanup:
             try:
-                await _bounded_call(cleanup(self._api), 10.0)
+                await _bounded_call(_called(cleanup, self._api), 10.0)
             except TimeoutError:
                 logger.warning("[%s] cleanup() timed out after 10s", self.name)
             except _ProgramHalted as halted:
@@ -841,21 +855,24 @@ class DynamicAgent(Actor):
             self._fn_setup = self._ns.get("setup")
             self._fn_process = self._ns.get("process")
             self._fn_handle_task = self._ns.get("handle_task")
-            fns = [
-                f
-                for f in ["setup", "process", "handle_task", "cleanup", "on_answer", "on_model"]
-                if f in self._ns
-            ]
+            fns = [f for f in HOST_CALLS if f in self._ns]
             logger.info("[%s] Code compiled OK. Functions: %s", self.name, fns)
             if not fns:
                 logger.warning("[%s] No functions found in compiled code.", self.name)
-        except Exception as e:
+        except KeyboardInterrupt:
+            raise
+        # BaseException: a `sys.exit()` in the module's body would end the
+        # process, and again at each start of an agent that has been saved.
+        except BaseException as e:
             return f"{type(e).__name__}: {e}"
         return None  # success
 
     async def _repair_refused(self, fixed: str) -> str | None:
-        """Why ``fixed`` is refused -- it reaches for a module the agent's own
-        program never had -- or None if it is not.
+        """Why ``fixed`` is refused, or None if it is not.
+
+        It reaches for a module the agent's own program never had, or it has
+        lost a function the host runs the program by: an answer cut short, or
+        one that gives only the part that changed, compiles and then does less.
 
         Said in the log and on the agent's log topic, and kept as a lesson, so
         every later repair prompt says it. A refused repair is a failed one: it
@@ -863,12 +880,20 @@ class DynamicAgent(Actor):
         the model returned nothing.
         """
         added = imports_a_repair_adds(self._original_code, fixed)
-        if not added:
+        # Against the program in place, which may be a version a person chose.
+        dropped = entry_points_a_repair_drops(self._code, fixed)
+        if added:
+            reason = (
+                f"Repair refused: it imports {', '.join(added)}, which this agent's program "
+                "never did. A repair may fix the program, not give it new capabilities."
+            )
+        elif dropped:
+            reason = (
+                f"Repair refused: it leaves out {', '.join(f'{name}()' for name in dropped)}, "
+                "which this agent's program has. A repair must be the whole program."
+            )
+        else:
             return None
-        reason = (
-            f"Repair refused: it imports {', '.join(added)}, which this agent's program "
-            "never did. A repair may fix the program, not give it new capabilities."
-        )
         logger.warning("[%s] %s", self.name, reason)
         self._learn(_REFUSED, reason)
         await self._mqtt_publish(
@@ -939,7 +964,7 @@ class DynamicAgent(Actor):
             listed = "\n".join(f"  - {reason}" for reason in refusals)
             history += (
                 f"Earlier repairs of this agent were not run:\n{listed}\n"
-                "Fix it with the modules the code already imports.\n\n"
+                "Fix it with the modules the code already imports, and return the whole program.\n\n"
             )
         return failure, history
 
@@ -953,11 +978,14 @@ class DynamicAgent(Actor):
         if versions is not None:
             versions.mark(self.actor_id, RAN_CLEANLY)
 
+    #: What a repair's model call is given beyond what every host's provider takes.
+    _REPAIR_CALL: ClassVar[Mapping[str, Any]] = {}
+
     async def _fix_syntax_with_llm(self, bad_code: str, error_msg: str) -> str | None:
         """Ask the configured LLM to fix a syntax error in agent code.
 
         Returns the (possibly still-broken) code string from the LLM, or None
-        only if the LLM is completely unavailable (no provider, API error).
+        when it gave none: no provider, a failed call, or an empty answer.
         The caller is responsible for verifying the fix with _compile_code().
         What earlier repairs of this agent taught is said too (`_earlier_repairs`).
         """
@@ -978,7 +1006,7 @@ class DynamicAgent(Actor):
             f"Error: {error_msg}\n\n"
             f"{earlier}{history}"
             "Fix ONLY the syntax error. Do not change logic or add features.\n"
-            "Return ONLY the corrected Python code — no explanations, "
+            "Return the whole corrected program, with every function it has, and ONLY that — no explanations, "
             "no markdown fences, no commentary.\n\n"
             f"```python\n{bad_code}\n```"
         )
@@ -998,23 +1026,38 @@ class DynamicAgent(Actor):
                 messages=[{"role": "user", "content": prompt}],
                 system="You are a Python syntax expert. Return only valid Python code.",
                 max_tokens=4096,
+                **self._REPAIR_CALL,
             )
             # Track cost
             if hasattr(self, "total_input_tokens"):
                 self._accrue_usage(usage)
 
-            # Strip markdown fences the LLM may add despite instructions
-            fixed = response.strip()
-            if fixed.startswith("```"):
-                fixed = "\n".join(
-                    ln for ln in fixed.split("\n") if not ln.strip().startswith("```")
-                ).strip()
-
         except Exception as e:
             logger.warning("[%s] LLM fix call failed: %s", self.name, e)
-            return None  # only None when LLM is truly unreachable
-        else:
-            return fixed  # caller validates with _compile_code()
+            return None
+        return await self._program_in(response)  # the caller compiles it
+
+    async def _program_in(self, response: str) -> str | None:
+        """The program a repair's answer holds, or None when there is none.
+
+        Blank is what a model gives that spent its whole answer on reasoning.
+        It would compile, and replace a program with one that does nothing.
+        """
+        fixed = response.strip()
+        if fixed.startswith("```"):
+            # Fences the model may add despite the instructions.
+            fixed = "\n".join(
+                ln for ln in fixed.split("\n") if not ln.strip().startswith("```")
+            ).strip()
+        if fixed:
+            return fixed
+        message = "The model's answer to a repair held no program; the agent keeps the one it has."
+        logger.warning("[%s] %s", self.name, message)
+        await self._mqtt_publish(
+            agent_topic(self.actor_id, "logs"),
+            {"type": "log", "message": message, "timestamp": time.time()},
+        )
+        return None
 
     # ── Setup wrapper ───────────────────────────────────────────────────────
 
@@ -1082,7 +1125,9 @@ class DynamicAgent(Actor):
                     refusals=self._lessons_of(_REFUSED),
                 )
                 if fixed is None:
-                    logger.warning("[%s] LLM unavailable — cannot fix setup() error", self.name)
+                    logger.warning(
+                        "[%s] No repair from the LLM — cannot fix setup() error", self.name
+                    )
                     break
                 if await self._repair_refused(fixed):
                     break
@@ -1224,7 +1269,7 @@ class DynamicAgent(Actor):
             listed = "\n".join(f"  - {reason}" for reason in refusals)
             history += (
                 f"Earlier repairs of this agent were not run:\n{listed}\n"
-                "Fix it with the modules the code already imports.\n\n"
+                "Fix it with the modules the code already imports, and return the whole program.\n\n"
             )
         prompt = (
             "The following Python code raised a RUNTIME ERROR when executed.\n\n"
@@ -1265,7 +1310,8 @@ class DynamicAgent(Actor):
             "as part of the fix unless that state is itself the cause of the error. "
             "Remove or correct the failing logic; do not wrap it in a catch that "
             "starts the agent over.\n\n"
-            "Fix the error. Return ONLY the corrected Python code — no explanations, "
+            "Fix the error. Return the whole corrected program, with every function it "
+            "has, and ONLY that — no explanations, "
             "no markdown fences, no commentary.\n\n"
             f"```python\n{code}\n```"
         )
@@ -1288,21 +1334,15 @@ class DynamicAgent(Actor):
                     "Return only valid Python code."
                 ),
                 max_tokens=4096,
+                **self._REPAIR_CALL,
             )
             if hasattr(self, "total_input_tokens"):
                 self._accrue_usage(usage)
 
-            fixed = response.strip()
-            if fixed.startswith("```"):
-                fixed = "\n".join(
-                    ln for ln in fixed.split("\n") if not ln.strip().startswith("```")
-                ).strip()
-
         except Exception as e:
             logger.warning("[%s] LLM runtime-fix call failed: %s", self.name, e)
             return None
-        else:
-            return fixed
+        return await self._program_in(response)
 
     # ── Process loop ───────────────────────────────────────────────────────
 

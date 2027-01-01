@@ -20,6 +20,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- A repair that is empty, or that leaves out a function the agent's program has, such as `process()`, no longer replaces
+  the program. The agent was left running with nothing to do, and was saved that way.
+- When main does not answer an agent on a node, `agent.llm.complete` and `converse` raise a `TimeoutError` and
+  `agent.llm.chat` returns an error text, not an empty answer, which a repair took for a program. A repair there waits
+  four minutes for main, not one.
+- `sys.exit()` in an agent's program no longer ends the server or the node when it is at module level, in work given to
+  `agent.run_in_background`, or in a hook such as `cleanup()` that is a plain function. It is an error of that agent.
 - A message of JSON nested too deep to read no longer ends an agent's connection to the broker. Its callback gets the
   text.
 - Passwords, tokens and keys in an agent's errors, tracebacks, log lines and alerts are redacted on the broker too, not

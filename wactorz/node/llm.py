@@ -19,6 +19,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from ..agents.llm.base import LLMProvider
+from ..agents.llm.retry import FinalError, attempt_timeout
 from ..core.topics import main_topic, node_topic
 
 if TYPE_CHECKING:
@@ -30,6 +31,21 @@ logger: logging.Logger = logging.getLogger(__name__)
 #: the request is queued here, travels to main, waits on a model and comes back,
 #: and cutting a slow-but-healthy call short only trades one failure for another.
 REQUEST_TIMEOUT_S = 60.0
+
+#: How long a repair waits. A whole program takes a slow model minutes to write,
+#: and nobody is waiting on the answer: the agent is failing already.
+REPAIR_TIMEOUT_S = 240.0
+
+
+class NoAnswerFromMainError(FinalError, TimeoutError):
+    """Main did not answer a model request in time.
+
+    Final: main may still be at work on it, and would make and pay for the same
+    call once more.
+    """
+
+    def __init__(self, timeout: float) -> None:
+        super().__init__(f"main did not answer the model request within {timeout:g} s")
 
 
 class BridgeProvider(LLMProvider):
@@ -50,6 +66,11 @@ class BridgeProvider(LLMProvider):
         without touching a node.
         """
         timeout = float(kwargs.get("timeout", REQUEST_TIMEOUT_S))
+        limit = attempt_timeout()
+        if limit is not None:
+            # Given up here first: what the limit ends is tried again, and
+            # main would be asked for the same call while still at work on it.
+            timeout = min(timeout, limit * 0.9)
         started = time.monotonic()
         try:
             reply = await self._agent.ask_main(
@@ -64,8 +85,10 @@ class BridgeProvider(LLMProvider):
             raise
         # None is what a request main never answered comes back as.
         self._agent.llm_round_trip(time.monotonic() - started, answered=reply is not None)
+        if reply is None:
+            raise NoAnswerFromMainError(timeout)
         if not isinstance(reply, dict):
-            return (str(reply) if reply is not None else ""), {}
+            return str(reply), {}
         usage = reply.get("usage")
         return str(reply.get("text", "")), usage if isinstance(usage, dict) else {}
 

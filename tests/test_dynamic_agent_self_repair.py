@@ -525,6 +525,9 @@ async def process(agent):
 REPAIR_THAT_ADDS_JSON = """
 import json
 
+async def setup(agent):
+    pass
+
 async def process(agent):
     agent.state["dumped"] = json.dumps({"ok": True})
 """

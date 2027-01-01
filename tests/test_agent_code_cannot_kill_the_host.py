@@ -8,8 +8,9 @@ Exception` never saw them, and asyncio re-raises `SystemExit` into the event
 loop rather than storing it on the task: the loop ends and the process exits,
 taking every other agent with it.
 
-The four places a program runs are covered here: `process()`, `setup()`,
-`handle_task()`, and a subscribe callback. Each treats a `SystemExit` as what it
+The places a program runs are covered here: `process()`, `setup()`,
+`handle_task()`, a subscribe callback, the module's own body, background work,
+and the hooks the host calls. Each treats a `SystemExit` as what it
 is — a bug in that program — and routes it into the counting, reporting and
 repair that any other error from the same place already gets. A node runs the
 same programs in its own loop, which gets the same treatment.
@@ -205,6 +206,106 @@ class TestItIsTreatedAsTheProgramsBug:
 
         assert sent, "the caller was never answered"
         assert "error" in sent[0][2]
+
+
+class TestTheOtherPlacesAProgramRuns:
+    """Run on a loop of their own: an exit that got out would end it with `SystemExit`."""
+
+    @staticmethod
+    def _run(tmp_path: Path, code: str, then: Any) -> DynamicAgent:
+        agent = make_agent(tmp_path, code)
+
+        async def scenario() -> None:
+            await agent.on_start()
+            await then(agent)
+            await shut_down(agent)
+
+        asyncio.run(scenario())
+        return agent
+
+    @pytest.mark.parametrize("exits", ["raise SystemExit('bye')", "import sys\nsys.exit('bye')"])
+    def test_a_module_that_exits_fails_to_compile(self, tmp_path: Path, exits: str) -> None:
+        agent = make_agent(tmp_path, exits)
+        asyncio.run(agent.on_start())
+        assert agent.state is ActorState.FAILED
+
+    def test_background_work_that_exits_fails_alone(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async def until_logged(_agent: DynamicAgent) -> None:
+            await until(lambda: "Background task background failed" in caplog.text)
+
+        self._run(
+            tmp_path,
+            "async def work():\n    raise SystemExit('bye')\n"
+            "async def setup(agent):\n    agent.run_in_background(work())\n",
+            until_logged,
+        )
+        assert "only agent.stop() ends an agent" in caplog.text
+
+    async def test_background_work_gives_its_result_and_takes_a_cancellation(
+        self, tmp_path: Path
+    ) -> None:
+        agent = make_agent(tmp_path, "")
+        ended: list[str] = []
+
+        async def answers() -> str:
+            return "done"
+
+        async def waits() -> None:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.append("waits")
+
+        assert await agent._api.run_in_background(answers()) == "done"
+        waiting = agent._api.run_in_background(waits())
+        await until(lambda: waiting.get_coro().cr_await is not None)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        assert ended == ["waits"]
+
+    @pytest.mark.filterwarnings("error")
+    async def test_background_work_cancelled_before_it_starts_is_closed(
+        self, tmp_path: Path
+    ) -> None:
+        agent = make_agent(tmp_path, "")
+
+        async def never() -> None:
+            raise AssertionError("it started")
+
+        work = never()
+        task = agent._api.run_in_background(work)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await until(lambda: work.cr_frame is None)
+
+    @pytest.mark.parametrize("kind", ["def", "async def"])
+    def test_a_hook_that_exits_is_logged(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, kind: str
+    ) -> None:
+        async def call_the_hooks(agent: DynamicAgent) -> None:
+            await agent.on_model_swapped("m", None)
+            await agent._run_generated_cleanup()
+
+        self._run(
+            tmp_path,
+            f"{kind} on_model(agent, key, model):\n    raise SystemExit('bye')\n"
+            f"{kind} cleanup(agent):\n    raise SystemExit('bye')\n",
+            call_the_hooks,
+        )
+        assert "on_model() error: bye" in caplog.text
+        assert "cleanup() error: bye" in caplog.text
+
+    def test_a_state_upgrade_that_exits_fails_the_agent(self, tmp_path: Path) -> None:
+        agent = make_agent(
+            tmp_path,
+            "STATE_VERSION = 2\ndef upgrade_state(state, version):\n    raise SystemExit('bye')\n",
+        )
+        agent.persist("count", 1)
+        asyncio.run(agent.on_start())
+        assert agent.state is ActorState.FAILED
 
 
 class TestStoppingStillStops:

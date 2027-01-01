@@ -63,6 +63,15 @@ class ProviderUnavailable(Exception):
         self.last = last
 
 
+class FinalError(Exception):
+    """A failure no further attempt is made for, whatever it was raised from or during.
+
+    For a provider that knows another try could not help, or would be paid for
+    twice. Where it is raised can be inside the handling of a transport failure
+    that has nothing to do with the call, which `_chain` would find.
+    """
+
+
 def status_of(exc: BaseException) -> int | None:
     """The HTTP status an SDK exception carries, or None if it carries none."""
     for attr in ("status_code", "status", "code"):
@@ -109,6 +118,8 @@ def is_retryable(exc: BaseException) -> bool:
     vendor its own copy, and then the library's name is not even the one this
     process imports.
     """
+    if isinstance(exc, FinalError):
+        return False
     status = status_of(exc)
     if status is not None:
         return status in RETRYABLE_STATUS

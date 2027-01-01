@@ -32,8 +32,9 @@ on the ordinary stack never sees it.
 import ast
 import logging
 import re
+import textwrap
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -212,6 +213,83 @@ def imports_a_repair_adds(original: str, repaired: str) -> list[str]:
     if had is None:
         had = _imported_by_line(original)
     return sorted(added - had - REPAIR_MAY_IMPORT)
+
+
+#: The functions the host runs a program by. A repair that loses one leaves an
+#: agent that reads as running and no longer does that part of its work.
+HOST_CALLS = (
+    "setup",
+    "process",
+    "handle_task",
+    "cleanup",
+    "on_answer",
+    "on_model",
+    "upgrade_state",
+)
+
+#: A module-level ``def``, for code that does not parse.
+_DEF_LINE = re.compile(r"^(?:async[ \t]+)?def[ \t]+([A-Za-z_]\w*)", re.MULTILINE)
+
+#: Values that are a function when what they name is one, and values that never are.
+_NAMES_A_FUNCTION = (ast.Name, ast.Attribute, ast.Lambda)
+_NEVER_A_FUNCTION = (ast.Constant, ast.JoinedStr, ast.List, ast.Tuple, ast.Dict, ast.Set)
+
+
+def entry_points_a_repair_drops(current: str, repaired: str) -> list[str]:
+    """The functions of `HOST_CALLS` that ``current`` has and ``repaired`` does not.
+
+    In doubt, nothing is dropped. What ``current`` has is only what is plainly a
+    function: a program that calls a value of its own ``process`` is broken by
+    that name, and the repair for it is another one. In ``repaired``, anything
+    that could be a function counts. A ``repaired`` that does not parse drops
+    nothing: compiling it reports that.
+    """
+    try:
+        has = _functions_of(ast.iter_child_nodes(_parse(repaired)), in_doubt=True)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    if "*" in has:
+        return []
+    try:
+        had = _functions_of(ast.iter_child_nodes(_parse(current)), in_doubt=False)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        had = set(_DEF_LINE.findall(textwrap.dedent(current)))
+    return [name for name in HOST_CALLS if name in had and name not in has]
+
+
+def _functions_of(nodes: Iterable[ast.AST], *, in_doubt: bool) -> set[str]:
+    """The names a module binds to functions, those inside an ``if`` or a ``try`` too.
+
+    ``in_doubt`` says whether a name bound to what may or may not be one counts.
+    """
+    names: set[str] = set()
+    for node in nodes:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            # What its body binds is its own.
+            names.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update(alias.asname or alias.name for alias in node.names)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            if isinstance(node.value, _NAMES_A_FUNCTION) or (
+                in_doubt and not isinstance(node.value, _NEVER_A_FUNCTION)
+            ):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                names.update(target.id for target in targets if isinstance(target, ast.Name))
+        elif isinstance(node, ast.If) and _runs_as_a_script_only(node.test):
+            names |= _functions_of(node.orelse, in_doubt=in_doubt)
+        else:
+            names |= _functions_of(ast.iter_child_nodes(node), in_doubt=in_doubt)
+    return names
+
+
+def _runs_as_a_script_only(test: ast.expr) -> bool:
+    """Whether ``test`` is ``__name__ == "__main__"``, which a program run by the host is not."""
+    return (
+        isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+        and isinstance(test.ops[0], ast.Eq)
+    )
 
 
 def _imported(code: str) -> set[str] | None:
@@ -431,13 +509,13 @@ def parse_program(code: str) -> ast.AST:
     return _parse(code)
 
 
-def _parse(code: str) -> ast.AST:
+def _parse(code: str) -> ast.Module:
     """``ast.parse(code)``, run where a too-deep program is an error and not a crash.
 
     Raises whatever the parse raised. Where a thread cannot be given the
     stack, the parse runs in place, as it always did.
     """
-    outcome: list[ast.AST | BaseException] = []
+    outcome: list[ast.Module | BaseException] = []
 
     def run() -> None:
         try:

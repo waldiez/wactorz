@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from wactorz.node.agent import NodeAgent
-from wactorz.node.llm import BridgeProvider
+from wactorz.node.llm import BridgeProvider, NoAnswerFromMainError
 from wactorz.node.runner import NodeRunner
 
 
@@ -44,15 +44,15 @@ class TestTheFrame:
 
     async def test_a_request_main_never_answered_is_a_timeout(self, tmp_path: Path) -> None:
         # Through the real request path: it waits with `asyncio.wait_for`, and
-        # turns its timeout into no reply.
+        # turns its timeout into no reply, which the provider raises for.
         agent = _agent(tmp_path)
 
-        text, _usage = await BridgeProvider(agent)._complete(
-            [{"role": "user", "content": "tide?"}], timeout=0.05
-        )
+        with pytest.raises(NoAnswerFromMainError):
+            await BridgeProvider(agent)._complete(
+                [{"role": "user", "content": "tide?"}], timeout=0.05
+            )
 
         frame = agent._build_metrics()
-        assert text == ""
         assert frame["llm_timeouts"] == 1
         # Less a tick at most: the loop may wake a timer up to one tick of the
         # monotonic clock early, which on Windows is about 16 ms.

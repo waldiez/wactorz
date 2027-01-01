@@ -846,6 +846,17 @@ CONFIG = AppConfig(
 )
 
 
+def anthropic_api_key(shared_key: str) -> str | None:
+    """The key to give Anthropic's client; None for it to use ``ANTHROPIC_AUTH_TOKEN``.
+
+    That is ``ANTHROPIC_API_KEY``, or else ``shared_key``. The client reads the
+    bearer token itself, but only when it is given no key at all: an empty one
+    counts as a key, and is sent in the token's place.
+    """
+    key = os.getenv("ANTHROPIC_API_KEY") or shared_key
+    return None if not key and os.getenv("ANTHROPIC_AUTH_TOKEN") else key
+
+
 def deploy_target(node_name: str) -> DeployTarget | None:
     """The configured target for ``node_name``, or None if it isn't configured.
 

@@ -21,6 +21,7 @@ from wactorz.agents.function_agent import FunctionAgent, MeteredLLM, agent, spec
 from wactorz.agents.llm import cost as cost_module
 from wactorz.agents.llm.providers.fake import FakeProvider
 from wactorz.agents.llm_agent import LLMProvider
+from wactorz.config import anthropic_api_key
 from wactorz.llm_factory import ProviderUnavailableError, agent_provider, create_provider
 from wactorz.node.hosted import NodeHosted
 
@@ -178,6 +179,38 @@ class TestTheKeyComesFromTheConfiguration:
         provider = agent_provider("anthropic", "claude-haiku-5-5")
 
         assert provider.model == "claude-haiku-5-5"  # pyright: ignore[reportAttributeAccessIssue]
+
+    @pytest.mark.skipif(
+        importlib.util.find_spec("anthropic") is None, reason="the anthropic extra is not installed"
+    )
+    @pytest.mark.parametrize("build", [agent_provider, create_provider])
+    def test_an_anthropic_bearer_token_alone_is_what_is_sent(
+        self, build: Callable[[str, str], Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Asked of the installed client: it is what decides which credential goes out.
+        _system(monkeypatch, "anthropic", "")
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "gateway-token")
+
+        provider = build("anthropic", "claude-haiku-5-5")
+
+        assert provider.client.auth_headers == {"Authorization": "Bearer gateway-token"}
+
+    @pytest.mark.parametrize(
+        ("own", "shared", "token", "given"),
+        [
+            ("sk-own", "sk-shared", "token", "sk-own"),
+            ("", "sk-shared", "token", "sk-shared"),
+            ("", "", "token", None),
+            ("", "", "", ""),
+        ],
+    )
+    def test_a_bearer_token_is_used_only_when_there_is_no_key(
+        self, own: str, shared: str, token: str, given: str | None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", own)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", token)
+
+        assert anthropic_api_key(shared) == given
 
 
 class TestARefusalSaysWhy:

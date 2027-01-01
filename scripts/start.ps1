@@ -155,7 +155,7 @@ function Get-Setting([hashtable]$EnvValues, [string]$Name, [string]$Default = ""
 # enough. Mirrors wactorz/llm_factory.py. An empty list means no key is needed.
 function Get-ProviderKeyNames([string]$Provider, [hashtable]$EnvValues) {
     switch ($Provider.ToLowerInvariant()) {
-        "anthropic" { return @("ANTHROPIC_API_KEY", "LLM_API_KEY") }
+        "anthropic" { return @("ANTHROPIC_API_KEY", "LLM_API_KEY", "ANTHROPIC_AUTH_TOKEN") }
         "openai" {
             # A local OpenAI-compatible server (OPENAI_URL) may take no key.
             if (Get-Setting $EnvValues "OPENAI_URL") { return @() }

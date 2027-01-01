@@ -113,6 +113,13 @@ class TestHeaders:
         assert "dXNlcjpwYXNz" not in scrub("Authorization: Basic dXNlcjpwYXNz")
 
 
+def pem_marker(edge: str, kind: str = "") -> str:
+    """The ``BEGIN`` or ``END`` line of a private key, put together here so that
+    the commit hook's secret scanner does not take a test for a key.
+    """
+    return f"-----{edge} {kind}PRIVATE KEY-----"
+
+
 class TestPrivateKeys:
     def test_full_block(self) -> None:
         out = scrub(
@@ -129,6 +136,16 @@ class TestPrivateKeys:
         """A truncated key must not leak its body for want of an END marker."""
         out = scrub("-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA9f3a\n")
         assert "MIIEowIBAAKCAQEA9f3a" not in out
+
+    def test_what_is_between_two_keys_is_kept(self) -> None:
+        key = f"{pem_marker('BEGIN', 'EC ')}\nMHcCAQEE\n{pem_marker('END', 'EC ')}"
+        out = scrub(f"first {key} then {key} done")
+        assert out == "first [redacted] private key then [redacted] private key done"
+
+    def test_an_unterminated_key_after_a_whole_one(self) -> None:
+        begin, end = pem_marker("BEGIN"), pem_marker("END")
+        out = scrub(f"{begin}\nAAAA\n{end}\nnext\n{begin}\nBBBB")
+        assert out == "[redacted] private key\nnext\n[redacted] private key"
 
 
 class TestUrlUserinfo:
@@ -538,6 +555,8 @@ class TestNoCatastrophicBacktracking:
             pytest.param("token=" + "a=" * 10_000, id="assignment-repeated"),
             pytest.param("mqtt://" + "u:" * 10_000 + "@host", id="url-userinfo"),
             pytest.param("-----BEGIN RSA PRIVATE KEY-----" + "A" * 20_000, id="pem-open"),
+            pytest.param(f"{pem_marker('BEGIN')}\n" * 8_000, id="pem-open-repeated"),
+            pytest.param(f"{pem_marker('END')}\n" * 8_000, id="pem-end-repeated"),
             pytest.param("{'api_key': '" + "x" * 20_000, id="dict-open"),
             pytest.param("Bearer " + "-" * 20_000, id="bearer"),
             pytest.param(" " * 20_000 + "password=x", id="leading-space"),

@@ -100,7 +100,7 @@ def model_config(actor: Any) -> Any:
     provider took them: the environment and the system's configuration.
     """
     # Only here: the configuration module reads the environment at import.
-    from wactorz.config import CONFIG
+    from wactorz.config import CONFIG, anthropic_api_key
 
     provider = getattr(actor.llm, "provider", actor.llm)
     kind = type(provider).__name__
@@ -114,7 +114,7 @@ def model_config(actor: Any) -> Any:
             "anthropic",
             AnthropicConfig,
             model=model,
-            api_key=os.environ.get("ANTHROPIC_API_KEY") or key,
+            api_key=anthropic_api_key(key),
         )
     if kind == "OpenAIProvider":
         return _build(

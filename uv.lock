@@ -5784,7 +5784,7 @@ requires-dist = [
     { name = "ag2", marker = "extra == 'ag2'", specifier = ">=1.1" },
     { name = "aiobotocore", marker = "extra == 'all'", specifier = ">=3.10.0" },
     { name = "aiobotocore", marker = "extra == 'bedrock'", specifier = ">=3.10.0" },
-    { name = "aiohttp", specifier = ">=3.13.3" },
+    { name = "aiohttp", specifier = ">=3.14.4" },
     { name = "aiomqtt", specifier = ">=2.5.1" },
     { name = "anthropic", marker = "extra == 'all'", specifier = ">=0.86.0" },
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.86.0" },

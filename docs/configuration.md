@@ -78,7 +78,7 @@ The template sets these because each differs from what Wactorz does with it unse
 | `LLM_COST_LIMIT_USD` | `0` (none) | A spend cap per period. A value set in the dashboard's Settings wins over this one |
 | `LLM_COST_LIMIT_PERIOD` | `monthly` | `daily`, `weekly` or `monthly`; the cap resets at the start of each |
 | `LLM_OVERRIDES` | _(none)_ | A different provider or model for particular jobs (the planner, summaries, …); see [per-call-site overrides](architecture.md#per-call-site-overrides) |
-| `ANTHROPIC_AUTH_TOKEN` | _(none)_ | For Anthropic, a bearer token in place of an API key, such as a gateway's |
+| `ANTHROPIC_AUTH_TOKEN` | _(none)_ | For Anthropic, a bearer token in place of an API key, such as a gateway's. Used when neither `ANTHROPIC_API_KEY` nor `LLM_API_KEY` is set |
 
 ## Broker
 

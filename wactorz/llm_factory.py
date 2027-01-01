@@ -44,7 +44,7 @@ from .agents.llm.providers.nim import NIMProvider
 from .agents.llm.providers.ollama import OllamaProvider
 from .agents.llm.providers.openai import OpenAIProvider
 from .agents.llm_agent import LLMProvider
-from .config import CONFIG, _unquote
+from .config import CONFIG, _unquote, anthropic_api_key
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ def parse_overrides(raw: str | None) -> dict[str, str]:
 def _build_anthropic(model: str | None, shared_key: str) -> LLMProvider:
     return AnthropicProvider(
         model=model or CONFIG.llm_model,
-        api_key=os.getenv("ANTHROPIC_API_KEY") or shared_key,
+        api_key=anthropic_api_key(shared_key),
     )
 
 

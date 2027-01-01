@@ -554,6 +554,16 @@ class TestAG2Bridge:
         assert isinstance(anthropic, FakeAnthropicConfig)
         assert anthropic.settings == {"model": "claude-haiku-4-5", "api_key": "sk-ant-test"}
 
+        monkeypatch.setattr(config_module, "CONFIG", replace(config_module.CONFIG, llm_api_key=""))
+        monkeypatch.delenv("ANTHROPIC_API_KEY")
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "gateway-token")
+        by_token = bridge.model_config(self._actor(tmp_path, AnthropicProvider()))
+        # No key, so that the client reads the token.
+        assert by_token.settings == {"model": "claude-haiku-4-5", "api_key": None}
+        monkeypatch.setattr(
+            config_module, "CONFIG", replace(config_module.CONFIG, llm_api_key="cfg-key")
+        )
+
         openai = bridge.model_config(self._actor(tmp_path, OpenAIProvider()))
         assert isinstance(openai, FakeOpenAIConfig)
         assert openai.settings == {"model": "gpt-4o-mini", "api_key": "cfg-key", "base_url": None}

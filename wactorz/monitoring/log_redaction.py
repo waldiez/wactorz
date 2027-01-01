@@ -108,22 +108,14 @@ _DISCORD_BOT_TOKEN = re.compile(
 )
 
 
-# A complete PEM block, then anything from a BEGIN marker to the end of the
-# record. The second pattern is what stops a truncated key from leaking its body
-# for want of an END marker; it must run after the first.
-_PEM_BLOCK = re.compile(
-    r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----.*?-----END [A-Z ]{0,40}PRIVATE KEY-----",
-    re.DOTALL,
-)
-_PEM_TRAILING = re.compile(
-    r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----.*",
-    re.DOTALL,
-)
+# The two ends of a PEM private key. Two patterns walked by `_redact_private_keys`
+# rather than one with `.*?` between them: that one reads to the end of the text
+# again from every BEGIN that has no END, which is quadratic in a run of them.
+_PEM_BEGIN = re.compile(r"-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----")
+_PEM_END = re.compile(r"-----END [A-Z ]{0,40}PRIVATE KEY-----")
 
-
-# Deliberately carries no BEGIN marker: the trailing pattern runs after the
-# block pattern and would otherwise match its own replacement, swallowing the
-# rest of the record.
+# Deliberately carries no BEGIN marker, or a second pass would take the
+# placeholder for a key and swallow the rest of the record.
 _PEM_PLACEHOLDER = f"{REDACTED} private key"
 
 
@@ -137,11 +129,28 @@ _PEM_PLACEHOLDER = f"{REDACTED} private key"
 _DEPLOY_POSITIONAL = re.compile(r"(?im)^([ \t]*/deploy(?![-\w])\s+\S+\s+)\S.*$")
 
 
+def _redact_private_keys(text: str) -> str:
+    """``text`` with each PEM private key replaced, in one pass over it.
+
+    A key with no END marker goes to the end of the text, so that a truncated
+    one does not leak its body.
+    """
+    kept: list[str] = []
+    position = 0
+    while begin := _PEM_BEGIN.search(text, position):
+        kept += (text[position : begin.start()], _PEM_PLACEHOLDER)
+        end = _PEM_END.search(text, begin.end())
+        if end is None:
+            return "".join(kept)
+        position = end.end()
+    kept.append(text[position:])
+    return "".join(kept)
+
+
 def redact(text: str) -> str:
     """Replace known secret shapes in ``text``. Order matters where noted."""
     text = _DEPLOY_POSITIONAL.sub(rf"\1{REDACTED}", text)
-    text = _PEM_BLOCK.sub(_PEM_PLACEHOLDER, text)
-    text = _PEM_TRAILING.sub(_PEM_PLACEHOLDER, text)
+    text = _redact_private_keys(text)
     text = _URL_USERINFO.sub(rf"\1\2\3{REDACTED}\5", text)
     text = _TELEGRAM_BOT_TOKEN.sub(rf"\1{REDACTED}", text)
     text = _JWT.sub(REDACTED, text)

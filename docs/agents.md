@@ -728,7 +728,7 @@ catalogue or installer, so no model API key is needed.
 Steps that work together are declared together. Each step stays an agent of
 its own; the pipeline groups them, adds a schedule and rules, and records
 itself beside the planner's pipelines so `/rules` lists it and `/rules delete`
-stops the whole of it:
+deletes the whole of it, until the next start:
 
 ```python
 watch = wactorz.pipeline(

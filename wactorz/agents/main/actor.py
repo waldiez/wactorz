@@ -232,6 +232,9 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         super().__init__(llm_provider=llm_provider, **kwargs)
         self._prompt_fragments = fragments
         self._result_futures: dict[str, asyncio.Future[Any]] = {}
+        #: Held while a rule is deleted: two deleted at once would each keep the
+        #: agent they share, for the other.
+        self._rule_deletion = asyncio.Lock()
         # Queued monitor notifications — prepended to next user response, and
         # capped at MAX_PENDING_NOTIFICATIONS: they drain only when someone
         # chats, so on an idle system with a failing agent nothing empties them.
@@ -1731,11 +1734,13 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         """
         return self.nodes.running_agent(name)
 
-    async def delete_spawned_agent(self, name: str, node: str | None = None) -> None:
+    async def delete_spawned_agent(
+        self, name: str, node: str | None = None, *, reason: str = ""
+    ) -> None:
         """Delete the agent ``name``, on ``node`` when given, and every trace of it, so a spawn
-        by that name starts afresh.
+        by that name starts afresh. ``reason`` goes in the conversation's note of it.
         """
-        await self.lifecycle.delete_spawned_agent(name, node)
+        await self.lifecycle.delete_spawned_agent(name, node, reason=reason)
 
     async def _purge_agent_retained_topics(self, actor_id: str | None) -> None:
         await self.lifecycle._purge_agent_retained_topics(actor_id)

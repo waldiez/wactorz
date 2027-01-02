@@ -65,6 +65,21 @@ class TestSpawnRegistry:
         assert len(reg) == 1
         assert [e["node"] for e in reg.named("weather")] == ["node-b"]
 
+    def test_a_rewritten_entry_still_says_a_rule_created_it(self, main: MainActor) -> None:
+        main._save_to_spawn_registry({**_cfg("watcher"), "_rule": True, "_rule_task": "t"})
+        main._save_to_spawn_registry({**_cfg("watcher", node="pi"), "code": "v2"})
+
+        entry = main._get_spawn_registry().only("watcher")
+        assert entry is not None
+        assert (entry["code"], entry["_rule"], entry["_rule_task"]) == ("v2", True, "t")
+
+    def test_one_made_after_a_delete_is_not_the_rules(self, main: MainActor) -> None:
+        main._save_to_spawn_registry({**_cfg("watcher"), "_rule": True})
+        main._remove_from_spawn_registry("watcher")
+        main._save_to_spawn_registry(_cfg("watcher"))
+
+        assert "_rule" not in (main._get_spawn_registry().only("watcher") or {})
+
     def test_a_second_agent_alongside_is_an_entry_of_its_own(self, main: MainActor) -> None:
         main._save_to_spawn_registry(_cfg("weather"))
         main._save_to_spawn_registry({**_cfg("weather", node="pi"), "alongside": True})

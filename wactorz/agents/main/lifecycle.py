@@ -488,7 +488,9 @@ class LifecycleService:
         ):
             raise ProtectedAgentError(name)
 
-    async def delete_spawned_agent(self, name: str, node: str | None = None) -> None:
+    async def delete_spawned_agent(
+        self, name: str, node: str | None = None, *, reason: str = ""
+    ) -> None:
         """Permanently delete an agent.
 
         Unlike a stop (which preserves state so the agent can resume later),
@@ -508,6 +510,7 @@ class LifecycleService:
 
         ``node`` says which agent of the name, "" for main's own; None for the
         only one main keeps, or else wherever the heartbeats say it runs.
+        ``reason`` is what the conversation's note gives as the cause.
 
         Raises ProtectedAgentError, with nothing changed, for one of main's own
         that may not be deleted.
@@ -528,7 +531,7 @@ class LifecycleService:
             )
             await self._clear_agent_manifest(name, actor_id)
             await self._purge_agent_retained_topics(actor_id)
-            self._record_agent_deletion(name, reason=f"deleted from node '{node}'")
+            self._record_agent_deletion(name, reason=reason or f"deleted from node '{node}'")
             return
 
         # Local path — stop the actor and wipe its persistence directly.
@@ -551,7 +554,7 @@ class LifecycleService:
                 await self._purge_local_agent_persistence(target, name)
                 await self._clear_agent_manifest(name, actor_id)
                 await self._purge_agent_retained_topics(actor_id)
-                self._record_agent_deletion(name, reason="deleted")
+                self._record_agent_deletion(name, reason=reason or "deleted")
                 return
 
             if supervised:
@@ -561,7 +564,7 @@ class LifecycleService:
         # stale retained messages from a previous incarnation are cleared.
         await self._clear_agent_manifest(name, actor_id)
         await self._purge_agent_retained_topics(actor_id)
-        self._record_agent_deletion(name, reason="deleted (no live actor found)")
+        self._record_agent_deletion(name, reason=reason or "deleted (no live actor found)")
 
     async def remove_node(self, node: str) -> list[str]:
         """Remove ``node`` and every agent on it from main and the broker; the agents' names.

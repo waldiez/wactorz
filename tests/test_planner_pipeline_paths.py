@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from wactorz.agents.llm.providers.fake import FakeProvider
+from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.agents.planner import pipeline as pipeline_mod
 from wactorz.agents.planner.agent import PlannerAgent
 from wactorz.agents.planner.pipeline import pipeline_summary
@@ -52,6 +53,9 @@ class FakeMain:
 
     def save_pipeline_rule(self, rule: dict[str, Any]) -> None:
         self.saved_rules.append(rule)
+
+    def _get_spawn_registry(self) -> SpawnRegistry:
+        return SpawnRegistry()
 
     def _save_to_spawn_registry(self, cfg: dict[str, Any]) -> None:
         self.spawn_registry.append(cfg)

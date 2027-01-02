@@ -14,6 +14,7 @@ import logging
 import re
 import time
 import uuid
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from wactorz.llm_factory import provider_for
@@ -23,6 +24,8 @@ from ..mixins import agent_type
 from ..planner import PlannerAgent
 from ..prompts.assemble import PromptFragment
 from ..prompts.fragments import DEFAULT_FRAGMENTS
+from .lifecycle import ProtectedAgentError
+from .spawn_registry import placed_on
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -158,6 +161,25 @@ _CONDITION_WORDS = {
     "gte": "is at least",
     "lte": "is at most",
 }
+
+
+@dataclass
+class RuleDeletion:
+    """What became of each agent of a rule that is being deleted."""
+
+    deleted: list[str] = field(default_factory=list)
+    #: Each with the reason it was kept.
+    kept: list[str] = field(default_factory=list)
+    gone: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        """The part of the reply that names the agents."""
+        lines = [f"Deleted agents: {', '.join(self.deleted) or 'none'}."]
+        if self.kept:
+            lines.append(f"Kept: {', '.join(self.kept)}.")
+        if self.gone:
+            lines.append(f"Already gone: {', '.join(self.gone)}.")
+        return "\n".join(lines)
 
 
 class PlanningMixin(_Host):
@@ -358,31 +380,112 @@ class PlanningMixin(_Host):
         return "\n".join(lines)
 
     async def delete_pipeline_rule(self, rule_id: str) -> str:
-        """Stop all agents for a rule and remove it from registry."""
-        rules = self.get_pipeline_rules()
-        rule = rules.get(rule_id)
+        """Delete a rule and the agents that go with it, here or on a node; the reply for the user.
+
+        Only its own agents go. One that was already running when the rule was
+        made belongs to whoever made it, and one another rule lists stays until
+        the last of those rules is deleted.
+        """
+        async with self._rule_deletion:
+            return await self._delete_rule(rule_id)
+
+    async def _delete_rule(self, rule_id: str) -> str:
+        """Delete the rule ``rule_id`` while no other is being deleted; the reply for the user."""
+        rule = self.get_pipeline_rules().get(rule_id)
         if not rule:
             return f"No rule found with id '{rule_id}'."
-        agents = rule.get("agents", [])
-        stopped = []
-        for agent_name in agents:
-            # The running agent is named by its id, so a second agent of the
-            # name on a node neither keeps this one's entry nor loses its own.
-            actor = self._registry.find_by_name(agent_name) if self._registry else None
-            self._remove_from_spawn_registry(
-                agent_name, actor_id=actor.actor_id if actor is not None else None
-            )
-            if self._registry and actor is not None:
-                actor_id = actor.actor_id
-                await actor.stop()
-                await self._registry.unregister(actor_id)
-                await self._clear_agent_manifest(agent_name, actor_id)
-                self._record_agent_deletion(agent_name, reason=f"pipeline rule '{rule_id}' deleted")
-                stopped.append(agent_name)
-        del rules[rule_id]
+        outcome = RuleDeletion()
+        for name in dict.fromkeys(rule.get("agents", [])):
+            await self._delete_rule_agent(name, rule_id, rule, outcome)
+        # Read again: another rule may have been saved while the agents stopped.
+        rules = self.get_pipeline_rules()
+        rules.pop(rule_id, None)
         self.persist(PIPELINE_RULES_KEY, rules)
-        task_preview = rule.get("task", "")[:60]
-        return f"Rule '{rule_id}' deleted. Stopped agents: {', '.join(stopped) or 'none running'}.\nRule was: {task_preview}"
+        return "\n".join(
+            (
+                f"Rule '{rule_id}' deleted. {outcome.summary()}",
+                f"Rule was: {rule.get('task', '')[:60]}",
+            )
+        )
+
+    async def _delete_rule_agent(
+        self, name: str, rule_id: str, rule: dict[str, Any], outcome: RuleDeletion
+    ) -> None:
+        """Delete the agent ``name`` of a rule being deleted, or not, noting which in ``outcome``."""
+        user = self._other_rule_using(name, rule_id)
+        if user:
+            if self._brought(name, rule):
+                self._hand_over(name, user)
+            outcome.kept.append(f"{name} (rule '{user}' uses it)")
+            return
+        nodes = self._nodes_of_rule_agent(name, rule)
+        if not nodes:
+            if self._is_known_agent(name):
+                outcome.kept.append(f"{name} (not created by a rule)")
+            else:
+                outcome.gone.append(name)
+        for node in nodes:
+            try:
+                await self.delete_spawned_agent(
+                    name, node, reason=f"pipeline rule '{rule_id}' deleted"
+                )
+            except ProtectedAgentError:
+                outcome.kept.append(f"{name} (protected)")
+            else:
+                outcome.deleted.append(f"{name}@{node}" if node else name)
+
+    def _other_rule_using(self, name: str, rule_id: str) -> str:
+        """The id of a rule other than ``rule_id`` that lists the agent ``name``, or ""."""
+        return next(
+            (
+                other_id
+                for other_id, other in self.get_pipeline_rules().items()
+                if other_id != rule_id and name in other.get("agents", [])
+            ),
+            "",
+        )
+
+    def _nodes_of_rule_agent(self, name: str, rule: dict[str, Any]) -> list[str]:
+        """Where the agent ``name`` that came with ``rule`` is placed, "" for main; empty for none.
+
+        The planner marks the entry of every agent it creates for a rule, so an
+        unmarked one is somebody else's. One a pipeline declared in code brought
+        has no entry unless it was moved.
+        """
+        entries = self._get_spawn_registry()
+        if not self._brought(name, rule):
+            return [placed_on(entry) for entry in entries.named(name) if entry.get("_rule")]
+        if self._registry and self._registry.find_by_name(name):
+            return [""]
+        if not self._is_known_agent(name):
+            return []
+        entry = entries.only(name)
+        return [placed_on(entry) if entry is not None else self._node_running_agent(name)]
+
+    @staticmethod
+    def _brought(name: str, rule: dict[str, Any]) -> bool:
+        """Whether ``name`` came with a pipeline declared in code: ``rule``, or one deleted before it."""
+        return rule.get("source") == "pipeline" or name in rule.get("handed_over", [])
+
+    def _hand_over(self, name: str, rule_id: str) -> None:
+        """Have the rule ``rule_id`` answer for a pipeline's agent, which nothing else marks.
+
+        The pipeline it came with is being deleted, and the agent is to go with
+        the last rule that uses it.
+        """
+        rule = self.get_pipeline_rules()[rule_id]
+        handed_over = [*rule.get("handed_over", []), name]
+        self.save_pipeline_rule({**rule, "handed_over": handed_over})
+
+    def _is_known_agent(self, name: str) -> bool:
+        """Whether an agent ``name`` is kept by main, runs here or on a node, or is to be restarted."""
+        supervisor = getattr(self._registry, "_supervisor_ref", None)
+        return bool(
+            self._get_spawn_registry().named(name)
+            or (self._registry and self._registry.find_by_name(name))
+            or (supervisor is not None and supervisor.supervises(name))
+            or self._node_running_agent(name)
+        )
 
     _PLANNING_KEYWORDS: ClassVar[list[str]] = [
         # Coordination signals

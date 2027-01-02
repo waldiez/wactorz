@@ -83,6 +83,7 @@ class _Main:
         m._persistent_state = {}
         m._mqtt_client = None
         m._history_summary = ""
+        m._rule_deletion = asyncio.Lock()
         m.get_user_facts = dict
         m.get_pending_plans = dict
         m.get_pipeline_rules = dict
@@ -100,7 +101,7 @@ class _Main:
         m.list_topics = lambda keyword="": (self.calls["topics"].append(keyword), [])[1]
         m._get_spawn_registry = SpawnRegistry
 
-        async def _delete(name: str, node: str | None = None) -> None:
+        async def _delete(name: str, node: str | None = None, *, reason: str = "") -> None:
             self.calls["deleted"].append(name)
 
         m.delete_spawned_agent = _delete

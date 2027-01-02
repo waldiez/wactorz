@@ -35,6 +35,10 @@ NODE_START_S = 120.0
 #: How often it looks while it waits.
 NODE_POLL_S = 0.5
 
+#: The spawn result of an agent sent to a node that did not report it in time.
+#: It is kept there, and may still start.
+NOT_STARTED_ON_NODE = "not_started_on_node"
+
 
 class ExecutionMixin(_Host):
     """Running a plan's steps. Mix into a PlannerAgent host."""
@@ -155,7 +159,7 @@ class ExecutionMixin(_Host):
             await asyncio.sleep(NODE_POLL_S)
         await self._not_spawned(
             sent.name,
-            "not_started_on_node",
+            NOT_STARTED_ON_NODE,
             f"sent to node '{sent.node}', which did not report it running within {NODE_START_S:g}s",
         )
         return None

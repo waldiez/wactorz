@@ -736,7 +736,7 @@ def _start_maintenance() -> None:
 
 
 def _record_pipelines(main_actor: MainActor, started: list[pipelines.Pipeline]) -> None:
-    """Record each pipeline beside the planner's rules, so `/rules` lists it and `/rules delete` stops it."""
+    """Record each pipeline beside the planner's rules, so `/rules` lists it and `/rules delete` deletes it."""
     known = main_actor.get_pipeline_rules()
     for pipe in started:
         if pipe.name not in known:

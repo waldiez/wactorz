@@ -245,6 +245,17 @@ class TestChoosingHowToDelete:
         assert main.retained_purges()
         assert main.deletions == [("ghost", "deleted (no live actor found)")]
 
+    @pytest.mark.parametrize("where", ["on a node", "here", "nowhere"])
+    async def test_a_reason_given_is_the_one_recorded(self, where: str) -> None:
+        main = _Main(
+            spawn_registry={"sensor": {"node": "rpi"}} if where == "on a node" else None,
+            local={"sensor": _Agent("sensor")} if where == "here" else None,
+        )
+
+        await main.actor.delete_spawned_agent("sensor", reason="rule 'r1' deleted")
+
+        assert main.deletions == [("sensor", "rule 'r1' deleted")]
+
 
 class TestLeavingNothingBehind:
     """What a delete has to clear, on every route."""

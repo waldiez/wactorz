@@ -20,6 +20,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- `/rules delete` deletes the rule's agents on nodes too, with the state they saved. They went on running there, and the
+  reply said none were.
+- `/rules delete` keeps an agent that was already running when the rule was made, and one that another rule uses, and says
+  so. It stopped them.
+- `/rules` shows a rule whose agents run on a node as running.
 - A deploy over a running node is reported as done only when the new node has answered. It took the word of the old one,
   so a node that did not start again was said to be live.
 - A node that is being deployed is not deployed again until that ends: the second `/deploy` is refused and says so.

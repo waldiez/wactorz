@@ -18,7 +18,6 @@ from wactorz.agents.main.commands.dispatch import CommandContext
 from wactorz.agents.main.hosts import VoiceHost
 from wactorz.agents.main.manifests import ManifestRegistry
 from wactorz.agents.main.migration import Migration
-from wactorz.agents.main.planning import PlanningMixin
 from wactorz.agents.main.spawn_registry import SpawnRegistry, address_of, placed_on
 from wactorz.agents.main.turn_actions import TurnActions
 from wactorz.agents.main.voices import placed_node, speaks_for
@@ -371,54 +370,3 @@ class TestTheManifestsOfASharedName:
         assert list(registry.manifests) == ["counter"]
         assert "custom/counter/pi" not in registry.topic_registry
         assert "custom/counter/here" in registry.topic_registry
-
-
-class _RuleOwner:
-    """What deleting a pipeline rule reaches on main, recorded."""
-
-    def __init__(self) -> None:
-        self.removed: list[tuple[str, Any]] = []
-        self.rules = {"r1": {"agents": ["counter"], "task": "count"}}
-        self._registry = SimpleNamespace(
-            find_by_name=lambda name: _Running(name), unregister=self._unregister
-        )
-
-    async def _unregister(self, actor_id: str) -> None:
-        return None
-
-    def get_pipeline_rules(self) -> dict[str, Any]:
-        return self.rules
-
-    def _remove_from_spawn_registry(
-        self, name: str, node: str | None = None, *, actor_id: str | None = None
-    ) -> None:
-        self.removed.append((name, actor_id))
-
-    async def _clear_agent_manifest(self, name: str, actor_id: str | None = None) -> None:
-        return None
-
-    def _record_agent_deletion(self, name: str, reason: str = "") -> None:
-        return None
-
-    def persist(self, key: str, value: Any) -> None:
-        return None
-
-
-class _Running:
-    def __init__(self, name: str) -> None:
-        self.name = name
-        self.actor_id = HERE["actor_id"]
-
-    async def stop(self) -> None:
-        return None
-
-
-class TestDeletingAPipelineRule:
-    async def test_its_agent_leaves_the_registry_by_its_id(self) -> None:
-        # With a second counter on a node, the bare name would name neither and
-        # leave this one's entry to be restored at the next start.
-        owner = _RuleOwner()
-
-        await PlanningMixin.delete_pipeline_rule(cast(Any, owner), "r1")
-
-        assert owner.removed == [("counter", HERE["actor_id"])]

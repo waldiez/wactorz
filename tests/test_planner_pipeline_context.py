@@ -23,6 +23,7 @@ import pytest
 
 from wactorz import config
 from wactorz.agents.llm.providers.fake import FakeProvider
+from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.agents.planner import pipeline as pipeline_mod
 from wactorz.agents.planner.agent import PlannerAgent
 from wactorz.agents.planner.pipeline import (
@@ -80,6 +81,9 @@ class _Main:
 
     def save_pipeline_rule(self, rule: dict[str, Any]) -> None:
         self.saved_rules.append(rule)
+
+    def _get_spawn_registry(self) -> SpawnRegistry:
+        return SpawnRegistry()
 
     def _save_to_spawn_registry(self, cfg: dict[str, Any]) -> None:
         self.spawn_registry.append(cfg)
@@ -267,20 +271,19 @@ class TestExecutePipelinePlan:
     def test_restore_registration_needs_a_registry_and_main(
         self, planner: PlannerAgent, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        planner._register_for_restore({"type": "dynamic"}, "a", "t")
+        planner._register_for_restore({"type": "dynamic", "name": "a"})
         planner._persist_pipeline_rule("t", ["a"])
 
         planner._registry = _Registry()  # pyright: ignore[reportAttributeAccessIssue]
         _use_main(monkeypatch, None)
-        planner._register_for_restore({"type": "dynamic"}, "a", "t")
+        planner._register_for_restore({"type": "dynamic", "name": "a"})
 
         main = _Main()
         _use_main(monkeypatch, main)
-        planner._register_for_restore({"type": "dynamic"}, "a", "x" * 300)
+        planner._register_for_restore({"type": "dynamic", "name": "a"})
 
-        assert main.spawn_registry == [
-            {"type": "dynamic", "name": "a", "_rule": True, "_rule_task": "x" * 200}
-        ]
+        assert main.spawn_registry == [{"type": "dynamic", "name": "a"}]
+        assert planner._rule_marks("a", "x" * 300) == {"_rule": True, "_rule_task": "x" * 200}
 
 
 class TestRuleConflicts:

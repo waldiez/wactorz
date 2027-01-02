@@ -616,6 +616,8 @@ class PlanningHost(ActorHost, Protocol):
     llm: LLMProvider | None
     _result_futures: dict[str, asyncio.Future[Any]]
     _conversation_history: list[dict[str, Any]]
+    #: Held while a rule is deleted, so that one delete sees what another left.
+    _rule_deletion: asyncio.Lock
     #: Handed to every planner main spawns, so it plans for the same integrations.
     _prompt_fragments: tuple[PromptFragment, ...]
 
@@ -627,10 +629,12 @@ class PlanningHost(ActorHost, Protocol):
         self, topic: str, payload: Any, retain: bool = False, qos: int = 0
     ) -> None: ...
 
-    def _remove_from_spawn_registry(
-        self, name: str, node: str | None = ..., *, actor_id: str | None = ...
-    ) -> None: ...
+    def _get_spawn_registry(self) -> SpawnRegistry: ...
 
-    async def _clear_agent_manifest(self, name: str, actor_id: str | None = None) -> None: ...
+    def _node_running_agent(self, name: str) -> str: ...
 
-    def _record_agent_deletion(self, name: str, reason: str = "user request") -> None: ...
+    async def delete_spawned_agent(
+        self, name: str, node: str | None = None, *, reason: str = ""
+    ) -> None:
+        """Delete the agent ``name``, on ``node`` when given, and every trace of it."""
+        ...

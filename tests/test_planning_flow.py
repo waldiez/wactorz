@@ -16,13 +16,17 @@ declaration deliberately is not.
 import asyncio
 import json
 import time
+import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from wactorz.agents.main import planning
-from wactorz.agents.main.planning import PENDING_PLANS_KEY, PlanningMixin
+from wactorz.agents.main.lifecycle import ProtectedAgentError
+from wactorz.agents.main.planning import PENDING_PLANS_KEY, PIPELINE_RULES_KEY, PlanningMixin
+from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.agents.planner import PlannerAgent
 
 ENVELOPE = {
@@ -71,11 +75,14 @@ class _Host(PlanningMixin):
         self._persistence_dir = Path("state") / "main"
         self._result_futures: dict[str, asyncio.Future[Any]] = {}
         self._conversation_history: list[dict[str, Any]] = []
+        self._rule_deletion = asyncio.Lock()
         self.published: list[Any] = []
         self.spawned: list[dict[str, Any]] = []
-        self.removed: list[str] = []
-        self.cleared: list[str] = []
-        self.recorded: list[tuple[str, str]] = []
+        #: The spawn registry's entries, and the agents only a heartbeat tells of.
+        self.entries: list[dict[str, Any]] = []
+        self.on_nodes: dict[str, str] = {}
+        self.protected: set[str] = set()
+        self.deleted: list[tuple[str, str | None, str]] = []
         #: What the next planner replies with: a payload, None for "never", or
         #: an exception raised from spawn.
         self.replies: list[Any] = []
@@ -105,16 +112,21 @@ class _Host(PlanningMixin):
             self._result_futures[kwargs["reply_task_id"]].set_result(reply)
         return object()
 
-    def _remove_from_spawn_registry(
-        self, name: str, node: str | None = None, *, actor_id: str | None = None
+    def _get_spawn_registry(self) -> SpawnRegistry:
+        return SpawnRegistry({entry["actor_id"]: entry for entry in self.entries})
+
+    def _node_running_agent(self, name: str) -> str:
+        return self.on_nodes.get(name, "")
+
+    async def delete_spawned_agent(
+        self, name: str, node: str | None = None, *, reason: str = ""
     ) -> None:
-        self.removed.append(name)
-
-    async def _clear_agent_manifest(self, name: str, actor_id: str) -> None:
-        self.cleared.append(name)
-
-    def _record_agent_deletion(self, name: str, reason: str = "") -> None:
-        self.recorded.append((name, reason))
+        if name in self.protected:
+            raise ProtectedAgentError(name)
+        self.deleted.append((name, node, reason))
+        self.entries = [
+            e for e in self.entries if (e["name"], e.get("node", "")) != (name, node or "")
+        ]
 
 
 def _host(registry: _Registry | None = None) -> _Host:
@@ -434,41 +446,185 @@ class TestFormatting:
         assert guard == "the trigger has person=True and sun.sun state weird 1"
 
 
+def _entry(name: str, node: str = "", *, by_rule: bool = True) -> dict[str, Any]:
+    """A spawn registry entry, marked as the planner marks what it creates for a rule."""
+    entry = {"name": name, "node": node, "actor_id": str(uuid.uuid4())}
+    return {**entry, "_rule": True} if by_rule else entry
+
+
+def _rule_host(*rules: dict[str, Any], entries: list[dict[str, Any]], **kw: Any) -> _Host:
+    host = _host(_Registry(*[_Actor(name) for name in kw.get("running", ())]))
+    host.entries = entries
+    for rule in rules:
+        host.save_pipeline_rule({"task": "when the door opens notify me", **rule})
+    return host
+
+
+def _deleted(host: _Host) -> list[tuple[str, str | None]]:
+    return [(name, node) for name, node, _reason in host.deleted]
+
+
 class TestDeletingARule:
     async def test_an_unknown_rule_is_reported(self) -> None:
         assert await _host().delete_pipeline_rule("nope") == "No rule found with id 'nope'."
 
-    async def test_each_agent_is_stopped_forgotten_and_recorded(self) -> None:
-        running = _Actor("door-watcher")
-        registry = _Registry(running)
-        host = _host(registry)
-        host.save_pipeline_rule(
-            {
-                "rule_id": "r1",
-                "task": "when the door opens notify me",
-                "agents": ["door-watcher", "gone"],
-            }
+    async def test_its_agents_are_deleted_here_and_on_a_node(self) -> None:
+        host = _rule_host(
+            {"rule_id": "r1", "agents": ["door-watcher", "cam"]},
+            entries=[_entry("door-watcher"), _entry("cam", "pi")],
         )
 
         reply = await host.delete_pipeline_rule("r1")
 
-        assert running.stopped is True
-        assert registry.unregistered == ["id-door-watcher"]
-        assert host.removed == ["door-watcher", "gone"]
-        assert host.cleared == ["door-watcher"]
-        assert host.recorded == [("door-watcher", "pipeline rule 'r1' deleted")]
+        why = "pipeline rule 'r1' deleted"
+        assert host.deleted == [("door-watcher", "", why), ("cam", "pi", why)]
         assert host.get_pipeline_rules() == {}
         assert reply == (
-            "Rule 'r1' deleted. Stopped agents: door-watcher.\nRule was: when the door opens notify me"
+            "Rule 'r1' deleted. Deleted agents: door-watcher, cam@pi.\n"
+            "Rule was: when the door opens notify me"
         )
 
-    async def test_without_a_registry_nothing_is_stopped(self) -> None:
-        host = _host()
-        host.save_pipeline_rule({"rule_id": "r1", "task": "t", "agents": ["a"]})
+    async def test_an_agent_no_rule_created_is_kept(self) -> None:
+        host = _rule_host(
+            {"rule_id": "r1", "agents": ["thermometer", "collector", "far"]},
+            entries=[_entry("thermometer", "pi", by_rule=False)],
+            running=["collector"],
+        )
+        host.on_nodes["far"] = "pi"
 
         reply = await host.delete_pipeline_rule("r1")
 
-        assert "Stopped agents: none running." in reply
+        assert host.deleted == []
+        assert "Deleted agents: none." in reply
+        for name in ("thermometer", "collector", "far"):
+            assert f"{name} (not created by a rule)" in reply
+
+    async def test_of_a_shared_name_only_the_rules_own_is_deleted(self) -> None:
+        host = _rule_host(
+            {"rule_id": "r1", "agents": ["counter"]},
+            entries=[_entry("counter", by_rule=False), _entry("counter", "pi")],
+            running=["counter"],
+        )
+
+        await host.delete_pipeline_rule("r1")
+
+        assert _deleted(host) == [("counter", "pi")]
+
+    async def test_a_shared_agent_goes_with_the_last_rule_using_it(self) -> None:
+        host = _rule_host(
+            {"rule_id": "r1", "agents": ["filter"]},
+            {"rule_id": "r2", "agents": ["filter"]},
+            entries=[_entry("filter")],
+        )
+
+        first = await host.delete_pipeline_rule("r1")
+        assert host.deleted == []
+        assert "Kept: filter (rule 'r2' uses it)." in first
+
+        await host.delete_pipeline_rule("r2")
+        assert _deleted(host) == [("filter", "")]
+
+    async def test_a_shared_agent_goes_when_both_rules_are_deleted_at_once(self) -> None:
+        host = _rule_host(
+            {"rule_id": "r1", "agents": ["filter", "one"]},
+            {"rule_id": "r2", "agents": ["filter", "two"]},
+            entries=[_entry("filter"), _entry("one"), _entry("two")],
+        )
+        delete = host.delete_spawned_agent
+
+        async def _slowly(name: str, node: str | None = None, *, reason: str = "") -> None:
+            await asyncio.sleep(0)
+            await delete(name, node, reason=reason)
+
+        host.delete_spawned_agent = _slowly
+
+        await asyncio.gather(host.delete_pipeline_rule("r1"), host.delete_pipeline_rule("r2"))
+
+        assert sorted(name for name, _node in _deleted(host)) == ["filter", "one", "two"]
+        assert host.get_pipeline_rules() == {}
+
+    @pytest.mark.parametrize("source", [None, "pipeline"])
+    async def test_an_agent_found_nowhere_is_said_to_be_gone(self, source: str | None) -> None:
+        host = _rule_host({"rule_id": "r1", "agents": ["ghost"], "source": source}, entries=[])
+
+        reply = await host.delete_pipeline_rule("r1")
+
+        assert host.deleted == []
+        assert "Already gone: ghost." in reply
+
+    async def test_a_rule_saved_meanwhile_is_not_lost(self) -> None:
+        host = _rule_host({"rule_id": "r1", "agents": ["a"]}, entries=[_entry("a")])
+        delete = host.delete_spawned_agent
+
+        async def _while_saving(name: str, node: str | None = None, *, reason: str = "") -> None:
+            host._store[PIPELINE_RULES_KEY] = {
+                **host.get_pipeline_rules(),
+                "r2": {"rule_id": "r2", "agents": []},
+            }
+            await delete(name, node, reason=reason)
+
+        host.delete_spawned_agent = _while_saving
+
+        await host.delete_pipeline_rule("r1")
+
+        assert list(host.get_pipeline_rules()) == ["r2"]
+
+
+class TestDeletingAPipelineDeclaredInCode:
+    """Its agents are its own though nothing marks them, and it has no entries for them."""
+
+    async def test_its_agents_are_deleted_wherever_they_are(self) -> None:
+        host = _rule_host(
+            {"rule_id": "imu", "agents": ["detect", "moved", "heard"], "source": "pipeline"},
+            entries=[_entry("moved", "pi", by_rule=False)],
+            running=["detect"],
+        )
+        host.on_nodes["heard"] = "opi"
+
+        reply = await host.delete_pipeline_rule("imu")
+
+        assert _deleted(host) == [("detect", ""), ("moved", "pi"), ("heard", "opi")]
+        assert "Deleted agents: detect, moved@pi, heard@opi." in reply
+
+    async def test_one_waiting_to_be_restarted_is_deleted(self) -> None:
+        host = _rule_host(
+            {"rule_id": "imu", "agents": ["detect"], "source": "pipeline"}, entries=[]
+        )
+        supervisor = SimpleNamespace(supervises=lambda name: name == "detect")
+        setattr(host._registry, "_supervisor_ref", supervisor)
+
+        await host.delete_pipeline_rule("imu")
+
+        assert _deleted(host) == [("detect", "")]
+
+    async def test_one_other_rules_use_goes_with_the_last_of_them(self) -> None:
+        host = _rule_host(
+            {"rule_id": "imu", "agents": ["detect"], "source": "pipeline"},
+            {"rule_id": "r1", "agents": ["detect"]},
+            {"rule_id": "r2", "agents": ["detect"]},
+            entries=[],
+            running=["detect"],
+        )
+
+        await host.delete_pipeline_rule("imu")
+        await host.delete_pipeline_rule("r1")
+        assert host.deleted == []
+
+        await host.delete_pipeline_rule("r2")
+        assert _deleted(host) == [("detect", "")]
+
+    async def test_a_protected_one_is_kept_and_the_rest_go(self) -> None:
+        host = _rule_host(
+            {"rule_id": "imu", "agents": ["guard", "detect"], "source": "pipeline"},
+            entries=[],
+            running=["guard", "detect"],
+        )
+        host.protected.add("guard")
+
+        reply = await host.delete_pipeline_rule("imu")
+
+        assert _deleted(host) == [("detect", "")]
+        assert "Kept: guard (protected)." in reply
 
 
 class TestPlanExpiry:

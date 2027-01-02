@@ -43,6 +43,7 @@ from ..mixins import KeptHere, NotSpawned, PlacedOnNode, agent_type, installed_p
 from .alongside import Settled, put_back, settle
 from .spawn_registry import (
     NAME_KEYED_REGISTRY_KEY,
+    RULE_KEYS,
     SPAWN_REGISTRY_KEY,
     STOPPED_AGENTS_KEY,
     SpawnRegistry,
@@ -453,10 +454,15 @@ class SpawnService:
         one. The id is settled here instead: the one the entry it rewrites keeps
         (see `_entry_saved_over`); for a new entry, the agent of that name
         running here, then the id the spawn gave it, then the name's derived id.
+
+        That a rule created the agent is kept the same way: a new program or
+        model for it does not take it from its rule.
         """
         reg = self._get_spawn_registry()
         name = config["name"]
         kept = self._entry_saved_over(reg, config)
+        if kept is not None:
+            config = {**{key: kept[key] for key in RULE_KEYS if key in kept}, **config}
         running = self.host._registry.find_by_name(name) if self.host._registry else None
         if placed_on(config):
             running = None

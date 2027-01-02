@@ -286,7 +286,15 @@ To delete a rule: /rules delete <rule_id>
 /rules delete a1b2c3d4
 ```
 
-This stops all agents associated with the rule and removes it from the spawn registry. The agents will not be re-spawned on next restart.
+This deletes the rule and the agents created for it, on main or on a node, with the state they saved. They are not
+re-spawned on the next restart. An agent that was already running when the rule was made is kept, and so is one that
+another rule uses, until the last of those rules is deleted. The reply names what was deleted and what was kept.
+
+An agent created for a rule stays the rule's when you replace its program or model. To keep it apart from the rule,
+delete it and create it again.
+
+A pipeline declared in code is started again, with its agents, the next time Wactorz starts, for as long as the code
+declares it. The agents start without the state they had saved.
 
 #### Check agent status
 

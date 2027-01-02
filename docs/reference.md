@@ -513,7 +513,7 @@ Pattern 1 requires a dynamic filter agent because HA state is nested under `new_
 | Command | Description |
 |---------|-------------|
 | `/rules` | List all active pipeline rules with agent status (green/red) and creation time |
-| `/rules delete <rule_id>` | Stop all agents for a rule and remove it from the registry |
+| `/rules delete <rule_id>` | Delete a rule and the agents created for it, on main or on a node; those you made or another rule uses are kept |
 
 ### HomeAssistantActuatorAgent
 
@@ -852,7 +852,7 @@ them to main too. A social channel such as Discord runs only the everyday ones
 | `/plans reject <id>` | Discard a proposed pipeline |
 | `/plans show <id>` | Inspect a proposal's full code |
 | `/rules` | List active pipeline rules |
-| `/rules delete <id>` | Stop agents and remove a rule |
+| `/rules delete <id>` | Delete a rule and its agents |
 | `pipeline! <task>` | Bypass approval and execute immediately (power users) |
 
 #### Memory

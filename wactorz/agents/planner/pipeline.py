@@ -35,6 +35,7 @@ from ..prompts.planner_prompts import (
     pipeline_design_prompt,
     rule_conflict_prompt,
 )
+from .execution import NOT_STARTED_ON_NODE
 from .nodes import nodes_section
 from .parsing import extract_json_array, extract_json_object, loads_lenient
 
@@ -197,8 +198,7 @@ class PipelineMixin(_Host):
             }
             return StepOutcome()
 
-        spawn_cfg = dict(spawn_cfg)
-        spawn_cfg["name"] = name
+        spawn_cfg = {**spawn_cfg, "name": name, **self._rule_marks(name, task)}
         await self._log(f"Spawning '{name}' (type={spawn_cfg.get('type', 'dynamic')})...")
         try:
             actor = await self._spawn_agent(spawn_cfg)
@@ -215,14 +215,18 @@ class PipelineMixin(_Host):
                 known = {"ok": False, "status": "spawn_returned_none"}
                 self._spawn_results[name] = known
             why = f": {known['error']}" if known.get("error") else ""
-            return StepOutcome(wired=f"**{name}** — failed to spawn{why}")
+            # One its node has not reported yet may still start, so it is the rule's.
+            sent = known.get("status") == NOT_STARTED_ON_NODE
+            return StepOutcome(
+                wired=f"**{name}** — failed to spawn{why}", rule_agent=name if sent else None
+            )
 
         self._spawned_by_planner.append(name)
         self._spawn_results[name] = {"ok": True, "status": "spawned"}
         if isinstance(actor, PlacedOnNode):
             # Saved with its node, or a restart would bring it back on main.
             spawn_cfg["node"] = actor.node
-        self._register_for_restore(spawn_cfg, name, task)
+        self._register_for_restore(spawn_cfg)
 
         topics = spawn_cfg.get("mqtt_topics", [])
         label = f"**{name}** — {step.get('description', '')}"
@@ -231,18 +235,29 @@ class PipelineMixin(_Host):
         await asyncio.sleep(0.3)
         return StepOutcome(wired=label, spawned=name, rule_agent=name)
 
-    def _register_for_restore(self, spawn_cfg: dict[str, Any], name: str, task: str) -> None:
+    def _rule_marks(self, name: str, task: str) -> dict[str, Any]:
+        """The config keys saying a rule made for ``task`` created the agent ``name``.
+
+        In the config before the spawn, so the entry says so from the start:
+        an agent sent to a node is saved before the node reports it. None for a
+        name main already keeps for an agent no rule created, running or not:
+        deleting the rule must not delete that one.
+        """
+        main = find_main_actor(self._registry) if self._registry else None
+        if main is not None and any(
+            not entry.get("_rule") for entry in main._get_spawn_registry().named(name)
+        ):
+            return {}
+        return {"_rule": True, "_rule_task": task[:200]}
+
+    def _register_for_restore(self, spawn_cfg: dict[str, Any]) -> None:
         """Record the agent in main's spawn registry so a restart brings it back."""
         if not self._registry:
             return
         main = find_main_actor(self._registry)
         if not main:
             return
-        registry_cfg = dict(spawn_cfg)
-        registry_cfg["name"] = name
-        registry_cfg["_rule"] = True
-        registry_cfg["_rule_task"] = task[:200]
-        main._save_to_spawn_registry(registry_cfg)
+        main._save_to_spawn_registry(dict(spawn_cfg))
 
     def _persist_pipeline_rule(self, task: str, rule_agents: list[str]) -> None:
         """Save the rule on main, so it survives this planner terminating."""

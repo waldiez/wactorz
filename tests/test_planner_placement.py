@@ -26,6 +26,7 @@ from wactorz.agents.main.delegation import DelegationManager
 from wactorz.agents.main.manifests import ManifestRegistry
 from wactorz.agents.main.nodes import NodeManager
 from wactorz.agents.main.placement import Placement
+from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.agents.mixins import PlacedOnNode
 from wactorz.agents.planner import execution as execution_mod
 from wactorz.agents.planner.agent import PlannerAgent
@@ -91,6 +92,11 @@ class Setup:
 
         monkeypatch.setattr(main, "_spawn_from_config", _sent)
         monkeypatch.setattr(main, "_save_to_spawn_registry", self.saved.append)
+        #: What main already keeps, by name.
+        self.kept: dict[str, dict[str, Any]] = {}
+        monkeypatch.setattr(
+            main, "_get_spawn_registry", lambda: SpawnRegistry.from_names(self.kept)
+        )
 
         planner = PlannerAgent(
             llm_provider=FakeProvider(script={}),
@@ -245,3 +251,32 @@ class TestAPipelineStep:
         (saved,) = setup.saved
         assert saved["node"] == NODE
         assert saved["_rule"] is True
+
+    async def test_one_its_node_is_slow_to_report_is_the_rules_from_the_start(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Main keeps it on the node, where it may start later: unmarked and
+        # unlisted, no rule would answer for it.
+        setup.node_reports = False
+        monkeypatch.setattr(execution_mod, "NODE_START_S", 0.05)
+        monkeypatch.setattr(execution_mod, "NODE_POLL_S", 0.01)
+        step = {"name": "watcher", "spawn_config": dynamic()}
+
+        outcome = await setup.planner._spawn_pipeline_step(step, "watch the door")
+
+        (sent,) = setup.sent
+        assert (sent["_rule"], sent["_rule_task"]) == (True, "watch the door")
+        assert outcome.rule_agent == "watcher"
+        assert outcome.spawned is None
+
+    @pytest.mark.parametrize("by_rule", [True, False])
+    async def test_reusing_a_kept_name_marks_it_only_if_a_rule_created_it(
+        self, setup: Setup, by_rule: bool
+    ) -> None:
+        setup.kept["watcher"] = {"code": "x = 1", **({"_rule": True} if by_rule else {})}
+        step = {"name": "watcher", "spawn_config": dynamic()}
+
+        await setup.planner._spawn_pipeline_step(step, "watch the door")
+
+        (saved,) = setup.saved
+        assert saved.get("_rule", False) is by_rule

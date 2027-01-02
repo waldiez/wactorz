@@ -58,6 +58,13 @@ NAME_KEYED_REGISTRY_KEY = "_spawned_agents"
 TRANSIENT_CONFIG_KEYS = frozenset({"_initial_state", "alongside"})
 
 
+#: Config keys saying a pipeline rule created the agent, and which request it was for.
+#:
+#: Main's record of whose the agent is, so they stay with an entry when its
+#: config is rewritten: deleting the rule deletes the agents marked so.
+RULE_KEYS = ("_rule", "_rule_task")
+
+
 def without_transient_keys(config: dict[str, Any]) -> dict[str, Any]:
     """`config` without the keys that must not outlive the spawn they were sent with.
 

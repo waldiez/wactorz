@@ -126,7 +126,8 @@ async def show_rules(ctx: CommandContext, _argument: str) -> str:
         running_agents = []
         stopped_agents = []
         for a in agents:
-            if ctx.actor._registry and ctx.actor._registry.find_by_name(a):
+            here = ctx.actor._registry and ctx.actor._registry.find_by_name(a)
+            if here or ctx.actor._node_running_agent(a):
                 running_agents.append(a)
             else:
                 stopped_agents.append(a)
@@ -143,12 +144,12 @@ async def show_rules(ctx: CommandContext, _argument: str) -> str:
 @command(
     "/rules delete",
     prefixes=("/rules delete ",),
-    summary="stop agents and remove a rule",
+    summary="delete a rule and its agents",
     group=PIPELINES,
-    forms=(("/rules delete <id>", "stop agents and remove a rule"),),
+    forms=(("/rules delete <id>", "delete a rule and its agents"),),
 )
 async def delete_rule(ctx: CommandContext, argument: str) -> str:
-    """Stop agents and remove a rule."""
+    """Delete a rule and the agents created for it."""
     return await ctx.actor.delete_pipeline_rule(argument)
 
 

@@ -99,6 +99,7 @@ class _Main:
         self._agent_manifests: dict[str, Any] = {}
         self._known_nodes: dict[str, Any] = {}
         self.nodes = _Nodes([])
+        self.on_nodes: dict[str, str] = {}
         self.spawn_registry: dict[str, dict[str, Any]] = {}
         self.pipeline_rules: dict[str, dict[str, Any]] = {}
         self.node_list: list[dict[str, Any]] = []
@@ -179,6 +180,9 @@ class _Main:
         if isinstance(self.migrate_result, Exception):
             raise self.migrate_result
         return self.migrate_result
+
+    def _node_running_agent(self, name: str) -> str:
+        return self.on_nodes.get(name, "")
 
     async def delete_spawned_agent(self, name: str, node: str | None = None) -> None:
         if self.delete_error:
@@ -284,6 +288,15 @@ class TestRules:
         assert "   stopped : notifier" in text
         assert "🔴 [r2] — second" in text
         assert "   created : unknown" in text
+
+    async def test_an_agent_on_a_node_counts_as_running(self, main: _Main) -> None:
+        main.on_nodes["cam"] = "pi"
+        main.pipeline_rules = {"r1": {"task": "first", "agents": ["cam"], "created_at": 1}}
+
+        text = await state.show_rules(_ctx(main), "")
+
+        assert "🟢 [r1] — first" in text
+        assert "stopped" not in text
 
     async def test_delete_is_handed_to_main(self, main: _Main) -> None:
         assert await state.delete_rule(_ctx(main), "r1") == "deleted r1"

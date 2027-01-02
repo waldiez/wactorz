@@ -7,7 +7,7 @@ a developer. Each step is an agent of its own -- a function declared with
 own card, counters and persistence. The pipeline is what groups them: a
 schedule that ticks the first step, rules that act on what the steps publish,
 and a record in main's rule registry under the pipeline's name, so ``/rules``
-lists it and ``/rules delete`` stops the whole of it.
+lists it and ``/rules delete`` deletes the whole of it until the next start.
 
     import wactorz
 

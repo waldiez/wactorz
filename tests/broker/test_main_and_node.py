@@ -79,6 +79,33 @@ class TestASignedCommandIsObeyed:
         await until(lambda: "echo" not in _agents_main_sees(main, node), "main seeing 'echo' gone")
 
 
+class TestDeletingARule:
+    async def test_its_agents_stop_on_the_node_and_the_users_goes_on(
+        self, main: MainActor, node: FastNode
+    ) -> None:
+        name = node.node_name
+        await main._spawn_remote({**_echo("by-rule"), "_rule": True}, name, save=True)
+        await main._spawn_remote(_echo("by-user"), name, save=True)
+        await until(
+            lambda: {"by-rule", "by-user"} <= set(_agents_main_sees(main, node)),
+            "main seeing both agents on the node",
+        )
+        main.save_pipeline_rule(
+            {"rule_id": "r1", "task": "when it rings", "agents": ["by-rule", "by-user"]}
+        )
+
+        reply = await main.delete_pipeline_rule("r1")
+
+        assert f"Deleted agents: by-rule@{name}." in reply
+        assert "Kept: by-user (not created by a rule)." in reply
+        await until(lambda: node.get("by-rule") is None, "the node stopping 'by-rule'")
+        await until(
+            lambda: "by-rule" not in _agents_main_sees(main, node), "main seeing 'by-rule' gone"
+        )
+        assert node.get("by-user") is not None
+        assert [entry["name"] for entry in main._get_spawn_registry().on_node(name)] == ["by-user"]
+
+
 class TestAnUnsignedCommandIsRefused:
     async def test_a_spawn_from_another_client_starts_nothing(
         self, broker: tuple[str, int], main: MainActor, node: FastNode

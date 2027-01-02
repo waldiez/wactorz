@@ -190,6 +190,10 @@ chat path, where the planner builds one from a request.</p>
 <span class="s2">"if the temperature goes above 28 degrees, turn on the fan"</span>
 </code></pre></div>
 
+<p>A message that only points at a rule you spoke of before ("re-add it", "the same for the kitchen") works too. The
+planner never sees your conversation, so main writes the whole request out for it, and the proposal shows you that text
+under <strong>For:</strong>. With approval off or bypassed, the reply shows it as <strong>Rule:</strong> once the agents are created. How well this works depends on the model main uses. A rule you deleted with
+<code>/rules delete</code> can be asked for again this way, but a repair an agent made to its own program is not part of the request.</p>
 <p>The default flow is a dry-run proposal. Reply <code>yes</code> or <code>approve</code>, or run <code>/plans approve &lt;id&gt;</code>, to spawn the agents. Use a bypass prefix (<code>pipeline! &lt;task&gt;</code>, <code>coordinate! &lt;task&gt;</code>, or <code>@planner! &lt;task&gt;</code>) only when you want to skip approval.</p>
 <p>If you have a Discord webhook stored, the planner injects it automatically. Store one with:</p>
 <div class="highlight"><pre><span></span><code>/webhook discord https://discord.com/api/webhooks/...

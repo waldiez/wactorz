@@ -217,7 +217,7 @@
 <tr>
 <td><code>OTHER</code></td>
 <td><code>main.chat()</code></td>
-<td>"what's the weather like?"</td>
+<td>"what's the weather like?", "re-add it"</td>
 </tr>
 <tr>
 <td><code>@mention</code></td>
@@ -226,6 +226,10 @@
 </tr>
 </tbody>
 </table>
+<p>The classifier is given the message, so <code>PIPELINE</code> is for one that states a whole rule: what triggers it and what then
+happens. One that leans on the conversation goes to <code>main.chat()</code>, where the model writes the full request in a <code>&lt;plan&gt;</code>
+block and main hands that to the planner. The plan waits for approval as any other does, a bypass prefix written by the
+model is ignored, and the block is refused on social channels.</p>
 <h4 id="addressing-an-agent">Addressing an agent</h4>
 <p>An agent's full address is <code>name@node</code>: <code>@counter@pi-kitchen</code>, <code>@weather@main</code> (main is the
 node <code>main</code>, also spelled <code>local</code>). A bare name is enough while one agent has it. When agents

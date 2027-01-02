@@ -378,7 +378,13 @@ chat path, where the planner builds one from a request.</p>
 <div class="highlight"><pre><span></span><code>/rules delete a1b2c3d4
 </code></pre></div>
 
-<p>This stops all agents associated with the rule and removes it from the spawn registry. The agents will not be re-spawned on next restart.</p>
+<p>This deletes the rule and the agents created for it, on main or on a node, with the state they saved. They are not
+re-spawned on the next restart. An agent that was already running when the rule was made is kept, and so is one that
+another rule uses, until the last of those rules is deleted. The reply names what was deleted and what was kept.</p>
+<p>An agent created for a rule stays the rule's when you replace its program or model. To keep it apart from the rule,
+delete it and create it again.</p>
+<p>A pipeline declared in code is started again, with its agents, the next time Wactorz starts, for as long as the code
+declares it. The agents start without the state they had saved.</p>
 <h4 id="check-agent-status">Check agent status</h4>
 <div class="highlight"><pre><span></span><code><span class="nv">@lamp</span><span class="o">-</span><span class="k">on</span><span class="o">-</span><span class="n">discord</span><span class="o">-</span><span class="n">notify</span><span class="w"> </span><span class="err">{</span><span class="ss">"action"</span><span class="err">:</span><span class="w"> </span><span class="ss">"status"</span><span class="err">}</span>
 </code></pre></div>

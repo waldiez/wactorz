@@ -1259,7 +1259,7 @@ catalogue or installer, so no model API key is needed.</p>
 <p>Steps that work together are declared together. Each step stays an agent of
 its own; the pipeline groups them, adds a schedule and rules, and records
 itself beside the planner's pipelines so <code>/rules</code> lists it and <code>/rules delete</code>
-stops the whole of it:</p>
+deletes the whole of it, until the next start:</p>
 <div class="highlight"><pre><span></span><code><span class="n">watch</span> <span class="o">=</span> <span class="n">wactorz</span><span class="o">.</span><span class="n">pipeline</span><span class="p">(</span>
     <span class="s2">"imu-watch"</span><span class="p">,</span>
     <span class="n">steps</span><span class="o">=</span><span class="p">[</span><span class="n">detect</span><span class="p">,</span> <span class="n">notify</span><span class="p">,</span> <span class="n">report</span><span class="p">],</span>              <span class="c1"># decorated functions, Actor classes or targets</span>

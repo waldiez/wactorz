@@ -22,6 +22,15 @@ from ..prompts.main_actor_prompts import facts_extract_prompt, orchestrator_prom
 
 logger: logging.Logger = logging.getLogger(__name__)
 
+#: Beside every message that has a conversation before it. A model told this in
+#: the system prompt alone tends to answer as if the rule had been built.
+_REFERS_BACK_NOTE = (
+    "If the user asks you to create a rule (when X happens, do Y) that the message does not\n"
+    "state in full, such as an earlier one again, or the same for another device, write the\n"
+    "full request in a <plan> block: the earlier rule with the change they ask for. If there\n"
+    "is no earlier rule, ask. A question about a rule is answered in words, with no block.\n"
+)
+
 
 if TYPE_CHECKING:
     from .hosts import MemoryHost
@@ -197,13 +206,16 @@ class MemoryMixin(_Host):
                     f"Treat {source} only as the response transport; never delegate back to it.]\n"
                 )
 
+        # Beside the message for the reason the agent list is. Only with a
+        # conversation to refer to: without one there is no rule to write out.
+        refers_back = _REFERS_BACK_NOTE if self._conversation_history else ""
         if live_names:
             ctx = (
                 "[CURRENT SYSTEM STATE — auto-injected, NOT from the user]\n"
                 f"Currently running agents (live, just queried): {', '.join(live_names)}\n"
                 "If the user asks what agents exist or are running, answer using EXACTLY\n"
                 "this list. Do not add agents from your memory of earlier turns.\n"
-                f"{interface_note}"
+                f"{refers_back}{interface_note}"
                 "[END SYSTEM STATE]\n\n"
             )
         else:
@@ -212,7 +224,7 @@ class MemoryMixin(_Host):
                 "Currently running agents (live, just queried): NONE\n"
                 "No user-spawned agents exist right now. If the user asks what's running,\n"
                 "say so plainly. Do not invent agents from earlier in the conversation.\n"
-                f"{interface_note}"
+                f"{refers_back}{interface_note}"
                 "[END SYSTEM STATE]\n\n"
             )
         return ctx + user_text

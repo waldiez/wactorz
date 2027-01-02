@@ -10,7 +10,7 @@ import re
 
 import pytest
 
-from wactorz.agents.main.blocks import ActionBlockFilter
+from wactorz.agents.main.blocks import ActionBlockFilter, take_plan_requests
 
 REPLIES = [
     "No blocks here.",
@@ -18,6 +18,7 @@ REPLIES = [
     '<delete>{"name": "a"}</delete>',
     'Asking. <delegate>{"agent": "w", "task": "Athens"}</delegate> Wait.',
     'one <spawn>{"a": 1}</spawn> two <delete>{"b": 2}</delete> three',
+    "On it. <plan>when the door opens, notify me</plan> One moment.",
     "a < b and c <spa d <del e </spawn> f",
     "trailing <",
     "trailing <spaw",
@@ -25,7 +26,7 @@ REPLIES = [
 
 
 def _expected(reply: str) -> str:
-    return re.sub(r"<(spawn|delete|delegate)>.*?</\1>", "", reply, flags=re.DOTALL)
+    return re.sub(r"<(spawn|delete|delegate|plan)>.*?</\1>", "", reply, flags=re.DOTALL)
 
 
 def _streamed(chunks: list[str]) -> tuple[str, list[str]]:
@@ -79,3 +80,25 @@ def test_a_closing_tag_split_over_two_chunks_ends_a_long_block() -> None:
     shown += [blocks.feed("</spa"), blocks.feed("wn>after"), blocks.flush()]
 
     assert "".join(shown) == "after"
+
+
+@pytest.mark.parametrize(
+    ("reply", "text", "requests"),
+    [
+        ("No rule here.\n", "No rule here.\n", []),
+        ("On it. <plan>\nwhen a, do b\n</plan>", "On it. ", ["when a, do b"]),
+        ("<plan>a</plan> and <plan>b</plan>", " and ", ["a", "b"]),
+        ("<plan>a</plan><plan> a </plan>", "", ["a"]),
+        ("<plan>  </plan>nothing", "nothing", []),
+        ("cut <plan>when a", "cut <plan>when a", []),
+        (
+            '<spawn>{"p": "in <plan>x</plan>"}</spawn>',
+            '<spawn>{"p": "in <plan>x</plan>"}</spawn>',
+            [],
+        ),
+    ],
+)
+def test_the_requests_of_plan_blocks_are_taken_out_of_the_text(
+    reply: str, text: str, requests: list[str]
+) -> None:
+    assert take_plan_requests(reply) == (text, requests)

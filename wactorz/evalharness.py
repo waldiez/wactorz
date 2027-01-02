@@ -48,7 +48,7 @@ since those call sites exist only with Home Assistant, and a case's
 right answer differs there ("turn on the lamp" is ACTUATE with Home Assistant
 and OTHER without).
 
-Without ``--prompts``, a small built-in seed set (three cases per category)
+Without ``--prompts``, a small built-in seed set (a few cases per category)
 runs so the pipeline can be smoke-tested end to end; real experiments should
 supply the full benchmark file.
 """
@@ -143,6 +143,19 @@ _SEED_CASES: list[dict[str, Any]] = [
         "category": "intent",
         "prompt": "create an automation that turns off all lights at midnight",
         "expected": "PIPELINE",
+    },
+    {
+        # Only the conversation says what "it" is, and the planner never sees that.
+        "id": "intent-005",
+        "category": "intent",
+        "prompt": "I deleted it for tests, let's re add it.",
+        "expected": "OTHER",
+    },
+    {
+        "id": "intent-006",
+        "category": "intent",
+        "prompt": "same for the kitchen",
+        "expected": "OTHER",
     },
     {
         "id": "ha-001",

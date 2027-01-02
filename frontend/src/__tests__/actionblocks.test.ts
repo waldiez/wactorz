@@ -14,6 +14,7 @@ describe("stripActionBlocks on a finished reply", () => {
         ['Starting it.\n<spawn>\n{"name": "a"}\n</spawn>\n\nDone.', "Starting it.\n\n\nDone."],
         ['<delete>{"name": "a"}</delete>', ""],
         ['Asking. <delegate>{"agent": "w"}</delegate> Wait.', "Asking.  Wait."],
+        ["On it. <plan>when a, do b</plan>", "On it. "],
         ['one <spawn>{"a": 1}</spawn> two <delete>{"b": 2}</delete> three', "one  two  three"],
     ])("removes every block from %j", (text, shown) => {
         expect(stripActionBlocks(text)).toBe(shown);
@@ -37,12 +38,22 @@ describe("stripActionBlocks on a reply still arriving", () => {
         expect(stripActionBlocks('Starting it.\n<spawn>\n{"na', { streaming: true })).toBe("Starting it.\n");
     });
 
-    it.each(["<", "<s", "<spaw", "<spawn", "<d", "<dele", "<delet", "<deleg", "<delegate"])(
-        "hides the start of an opening tag cut off as %j",
-        tail => {
-            expect(stripActionBlocks(`ok ${tail}`, { streaming: true })).toBe("ok ");
-        },
-    );
+    it.each([
+        "<",
+        "<s",
+        "<spaw",
+        "<spawn",
+        "<d",
+        "<dele",
+        "<delet",
+        "<deleg",
+        "<delegate",
+        "<p",
+        "<pl",
+        "<plan",
+    ])("hides the start of an opening tag cut off as %j", tail => {
+        expect(stripActionBlocks(`ok ${tail}`, { streaming: true })).toBe("ok ");
+    });
 
     it("shows prose whose angle bracket cannot start a block", () => {
         expect(stripActionBlocks("a <b", { streaming: true })).toBe("a <b");

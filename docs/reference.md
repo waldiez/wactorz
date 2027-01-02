@@ -77,8 +77,8 @@ Every user message goes through a single cheap LLM call that classifies it into 
 |--------|-------------|-------|
 | `ACTUATE` | Immediate one-shot Home Assistant device control — turn on/off lights, set temperature, lock/unlock, open/close covers | → ephemeral `OneOffActuatorAgent` |
 | `HA` | Home Assistant management and automation CRUD — list devices/entities/areas, edit/enable/disable/delete automations, answer open-ended HA questions (including historical entity state) | → `home-assistant-agent` |
-| `PIPELINE` | Reactive rule — "if X then Y", "when X send me a message", any event-driven logic | → `PlannerAgent` |
-| `OTHER` | General conversation, coding, questions, everything else | → `main` LLM |
+| `PIPELINE` | Reactive rule stated in full — "if X then Y", "when X send me a message", any event-driven logic | → `PlannerAgent` |
+| `OTHER` | General conversation, coding, questions, a request that refers back ("re-add it"), everything else | → `main` LLM |
 
 This replaces all previous keyword heuristics with a single LLM classification step. Explicit prefixes (`coordinate:`, `plan:`, `pipeline:`) always win before classification.
 
@@ -192,6 +192,7 @@ The user-facing orchestrator. Every message you type is processed by main, which
 7. Extracts and persists user facts in the background after every response
 8. Drains any pending monitor notifications and prepends them to the response
 9. Parses `<spawn>` blocks in the LLM output and creates agents automatically
+10. Hands the request in a `<plan>` block to `PlannerAgent`, when the user asked for a rule by referring back to one
 
 ### PlannerAgent
 

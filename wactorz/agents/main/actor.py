@@ -38,7 +38,7 @@ from ..prompts.main_actor_prompts import orchestrator_prompt
 from .addresses import resolve_address, task_refusal, task_topic_for
 from .alongside import Settled
 from .artifact_service import ArtifactService
-from .blocks import ActionBlockFilter
+from .blocks import ActionBlockFilter, take_plan_requests
 from .code_refresh import CodeRefresh
 from .code_versions import CodeVersions
 from .commands import CommandContext
@@ -927,13 +927,18 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
             self._replace_latest_interface_reply(response, safe_reply)
             return note_prefix + safe_reply
 
+        # Taken out before anything is spliced into the reply, so that only what
+        # main's model wrote is a request, never an agent's answer.
+        response, plan_requests = take_plan_requests(response)
+
         # If the LLM wrote agent code but forgot the <spawn> wrapper, remind it once
         has_spawn = "<spawn>" in response
         has_code = "async def handle_task" in response or "async def setup" in response
         asked_spawn = any(
             w in text.lower() for w in ("spawn", "create", "make", "build", "add", "agent")
         )
-        if has_code and not has_spawn and asked_spawn:
+        # Not beside a plan: the planner writes that rule's agents, once approved.
+        if has_code and not has_spawn and asked_spawn and not plan_requests:
             logger.info("[%s] Code written without <spawn> — prompting to wrap it", self.name)
             response = await self.chat(
                 "You wrote agent code but forgot to wrap it in a <spawn> block. "
@@ -954,6 +959,11 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
 
         # Execute any looser @agent-name delegation patterns the LLM produced
         clean = await self._execute_llm_delegations(clean)
+
+        # After the delegations: a plan's text may name agents, and is not a task for them.
+        proposals = await self._propose_plan_requests(plan_requests, asked=text)
+        if proposals:
+            clean = "\n\n".join(filter(None, (clean.strip(), *proposals)))
         self._replace_latest_interface_reply(raw_llm_response, clean)
 
         await self._mqtt_publish(
@@ -980,10 +990,11 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
 
     @staticmethod
     def _neutralize_action_blocks(response: str) -> tuple[str, bool]:
-        """Strip <spawn>/<delete> blocks without running them; return (cleaned, had_any)."""
-        had = bool(re.search(r"<(spawn|delete)>", response))
-        cleaned = re.sub(r"<spawn>.*?</spawn>", "", response, flags=re.DOTALL)
-        cleaned = re.sub(r"<delete>.*?</delete>", "", cleaned, flags=re.DOTALL)
+        """Strip <spawn>, <delete> and <plan> blocks without running them; return (cleaned, had_any)."""
+        had = bool(re.search(r"<(spawn|delete|plan)>", response, re.IGNORECASE))
+        cleaned = re.sub(
+            r"<(spawn|delete|plan)>.*?</\1>", "", response, flags=re.DOTALL | re.IGNORECASE
+        )
         return cleaned.strip(), had
 
     async def process_user_input_restricted(self, text: str) -> str:
@@ -1062,7 +1073,7 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         clean, had_actions = self._neutralize_action_blocks(response)
         if had_actions:
             reply = (
-                "I can't create or delete agents from this channel — that's a "
+                "I can't create or delete agents or rules from this channel — that's a "
                 "dashboard-only action. I'm happy to chat, answer questions, or "
                 "control your devices instead."
             )
@@ -1227,6 +1238,9 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
             yield {"done": True, "spawned": [], "system_msg": ""}
             return
 
+        # Taken out before anything is spliced in — see the non-streaming path.
+        full_response, plan_requests = take_plan_requests(full_response)
+
         # Process any <spawn> blocks in the completed response
         _, spawned = await self._process_spawn_commands(full_response)
 
@@ -1253,6 +1267,12 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
                 sent.append(extra)
                 yield extra
         full_response = delegated
+
+        for proposal in await self._propose_plan_requests(plan_requests, asked=text):
+            extra = f"\n\n{proposal}"
+            sent.append(extra)
+            yield extra
+            full_response += extra
         self._replace_latest_interface_reply("".join(full_chunks), full_response)
 
         system_msg = TurnActions(

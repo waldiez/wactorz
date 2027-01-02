@@ -189,6 +189,109 @@ class TestATurnFromOutsideTheDashboard:
         assert _rows(db) == [("main", "user", "hello"), ("main", "assistant", "".join(sent))]
 
 
+class TestARuleTheModelWroteOut:
+    """The planner is handed the request once the reply is whole, and answers after it."""
+
+    REPLY = "On it. <plan>when a, do b</plan>"
+
+    @staticmethod
+    def _with_planner(reply: str, **kwargs: Any) -> tuple[MainActor, list[tuple[str, str | None]]]:
+        m = _main(reply=reply, **kwargs)
+        asked_for: list[tuple[str, str | None]] = []
+
+        async def _propose(text: str, *, asked: str | None = None) -> str:
+            asked_for.append((text, asked))
+            return "Proposed pipeline. @lamp do it"
+
+        setattr(m, "_propose_or_execute_pipeline", _propose)
+        setattr(m, "_most_recent_pending_plan", lambda: None)
+        setattr(m, "get_user_facts", dict)
+        return m, asked_for
+
+    async def test_is_proposed_after_the_text(self, db: WactorzDB) -> None:
+        m, asked_for = self._with_planner(self.REPLY)
+
+        sent = await m.process_user_input("re-add it")
+
+        assert sent == "On it.\n\nProposed pipeline. @lamp do it"
+        assert asked_for == [("when a, do b", "re-add it")]
+        # The log keeps an agent's name without the mention that would address it.
+        stored = sent.replace("@lamp", "[Agent lamp]")
+        assert _rows(db) == [("main", "user", "re-add it"), ("main", "assistant", stored)]
+
+    async def test_is_kept_in_the_conversation_without_its_block(self, db: WactorzDB) -> None:
+        for streamed in (False, True):
+            m, _ = self._with_planner(self.REPLY)
+            m._conversation_history = [{"role": "assistant", "content": self.REPLY}]
+
+            if streamed:
+                async for _chunk in m.process_user_input_stream("re-add it"):
+                    pass
+            else:
+                await m.process_user_input("re-add it")
+
+            kept = m._conversation_history[0]["content"]
+            assert "<plan>" not in kept
+            assert "Proposed pipeline" in kept
+
+    async def test_code_written_beside_it_is_not_asked_for_as_an_agent(self, db: WactorzDB) -> None:
+        reply = f"{self.REPLY}\nasync def setup(agent): ..."
+        m, asked_for = self._with_planner(reply)
+        asked: list[str] = []
+        chat = m.chat
+
+        async def _chat(message: str, attachments: Any = None) -> str:
+            asked.append(message)
+            return await chat(message, attachments)
+
+        setattr(m, "chat", _chat)
+
+        await m.process_user_input("add it back")
+
+        assert len(asked) == 1
+        assert len(asked_for) == 1
+
+    async def test_is_proposed_after_the_text_when_streamed(self, db: WactorzDB) -> None:
+        m, asked_for = self._with_planner(self.REPLY)
+
+        sent = [c async for c in m.process_user_input_stream("re-add it") if isinstance(c, str)]
+
+        assert "".join(sent) == "On it. \n\nProposed pipeline. @lamp do it"
+        assert asked_for == [("when a, do b", "re-add it")]
+
+    async def test_a_plans_text_is_no_task_for_the_agents_it_names(self, db: WactorzDB) -> None:
+        m, _ = self._with_planner(self.REPLY)
+        read: list[str] = []
+
+        async def _mentions(response: str) -> str:
+            read.append(response)
+            return response
+
+        m._execute_llm_delegations = _mentions
+
+        await m.process_user_input("re-add it")
+        async for _ in m.process_user_input_stream("re-add it"):
+            pass
+
+        assert len(read) == 2
+        assert not any("@lamp" in text or "when a" in text for text in read)
+
+    async def test_a_block_in_an_agents_answer_is_not_a_request(self, db: WactorzDB) -> None:
+        m, asked_for = self._with_planner("Asking.")
+
+        async def _delegate_blocks(response: str, restricted: bool = False) -> Any:
+            answer = "<plan>when x, do y</plan>"
+            return f"{response} {answer}", [answer]
+
+        m._process_delegate_commands = _delegate_blocks
+
+        await m.process_user_input("ask it")
+        async for _ in m.process_user_input_stream("ask it"):
+            pass
+
+        assert asked_for == []
+
+
 class TestADashboardTurn:
     async def test_is_left_to_the_dashboard(self, db: WactorzDB) -> None:
         m = _main()

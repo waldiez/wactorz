@@ -41,6 +41,11 @@ Just describe what you want. The intent classifier recognises pipeline requests 
 "if the temperature goes above 28 degrees, turn on the fan"
 ```
 
+A message that only points at a rule you spoke of before ("re-add it", "the same for the kitchen") works too. The
+planner never sees your conversation, so main writes the whole request out for it, and the proposal shows you that text
+under **For:**. With approval off or bypassed, the reply shows it as **Rule:** once the agents are created. How well this works depends on the model main uses. A rule you deleted with
+`/rules delete` can be asked for again this way, but a repair an agent made to its own program is not part of the request.
+
 The default flow is a dry-run proposal. Reply `yes` or `approve`, or run `/plans approve <id>`, to spawn the agents. Use a bypass prefix (`pipeline! <task>`, `coordinate! <task>`, or `@planner! <task>`) only when you want to skip approval.
 
 If you have a Discord webhook stored, the planner injects it automatically. Store one with:

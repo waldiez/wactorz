@@ -4,20 +4,20 @@
 /**
  * The orchestrator's action blocks, kept out of what the chat shows.
  *
- * Main's model acts by writing `<spawn>`, `<delete>` and `<delegate>` blocks
- * into its reply; main runs them and the server leaves them out of what it
+ * Main's model acts by writing `<spawn>`, `<delete>`, `<delegate>` and `<plan>`
+ * blocks into its reply; main runs them and the server leaves them out of what it
  * sends. They are removed here as well, so a reply recorded before the server
  * did so, or reaching the page by another route, still reads as text for the
  * user. Mirrors the backend's `ACTION_TAGS` in `wactorz/agents/main/blocks.py`.
  */
 
-const COMPLETE_BLOCK = /<(spawn|delete|delegate)>[\s\S]*?<\/\1>/g;
+const COMPLETE_BLOCK = /<(spawn|delete|delegate|plan)>[\s\S]*?<\/\1>/g;
 
 /** An opening tag with no closing one after it, up to the end of the text. */
-const UNCLOSED_BLOCK = /<(spawn|delete|delegate)>[\s\S]*$/;
+const UNCLOSED_BLOCK = /<(spawn|delete|delegate|plan)>[\s\S]*$/;
 
 /** The start of an opening tag cut off at the end of the text. */
-const PARTIAL_OPENING = /<(s(p(a(wn?)?)?)?|d(e(l(e(g(a(te?)?)?|te?)?)?)?)?)?$/;
+const PARTIAL_OPENING = /<(s(p(a(wn?)?)?)?|p(l(an?)?)?|d(e(l(e(g(a(te?)?)?|te?)?)?)?)?)?$/;
 
 /**
  * Remove every complete action block from `text`.

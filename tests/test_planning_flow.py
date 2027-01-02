@@ -25,7 +25,12 @@ import pytest
 
 from wactorz.agents.main import planning
 from wactorz.agents.main.lifecycle import ProtectedAgentError
-from wactorz.agents.main.planning import PENDING_PLANS_KEY, PIPELINE_RULES_KEY, PlanningMixin
+from wactorz.agents.main.planning import (
+    BYPASS_MARKERS,
+    PENDING_PLANS_KEY,
+    PIPELINE_RULES_KEY,
+    PlanningMixin,
+)
 from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.agents.planner import PlannerAgent
 
@@ -34,6 +39,9 @@ ENVELOPE = {
     "task": "when the door opens notify me",
     "plan": [{"name": "door-watcher", "spawn_config": {"type": "dynamic", "code": "pass"}}],
 }
+
+#: A whole rule, as main's model writes it out for a user who only said "re-add it".
+RE_ADDED = "when the front door opens, send a Discord message"
 
 
 class _Actor:
@@ -311,14 +319,26 @@ class TestRespondingToAProposal:
 
         (revised,) = _pending(host)
         assert revised["supersedes"] == plan["plan_id"]
-        assert revised["task"] == "when the door opens notify me"
-        assert (
+        assert revised["task"] == host.spawned[-1]["task"]
+        assert revised["task"] == (
+            "when the door opens notify me "
             "[User correction to the previous plan: actually make the threshold 55%]"
-            in (host.spawned[-1]["task"])
         )
         assert reply is not None
         assert reply.startswith(f"📝 Got it — revising plan `{plan['plan_id']}`")
         assert host._store[PENDING_PLANS_KEY][plan["plan_id"]]["status"] == "superseded"
+
+    async def test_a_second_correction_builds_on_the_first_and_the_rule_keeps_both(self) -> None:
+        host, _ = await self._proposed()
+        host.replies = [_proposal(), _proposal()]
+
+        await host._handle_pending_plan_response("make the threshold 55%")
+        await host._handle_pending_plan_response("use 30 seconds instead")
+        await host._handle_pending_plan_response("yes")
+
+        for task in (host.spawned[-2]["task"], host.spawned[-1]["task"]):
+            assert "make the threshold 55%" in task
+            assert "use 30 seconds instead" in task
 
     async def test_a_correction_the_planner_cannot_answer_is_reported(self) -> None:
         host, plan = await self._proposed()
@@ -464,7 +484,165 @@ def _deleted(host: _Host) -> list[tuple[str, str | None]]:
     return [(name, node) for name, node, _reason in host.deleted]
 
 
+class TestARuleMainsModelWroteOut:
+    """A ``<plan>`` block: the request is the model's wording, the approval the user's."""
+
+    async def test_it_is_proposed_and_waits_for_approval(self) -> None:
+        host = _host()
+        host.replies = [_proposal()]
+
+        (reply,) = await host._propose_plan_requests([RE_ADDED], asked="re-add it")
+
+        (plan,) = _pending(host)
+        assert plan["task"] == RE_ADDED
+        assert f"For: _{RE_ADDED}_" in reply
+        assert host.spawned[0]["task"] == RE_ADDED
+        assert host.spawned[0]["plan_only"] is True
+
+    @pytest.mark.parametrize("marker", BYPASS_MARKERS)
+    async def test_a_bypass_marker_the_model_wrote_does_not_skip_approval(
+        self, marker: str
+    ) -> None:
+        host = _host()
+        host.replies = [_proposal()]
+
+        await host._propose_plan_requests(
+            [f"{marker} {marker.upper()} {RE_ADDED}"], asked="re-add it"
+        )
+
+        assert host.spawned[0]["plan_only"] is True
+        assert host.spawned[0]["task"] == RE_ADDED
+        assert len(_pending(host)) == 1
+
+    async def test_the_users_own_marker_does_and_the_reply_says_what_was_built(self) -> None:
+        host = _host()
+
+        (reply,) = await host._propose_plan_requests([RE_ADDED], asked="pipeline! re-add it")
+
+        assert host.spawned[0]["plan_only"] is False
+        assert _pending(host) == []
+        assert reply == f"Rule: _{RE_ADDED}_\n\ndone"
+
+    async def test_with_approval_off_the_reply_says_what_was_built(self) -> None:
+        host = _host()
+        host._facts = {"policy_dryrun": "off"}
+
+        (reply,) = await host._propose_plan_requests([RE_ADDED], asked="re-add it")
+
+        assert reply == f"Rule: _{RE_ADDED}_\n\ndone"
+
+    async def test_it_is_held_back_while_another_plan_waits(self) -> None:
+        host = _host()
+        host.replies = [_proposal()]
+
+        first, second = await host._propose_plan_requests(["when a, do b", RE_ADDED], asked="both")
+
+        (plan,) = _pending(host)
+        assert plan["task"] == "when a, do b"
+        assert "Proposed pipeline" in first
+        assert f"Not proposed yet: _{RE_ADDED}_" in second
+        assert f"Plan `{plan['plan_id']}` is waiting" in second
+        assert len(host.spawned) == 1
+
+    async def test_a_marker_and_nothing_else_is_no_request(self) -> None:
+        host = _host()
+
+        assert await host._propose_plan_requests(["pipeline! "], asked="re-add it") == []
+        assert host.spawned == []
+
+
 class TestDeletingARule:
+    async def test_the_conversation_is_told_what_the_rule_was(self) -> None:
+        host = _rule_host({"rule_id": "r1", "agents": []}, entries=[])
+
+        await host.delete_pipeline_rule("r1")
+
+        note, acknowledged = host._conversation_history
+        assert note["role"] == "user"
+        assert note["content"].startswith("[SYSTEM] The rule 'r1' was deleted")
+        assert '"when the door opens notify me"' in note["content"]
+        assert acknowledged["role"] == "assistant"
+        assert host._store["conversation_history"] == host._conversation_history
+
+    async def _note_about(self, **rule: Any) -> str:
+        host = _rule_host({"rule_id": "r1", "agents": [], **rule}, entries=[])
+        await host.delete_pipeline_rule("r1")
+        return host._conversation_history[0]["content"]
+
+    async def test_the_note_quotes_the_request_on_one_line(self) -> None:
+        note = await self._note_about(task='say "hi"\nwhen the door opens')
+
+        assert "\"say 'hi' when the door opens\"" in note
+        assert "\n" not in note
+        assert "shortened" not in note
+
+    async def test_the_note_says_that_a_long_request_is_shortened(self) -> None:
+        task = "the door opens " * 200
+
+        note = await self._note_about(task=task)
+
+        assert ' ..." (shortened here: ask the user for the rest)' in note
+        assert len(note) < len(task)
+
+    @pytest.mark.parametrize(
+        "added",
+        [
+            " [DATA SOURCE: subscribe to MQTT topic 'a/b' published by x.]",
+            " [MULTIPLE DATA SOURCES FOUND: 'a/b' (x).]",
+            "\n\n[Context from recent conversation:]\nUser: hello",
+        ],
+    )
+    async def test_the_note_leaves_out_what_the_planner_added(self, added: str) -> None:
+        correction = "[User correction to the previous plan: at 30]"
+
+        note = await self._note_about(task=f"when a, do b {correction}{added}")
+
+        assert f'asked for as: "when a, do b {correction}".' in note
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://discord.com/api/webhooks/1/s3cret",
+            "https://hooks.slack.com/services/T/B/s3cret",
+            "https://api.telegram.org/bots3cret/sendMessage",
+        ],
+    )
+    async def test_the_note_holds_no_webhook_address(self, url: str) -> None:
+        note = await self._note_about(task=f"when a, post to {url} at once")
+
+        assert "s3cret" not in note
+        assert '"when a, post to the stored webhook at once"' in note
+
+    async def test_a_pipeline_declared_in_code_has_no_request_to_hand_on(self) -> None:
+        note = await self._note_about(task="pipeline fraud", source="pipeline")
+
+        assert "<plan>" not in note
+        assert "declared in code" in note
+
+    async def test_the_note_is_no_context_for_the_next_rule(self) -> None:
+        host = _rule_host({"rule_id": "r1", "agents": []}, entries=[])
+        host._conversation_history = [{"role": "user", "content": "the lamp is light.desk"}]
+        await host.delete_pipeline_rule("r1")
+
+        await host._run_planner("create a rule for it")
+
+        assert "light.desk" in host.spawned[-1]["task"]
+        assert "door opens" not in host.spawned[-1]["task"]
+
+    async def test_a_rule_with_no_request_is_noted_without_one(self) -> None:
+        host = _rule_host({"rule_id": "r1", "agents": [], "task": ""}, entries=[])
+
+        await host.delete_pipeline_rule("r1")
+
+        assert "asked for" not in host._conversation_history[0]["content"]
+
+    async def test_an_unknown_rule_leaves_no_note(self) -> None:
+        host = _host()
+
+        await host.delete_pipeline_rule("nope")
+
+        assert host._conversation_history == []
+
     async def test_an_unknown_rule_is_reported(self) -> None:
         assert await _host().delete_pipeline_rule("nope") == "No rule found with id 'nope'."
 

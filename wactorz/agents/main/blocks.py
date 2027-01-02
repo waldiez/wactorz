@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Keep the model's action blocks out of a reply while it streams.
 
-Main's model acts by writing ``<spawn>``, ``<delete>`` and ``<delegate>``
-blocks into its reply. They are instructions for main, not text for the user,
+Main's model acts by writing ``<spawn>``, ``<delete>``, ``<delegate>`` and
+``<plan>`` blocks into its reply. They are instructions for main, not text for the user,
 and main runs them only once the whole reply is in. A streamed reply reaches the
 user chunk by chunk before that, so the blocks are taken out on the way: a
 block's opening tag can arrive split over two chunks, and its body over many.
@@ -12,10 +12,32 @@ regular expression; this filter gives the same text for any way the reply is
 cut into chunks.
 """
 
-ACTION_TAGS = ("spawn", "delete", "delegate")
+import re
+
+ACTION_TAGS = ("spawn", "delete", "delegate", "plan")
 """The blocks main runs from its model's reply."""
 
 _OPENINGS = {f"<{tag}>": f"</{tag}>" for tag in ACTION_TAGS}
+
+_BLOCK = re.compile(rf"<({'|'.join(ACTION_TAGS)})>(.*?)</\1>", re.DOTALL)
+
+
+def take_plan_requests(response: str) -> tuple[str, list[str]]:
+    """Split a reply into its text and the requests its ``<plan>`` blocks hold, each once.
+
+    A ``<plan>`` inside another block is that block's text, such as the prompt of
+    an agent being spawned, and stays where it is.
+    """
+    requests: list[str] = []
+
+    def _take(block: re.Match[str]) -> str:
+        if block[1] != "plan":
+            return block[0]
+        requests.append(block[2].strip())
+        return ""
+
+    rest = _BLOCK.sub(_take, response)
+    return rest, list(dict.fromkeys(filter(None, requests)))
 
 
 class ActionBlockFilter:

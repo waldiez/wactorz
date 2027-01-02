@@ -65,6 +65,7 @@ class MemoryHost(MemoryMixin):
         self.total_cost_usd = 0.0
         self.persisted_cost = 0
         self.manifests: dict[str, AgentManifest] = {}
+        self._conversation_history: list[dict[str, Any]] = []
 
     # MainActor surface: the manifests the catalog writes its recipes into
     @property
@@ -152,6 +153,19 @@ def test_prefix_without_agents() -> None:
     out = host([])._prefix_with_live_context("hi")
     assert "NONE" in out
     assert out.endswith("hi")
+
+
+def test_prefix_speaks_of_rules_to_refer_back_to_only_after_a_conversation() -> None:
+    for actors in ([], [FakeActor("alpha")]):
+        h = host(actors)
+        assert "<plan>" not in h._prefix_with_live_context("re-add it")
+
+        h._conversation_history = [{"role": "user", "content": "when a, do b"}]
+        out = h._prefix_with_live_context("re-add it")
+
+        state, message = out.split("[END SYSTEM STATE]")
+        assert "<plan>" in state
+        assert message.strip() == "re-add it"
 
 
 # ── System-prompt assembly ───────────────────────────────────────────────────

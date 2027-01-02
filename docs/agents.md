@@ -31,8 +31,13 @@ Its prompts are assembled for the installation: a core every installation shares
 | `ACTUATE` | `OneOffActuatorAgent` (ephemeral) — Home Assistant only | "turn off the lamp" |
 | `HA` | `home-assistant-agent` — Home Assistant only | "list all automations" |
 | `PIPELINE` | a new `PlannerAgent` | "notify me on Discord when the door opens" |
-| `OTHER` | `main.chat()` | "what's the weather like?" |
+| `OTHER` | `main.chat()` | "what's the weather like?", "re-add it" |
 | `@mention` | named actor directly | `@my-agent {"action": "status"}` |
+
+The classifier is given the message, so `PIPELINE` is for one that states a whole rule: what triggers it and what then
+happens. One that leans on the conversation goes to `main.chat()`, where the model writes the full request in a `<plan>`
+block and main hands that to the planner. The plan waits for approval as any other does, a bypass prefix written by the
+model is ignored, and the block is refused on social channels.
 
 #### Addressing an agent
 

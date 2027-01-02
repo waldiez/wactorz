@@ -536,7 +536,7 @@ When building a pipeline that reacts to sensor data and controls HA devices:
   WRONG:   coordinator-agent that sends tasks to home-assistant-agent — same timeout problem
 
 The home-assistant-agent is ONLY for:
-  - User asking to create/edit/delete HA automations via natural language
+  - User asking to edit/delete HA automations that already exist, via natural language
   - User asking what devices are available
   - User asking to list automations
 It is NOT a device control proxy for other agents.
@@ -546,7 +546,7 @@ It is NOT a device control proxy for other agents.
         "protected_names_extra": "home-assistant-agent, ",
         "existing_agents_extra": (
             "- home-assistant-agent    : manages all Home Assistant operations "
-            "(hardware recommendations, automation create/edit/delete/list)\n"
+            "(hardware recommendations, automation edit/delete/list)\n"
         ),
     },
     intent_classifier={
@@ -569,8 +569,8 @@ It is NOT a device control proxy for other agents.
             "- Choose ACTUATE only when the entire request is immediate device control.\n"
             "- If the request mixes device control with non-HA tasks, return OTHER.\n"
             "- Return HA for listing or discovery, and for editing or deleting an automation\n"
-            "  that already exists. A new rule is always PIPELINE — the word 'automation'\n"
-            "  does not make it HA."
+            "  that already exists. A new rule stated in full is always PIPELINE — the word\n"
+            "  'automation' does not make it HA."
         ),
     },
     facts={

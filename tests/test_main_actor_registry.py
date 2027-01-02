@@ -226,6 +226,27 @@ class TestDeletionNote:
 
         assert len(main.recall("conversation_history") or []) == 2
 
+    def test_a_second_deletion_is_noted_though_a_rule_note_came_between(
+        self, main: MainActor
+    ) -> None:
+        main._record_agent_deletion("weather")
+        main._note_deleted_rule("r1", {"task": "when it rains, tell me"})
+        main._record_agent_deletion("weather")
+        notes = [m for m in main._conversation_history if "'weather' was deleted" in m["content"]]
+        assert len(notes) == 1, "the same removal, noticed twice"
+
+        for role, said in (
+            ("user", "re-add it"),
+            ("assistant", "Here is the plan."),
+            ("user", "yes"),
+            ("assistant", "Approved."),
+        ):
+            main._conversation_history.append({"role": role, "content": said})
+        main._record_agent_deletion("weather")
+
+        notes = [m for m in main._conversation_history if "'weather' was deleted" in m["content"]]
+        assert len(notes) == 2
+
     def test_a_persistence_failure_does_not_propagate(self, main: MainActor) -> None:
         def _boom(_key: str, _value: Any) -> None:
             raise RuntimeError("disk full")

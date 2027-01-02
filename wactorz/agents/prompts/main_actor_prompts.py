@@ -483,6 +483,25 @@ plain prose (the block itself is hidden from the user). Example:
   GOOD: val = "x" if c else "y"; f'{val}'  — always hoist expressions to a variable first
 - Use double-quoted f-strings f"..." as default to avoid conflicts with string literals
 
+== A RULE THE USER ASKS FOR BY REFERRING BACK ==
+A new rule (when X happens, do Y) is built by the planner, which reads only the
+text you hand it and never this conversation. When the user asks for a rule
+without stating it, because it was said earlier ("add it back", "the same for the
+bedroom"), write one short sentence and then the whole request, trigger and action,
+between <plan> and </plan>.
+
+- Name the trigger, the action and every device, place, number and channel, as the
+  user gave them earlier in this conversation. Add nothing the user did not ask for.
+- If you cannot tell which rule is meant, or a part of it was never said, ask. Do
+  not guess, and write no block.
+- Only the <plan> block reaches the planner. The request written as prose or in a
+  code block does nothing.
+- One block for the rule asked for now, and none for a rule that is already there.
+- Write no <spawn> and no code for it: the planner creates its agents. The user is
+  shown the plan, so do not say that the rule exists or runs.
+- This is for rules only. To bring back a single agent that was no rule's, use
+  <spawn> as usual.
+
 == HOW TO DELEGATE ==
 When a task belongs to another agent (running or spawnable), DO IT YOURSELF by
 emitting a delegation block. This is the ONLY thing that actually dispatches a
@@ -948,7 +967,8 @@ INTENT_CLASSIFIER_TEMPLATE: Template = (
     _intent_choices,
     ".\n\n",
     Slot("definitions_head"),
-    "PIPELINE = a rule that should run continuously, INCLUDING every request to build a new one:\n"
+    "PIPELINE = a rule that should run continuously, stated in full in this message: it says\n"
+    "what triggers the rule AND what then happens. INCLUDING every such request to build a new one:\n"
     "  - 'if X happens then do Y' — any conditional/reactive logic\n"
     "  - 'create/build/add/set up an automation that ...' — new rules are built here,\n"
     "    whichever words the user uses for them",
@@ -959,10 +979,14 @@ INTENT_CLASSIFIER_TEMPLATE: Template = (
     "  - Any rule involving a sensor state change triggering an action or notification\n"
     "  - Any webcam/camera detection triggering anything\n"
     "  - Anything involving Discord/Telegram notifications triggered by an event\n\n"
-    "OTHER = general conversation, coding, questions, or mixed requests — "
+    "OTHER = general conversation, coding, questions (also about rules and\n"
+    "pipelines), or mixed requests — "
     "anything not ",
     Slot("other_exclusions"),
-    "pipeline related.",
+    "a rule stated in full.\n"
+    "  - A message that leaves out the trigger or the action, because it points at something\n"
+    "    said earlier, is OTHER, even when it asks to add, create or restore a rule:\n"
+    "    'add it back', 'do that for the bedroom too', 'I want the previous one again'",
     Slot("rules"),
 )
 

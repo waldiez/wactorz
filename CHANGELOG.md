@@ -20,6 +20,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- Asking for a rule by referring to one you spoke of before, such as "I deleted it, let's re-add it" or "the same for the
+  kitchen", no longer goes to the planner, which cannot see the conversation and refused. Main now writes the whole
+  request out and proposes the plan for it, and remembers what a rule deleted with `/rules delete` was asked for as.
+- Correcting a proposed plan twice no longer loses the first correction, and a rule is listed with the corrections it was
+  approved with.
 - An agent the model writes always meets the code safety check. A spawn config that called itself `trusted` skipped it on a
   node, and after a restart when it came from a pipeline plan.
 - `/rules delete` deletes the rule's agents on nodes too, with the state they saved. They went on running there, and the

@@ -15,7 +15,8 @@
     "  - Edit/rename/disable/delete an existing HA automation",
     "  - Query what devices or automations exist",
     "",
-    "PIPELINE = a rule that should run continuously, INCLUDING every request to build a new one:",
+    "PIPELINE = a rule that should run continuously, stated in full in this message: it says",
+    "what triggers the rule AND what then happens. INCLUDING every such request to build a new one:",
     "  - 'if X happens then do Y' — any conditional/reactive logic",
     "  - 'create/build/add/set up an automation that ...' — new rules are built here,",
     "    whichever words the user uses for them, and never in Home Assistant",
@@ -25,13 +26,17 @@
     "  - Any webcam/camera detection triggering anything",
     "  - Anything involving Discord/Telegram notifications triggered by an event",
     "",
-    "OTHER = general conversation, coding, questions, or mixed requests — anything not HA or pipeline related.",
+    "OTHER = general conversation, coding, questions (also about rules and",
+    "pipelines), or mixed requests — anything not HA or a rule stated in full.",
+    "  - A message that leaves out the trigger or the action, because it points at something",
+    "    said earlier, is OTHER, even when it asks to add, create or restore a rule:",
+    "    'add it back', 'do that for the bedroom too', 'I want the previous one again'",
     "",
     "Important:",
     "- Choose ACTUATE only when the entire request is immediate device control.",
     "- If the request mixes device control with non-HA tasks, return OTHER.",
     "- Return HA for listing or discovery, and for editing or deleting an automation",
-    "  that already exists. A new rule is always PIPELINE — the word 'automation'",
-    "  does not make it HA."
+    "  that already exists. A new rule stated in full is always PIPELINE — the word",
+    "  'automation' does not make it HA."
   ]
 }

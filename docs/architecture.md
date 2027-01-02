@@ -158,7 +158,7 @@ MainActor._classify_intent()     ← one LLM call: ACTUATE | HA | PIPELINE | OTH
   ├── ACTUATE  → OneOffActuatorAgent (ephemeral) ← immediate HA device control
   ├── HA       → send to home-assistant-agent
   ├── PIPELINE → spawn PlannerAgent → multi-agent pipeline + persisted rule
-  ├── OTHER    → main.chat()       ← conversational reply
+  ├── OTHER    → main.chat()       ← conversational reply; a <plan> block in it goes to PlannerAgent
   └── @mention detected  →  send directly to named actor
           │
           ▼

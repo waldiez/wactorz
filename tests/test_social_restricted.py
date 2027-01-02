@@ -111,6 +111,13 @@ def test_neutralize_strips_spawn_and_delete() -> None:
     assert "talk" in clean and "end" in clean
 
 
+def test_neutralize_strips_a_plan() -> None:
+    for tag in ("plan", "PLAN"):
+        clean, had = MainActor._neutralize_action_blocks(f"ok <{tag}>when a, do b</{tag}> done")
+        assert had is True
+        assert clean == "ok  done"
+
+
 def test_neutralize_leaves_plain_text() -> None:
     clean, had = MainActor._neutralize_action_blocks("just a normal answer")
     assert had is False
@@ -190,6 +197,21 @@ def test_spawn_block_in_reply_is_not_executed() -> None:
     # _process_spawn_commands would raise if reached — reaching here proves it didn't.
     assert "<spawn>" not in out
     assert "spawned poet-agent" not in out  # the lie is gone
+    assert "dashboard-only" in out
+
+
+def test_plan_block_in_reply_never_reaches_the_planner() -> None:
+    m = make_main(chat_response="Adding it back! <plan>when the door opens, notify me</plan>")
+
+    async def _boom_plan(*_args: object, **_kw: object) -> NoReturn:
+        raise AssertionError("planner reached on a restricted channel!")
+
+    setattr(m, "_propose_plan_requests", _boom_plan)
+    setattr(m, "_propose_or_execute_pipeline", _boom_plan)
+
+    out = run(m.process_user_input_restricted("add it back"))
+
+    assert "Adding it back" not in out
     assert "dashboard-only" in out
 
 

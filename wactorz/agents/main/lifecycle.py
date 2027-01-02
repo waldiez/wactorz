@@ -51,10 +51,30 @@ class ProtectedAgentError(ValueError):
         super().__init__(f"'{name}' is protected and cannot be deleted")
 
 
-#: How far back `_record_agent_deletion` looks for a note it would repeat. Wide
-#: enough to cover the pair a first path appended, narrow enough that a later
-#: removal of the same name is still recorded.
-_DEDUP_TAIL = 6
+#: How the two halves of the note that a rule was deleted begin.
+RULE_NOTE_OPENINGS = ("[SYSTEM] The rule '", "Acknowledged — the rule '")
+
+#: How the notes main adds to the conversation begin, and their acknowledgements.
+_NOTE_OPENINGS = ("[SYSTEM]", "Acknowledged —")
+
+
+def _notes_at_the_end(history: list[dict[str, Any]]) -> Iterator[str]:
+    """The notes the conversation ends with, newest first, up to the last thing anybody said.
+
+    A removal several paths notice is noted again in the same breath. Once
+    somebody has spoken since, the same name removed is another removal.
+    """
+    for entry in reversed(history):
+        content = str(entry.get("content") or "")
+        if not content.startswith(_NOTE_OPENINGS):
+            return
+        yield content
+
+
+def without_rule_notes(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The conversation without the notes that a rule was deleted."""
+    return [e for e in history if not str(e.get("content") or "").startswith(RULE_NOTE_OPENINGS)]
+
 
 #: Agents main never deletes, whoever asks.
 #:
@@ -142,13 +162,12 @@ class LifecycleService:
         # main reacting to the manifest withdrawal either publishes — and each appends its own pair into
         # history that is persisted and prompted with, so duplicates last.
         #
-        # The tail, not the whole history: an agent deleted, spawned again and
+        # Only the notes at the end: an agent deleted, spawned again and
         # deleted again must be recorded both times, and the second removal is
         # the one the model most needs told. A duplicate arrives in the same
         # breath as the original, with nothing else appended in between.
         if any(
-            isinstance(entry.get("content"), str) and entry["content"].startswith(marker)
-            for entry in self.host._conversation_history[-_DEDUP_TAIL:]
+            note.startswith(marker) for note in _notes_at_the_end(self.host._conversation_history)
         ):
             return
         try:

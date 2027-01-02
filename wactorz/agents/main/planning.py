@@ -15,6 +15,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from textwrap import shorten
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from wactorz.llm_factory import provider_for
@@ -24,7 +25,7 @@ from ..mixins import agent_type
 from ..planner import PlannerAgent
 from ..prompts.assemble import PromptFragment
 from ..prompts.fragments import DEFAULT_FRAGMENTS
-from .lifecycle import ProtectedAgentError
+from .lifecycle import RULE_NOTE_OPENINGS, ProtectedAgentError, without_rule_notes
 from .spawn_registry import placed_on
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -37,6 +38,19 @@ PIPELINE_RULES_KEY = "_pipeline_rules"
 #: Public because the `/plans` command reads the same store: a plan proposed
 #: here is listed and cleared from there, so the two must name one key.
 PENDING_PLANS_KEY = "_pending_plans"
+
+#: How much of a deleted rule's request the conversation keeps.
+RULE_NOTE_CHARS = 1000
+
+#: Where what the planner adds to a request begins: nobody asked for that part.
+_PLANNER_ADDITIONS = re.compile(
+    r"\s*\[(?:DATA SOURCE:|MULTIPLE DATA SOURCES FOUND:|Context from recent conversation:)"
+)
+
+#: An address that lets whoever reads it post to the user's channel.
+_WEBHOOK_URL = re.compile(
+    r"https?://(?:discord(?:app)?\.com/api/webhooks|hooks\.slack\.com|api\.telegram\.org)/\S+"
+)
 
 #: Prefixes that skip dry-run and approval for PIPELINE intent.
 #:
@@ -67,6 +81,23 @@ def _strip_dryrun_bypass(text: str) -> str:
             if idx != -1:
                 return text[idx + len(bypass) :].lstrip(" :,-")
     return text
+
+
+def _strip_every_bypass(text: str) -> str:
+    """``text`` without the bypass markers it opens with, however many."""
+    while starts_with_bypass(text):
+        text = _strip_dryrun_bypass(text)
+    return text.strip()
+
+
+def _quoted_request(task: str) -> str:
+    """What a user asked a rule for as, quoted on one line, without webhook addresses."""
+    asked = _PLANNER_ADDITIONS.split(task, maxsplit=1)[0].replace('"', "'")
+    asked = " ".join(_WEBHOOK_URL.sub("the stored webhook", asked).split())
+    if len(asked) <= RULE_NOTE_CHARS:
+        return f'"{asked}"'
+    cut = shorten(asked, RULE_NOTE_CHARS, placeholder=" ...")
+    return f'"{cut}" (shortened here: ask the user for the rest)'
 
 
 def _parse_plan_envelope(planner_result: str) -> dict[str, Any] | None:
@@ -401,12 +432,37 @@ class PlanningMixin(_Host):
         rules = self.get_pipeline_rules()
         rules.pop(rule_id, None)
         self.persist(PIPELINE_RULES_KEY, rules)
+        self._note_deleted_rule(rule_id, rule)
         return "\n".join(
             (
                 f"Rule '{rule_id}' deleted. {outcome.summary()}",
                 f"Rule was: {rule.get('task', '')[:60]}",
             )
         )
+
+    def _note_deleted_rule(self, rule_id: str, rule: dict[str, Any]) -> None:
+        """Tell the conversation that a rule is gone, and what the user had asked for.
+
+        ``/rules delete`` is a command, and a command's exchange is not in the
+        history main's model reads. Without the note "add it back" points at
+        nothing the model knows of. A pipeline declared in code was not asked
+        for in words, so there is no request to hand on.
+        """
+        task = str(rule.get("task") or "").strip()
+        about = ""
+        if rule.get("source") == "pipeline":
+            about = " It is declared in code, and is there again when Wactorz next starts."
+        elif task:
+            about = (
+                f" It was asked for as: {_quoted_request(task)}. If the user asks for it again, "
+                f"hand that request to the planner in a <plan> block."
+            )
+        note, acknowledged = RULE_NOTE_OPENINGS
+        self._conversation_history += [
+            {"role": "user", "content": f"{note}{rule_id}' was deleted and no longer runs.{about}"},
+            {"role": "assistant", "content": f"{acknowledged}{rule_id}' is gone."},
+        ]
+        self.persist("conversation_history", self._conversation_history)
 
     async def _delete_rule_agent(
         self, name: str, rule_id: str, rule: dict[str, Any], outcome: RuleDeletion
@@ -607,7 +663,8 @@ class PlanningMixin(_Host):
             and len(task.split()) < 15
         ):
             # Short/vague task — inject last 3 exchanges as context
-            recent = self._conversation_history[-6:]  # 3 user+assistant pairs
+            # 3 user+assistant pairs. A deleted rule's request is no context for another.
+            recent = without_rule_notes(self._conversation_history)[-6:]
             ctx_lines = []
             for m in recent:
                 role = "User" if m["role"] == "user" else "Assistant"
@@ -709,12 +766,39 @@ class PlanningMixin(_Host):
                 return False
         return True
 
-    async def _propose_or_execute_pipeline(self, text: str) -> str:
+    async def _propose_plan_requests(self, requests: list[str], *, asked: str) -> list[str]:
+        """Hand the rules main's model wrote out in full to the planner; a reply for each.
+
+        ``asked`` is the user's own message. Whether a plan waits for approval
+        is read from it and never from the request, which the model wrote: a
+        bypass marker there would be the model approving its own plan.
+        """
+        replies: list[str] = []
+        for request in map(_strip_every_bypass, requests):
+            if not request:
+                continue
+            approval = self._dryrun_enabled(asked)
+            pending = self._most_recent_pending_plan() if approval else None
+            if pending:
+                replies.append(
+                    f"⚠️ Not proposed yet: _{request}_\n\n"
+                    f"Plan `{pending['plan_id']}` is waiting for your answer. "
+                    f"Reply **yes** or **no** to it, then ask for this one again."
+                )
+                continue
+            reply = await self._propose_or_execute_pipeline(request, asked=asked)
+            # A proposal names its request; what is built at once has to say it here.
+            replies.append(reply if approval else f"Rule: _{request}_\n\n{reply}")
+        return replies
+
+    async def _propose_or_execute_pipeline(self, text: str, *, asked: str | None = None) -> str:
         """Top-level entry for PIPELINE intent. Decides between dry-run (build
         plan, ask for approval, store proposal) and immediate execution
         (bypass marker or policy-disabled). Returns the user-facing response.
+
+        ``asked`` is the user's message when ``text`` is not it, and decides in its place.
         """
-        if not self._dryrun_enabled(text):
+        if not self._dryrun_enabled(text if asked is None else asked):
             # Bypass — execute immediately as before
             cleaned = _strip_dryrun_bypass(text)
             result = await self._run_planner(cleaned, is_pipeline_intent=True)
@@ -942,9 +1026,8 @@ class PlanningMixin(_Host):
         task plus the correction as feedback, and present the new proposal.
         """
         old_id = proposal["plan_id"]
-        original_task = proposal["task"]
         revised_task = (
-            f"{original_task}\n\n[User correction to the previous plan: {correction.strip()}]"
+            f"{proposal['task']} [User correction to the previous plan: {correction.strip()}]"
         )
         logger.info("[%s] Revising plan %s with correction: %r", self.name, old_id, correction[:80])
         self.update_plan_status(old_id, "superseded")
@@ -964,7 +1047,9 @@ class PlanningMixin(_Host):
         new_id = uuid.uuid4().hex[:8]
         new_proposal = {
             "plan_id": new_id,
-            "task": original_task,  # keep original; correction lives in envelope
+            # With the correction: the next one builds on it, and the rule is kept
+            # as what was asked for in the end.
+            "task": revised_task,
             "created_at": time.time(),
             "status": "pending",
             "envelope": envelope,

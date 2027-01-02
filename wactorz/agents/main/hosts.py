@@ -596,6 +596,7 @@ class MemoryHost(LLMHost, Protocol):
     system prompt and fact extraction speak of.
     """
 
+    _conversation_history: list[dict[str, Any]]
     _prompt_fragments: tuple[PromptFragment, ...]
 
     @property

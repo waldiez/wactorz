@@ -19,7 +19,7 @@ ACTION_TAGS = ("spawn", "delete", "delegate", "plan")
 
 _OPENINGS = {f"<{tag}>": f"</{tag}>" for tag in ACTION_TAGS}
 
-_BLOCK = re.compile(rf"<({'|'.join(ACTION_TAGS)})>(.*?)</\1>", re.DOTALL)
+ACTION_BLOCK = re.compile(rf"<({'|'.join(ACTION_TAGS)})>(.*?)</\1>", re.DOTALL)
 
 
 def take_plan_requests(response: str) -> tuple[str, list[str]]:
@@ -36,7 +36,7 @@ def take_plan_requests(response: str) -> tuple[str, list[str]]:
         requests.append(block[2].strip())
         return ""
 
-    rest = _BLOCK.sub(_take, response)
+    rest = ACTION_BLOCK.sub(_take, response)
     return rest, list(dict.fromkeys(filter(None, requests)))
 
 

@@ -145,6 +145,12 @@ def test_a_one_shot_schedule_leaves_the_dashboard_once_it_is_done(
     )
 
 
+def test_the_planner_is_reached_by_its_name(dashboard: browser.Dashboard) -> None:
+    # No agent is called that: main makes a planner for what follows the name.
+    dashboard.say("@planner count the beans in the old blue jar", to="main")
+    dashboard.expect_like("main", r"(?s).*There are seven beans\.\s*")
+
+
 def test_a_planner_leaves_the_dashboard_once_it_has_answered(
     dashboard: browser.Dashboard, app: backend.Backend, run: Run
 ) -> None:

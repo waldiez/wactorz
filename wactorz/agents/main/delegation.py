@@ -44,6 +44,7 @@ from ...core.mqtt import (
 )
 from ...core.node_publications import admit
 from ...core.topics import main_topic
+from .blocks import ACTION_BLOCK
 
 if TYPE_CHECKING:
     from .hosts import DelegationHost
@@ -62,6 +63,35 @@ class _Delegation(NamedTuple):
 
 #: An `@mention` that begins a line or a sentence, and so is an instruction.
 _BARE_MENTION = re.compile(r"(?:^|\n|[.!?:]\s+)(@([\w][\w\-]*)[ \t]+)")
+
+#: Markdown code: a fenced block, closed by a line of its own or by the end of the
+#: text, or a span within a paragraph, whose backticks are as many on both sides.
+_CODE = re.compile(
+    r"^[ \t>]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*"
+    r"(?:\n(?:.*\n)*?[ \t>]*(?P=fence)[`~]*[ \t]*\r?$|[\s\S]*\Z)"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\r?\n)[\s\S])+?(?<!`)(?P=ticks)(?!`)",
+    re.MULTILINE,
+)
+
+_MENTION_IN_CODE = re.compile(r"(?<!\w)@(?=\w[\w\-]*\s)")
+
+
+def _without_example(code: re.Match[str]) -> str:
+    """A placeholder for a fenced block; a span as it is, with no mention left in it.
+
+    A span may be part of a task, such as the file name it is about.
+    """
+    return "[code]" if code["fence"] else _MENTION_IN_CODE.sub("(at)", code[0])
+
+
+def _without_blocks(written: str) -> str:
+    """``written`` with its action blocks replaced, and no mention left in its Markdown code.
+
+    A block's placeholder is on a line of its own, so that a mention before the
+    block ends there, and what follows it does not become the start of a line.
+    """
+    return _CODE.sub(_without_example, ACTION_BLOCK.sub("\n[block]", written))
+
 
 #: The only agents a social channel may delegate to.
 #:
@@ -559,10 +589,17 @@ class DelegationManager:
             )
         return found
 
-    async def _execute_llm_delegations(self, response: str) -> str:
-        """Run the `@mention` delegations in `response`, replacing each with its result."""
-        json_form, spans = self._json_mentions(response)
-        delegations = json_form + self._bare_mentions(response, spans)
+    async def _execute_llm_delegations(self, response: str, *, written: str | None = None) -> str:
+        """Run the `@mention` delegations in `response`, replacing each with its result.
+
+        ``written`` is the reply as main's model wrote it, and the only place
+        mentions are looked for. By now ``response`` also holds what agents
+        answered, and a line in an answer that reads like a mention is
+        something a web page or a mail said, not main asking for anything.
+        """
+        own_text = _without_blocks(response if written is None else written)
+        json_form, spans = self._json_mentions(own_text)
+        delegations = json_form + self._bare_mentions(own_text, spans)
 
         replacements: list[tuple[str, str]] = []
         for full_match, agent_name, payload, is_bare in delegations:

@@ -80,7 +80,7 @@ Every user message goes through a single cheap LLM call that classifies it into 
 | `PIPELINE` | Reactive rule stated in full — "if X then Y", "when X send me a message", any event-driven logic | → `PlannerAgent` |
 | `OTHER` | General conversation, coding, questions, a request that refers back ("re-add it"), everything else | → `main` LLM |
 
-This replaces all previous keyword heuristics with a single LLM classification step. Explicit prefixes (`coordinate:`, `plan:`, `pipeline:`) always win before classification.
+This replaces all previous keyword heuristics with a single LLM classification step. Explicit prefixes (`coordinate:`, `plan:`, `pipeline:`) always win before classification. The classifier is then asked only whether the request is a rule, which is proposed for approval like any other, or a task to do once, which is done and answered. A task that needs an agent that is not running is proposed first too. `pipeline!`, `coordinate!` and `@planner!` skip both the classifier and the approval.
 
 ### Core Components
 

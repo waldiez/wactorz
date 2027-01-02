@@ -33,6 +33,7 @@ from wactorz.agents.main.planning import (
 )
 from wactorz.agents.main.spawn_registry import SpawnRegistry
 from wactorz.agents.planner import PlannerAgent
+from wactorz.agents.planner.detection import addresses_planner, is_pipeline_request
 
 ENVELOPE = {
     "_plan_proposal": True,
@@ -94,6 +95,13 @@ class _Host(PlanningMixin):
         #: What the next planner replies with: a payload, None for "never", or
         #: an exception raised from spawn.
         self.replies: list[Any] = []
+        #: What the intent classifier answers, and what it was asked about.
+        self.intent = "OTHER"
+        self.classified: list[str] = []
+
+    async def _classify_intent(self, text: str) -> str:
+        self.classified.append(text)
+        return self.intent
 
     def recall(self, key: str, default: Any = None) -> Any:
         return self._store.get(key, default)
@@ -484,6 +492,180 @@ def _deleted(host: _Host) -> list[tuple[str, str | None]]:
     return [(name, node) for name, node, _reason in host.deleted]
 
 
+#: A task to do once whose plan starts an agent.
+ONCE = {
+    "_plan_proposal": True,
+    "once": True,
+    "task": "plan: chart the sales",
+    "plan": [
+        {"step": 1, "agent": "main", "task": "find the sales"},
+        {
+            "step": 2,
+            "agent": "chart-maker",
+            "task": "draw them",
+            "spawn_config": {"name": "chart-maker", "type": "dynamic", "code": "pass"},
+        },
+    ],
+}
+
+
+class TestAMessageForThePlanner:
+    """One that opens with its name, a prefix or a bypass marker reaches it whatever it is."""
+
+    @pytest.mark.parametrize(
+        ("text", "intent"),
+        [
+            ("pipeline: when the door opens notify me", "OTHER"),
+            ("pipeline when the door opens notify me", "OTHER"),
+            ("Coordinate: whenever it rains close the blinds", "OTHER"),
+            # Rules no pattern knows, which the classifier does.
+            ("plan: when the doorbell rings, play a chime", "PIPELINE"),
+            ("coordinate: at midnight, lock all doors", "PIPELINE"),
+            ("@planner if nobody is home, lock the front door", "PIPELINE"),
+            ("  @Planner: hourly, record the humidity", "PIPELINE"),
+        ],
+    )
+    async def test_a_rule_is_proposed(self, text: str, intent: str) -> None:
+        host = _host()
+        host.intent = intent
+        host.replies = [_proposal()]
+
+        reply = await host._answer_planner_prefix(text)
+
+        assert host.spawned[0]["plan_only"] is True
+        assert len(_pending(host)) == 1
+        assert reply is not None and "Proposed pipeline" in reply
+
+    async def test_the_classifier_is_asked_without_the_prefix(self) -> None:
+        host = _host()
+
+        await host._answer_planner_prefix("@planner, count the beans")
+
+        assert host.classified == ["count the beans"]
+
+    @pytest.mark.parametrize(
+        "text", ["plan: count the beans", "coordinate: add up the bills", "@planner count beans"]
+    )
+    async def test_a_task_to_do_once_is_answered(self, text: str) -> None:
+        host = _host()
+        host.replies = [{"result": "seven"}]
+
+        assert await host._answer_planner_prefix(text) == "seven"
+        assert host.spawned[0]["plan_only"] is False
+        assert host.spawned[0]["ask_before_starting"] is True
+
+    async def test_a_task_that_needs_a_new_agent_is_proposed_then_done(self) -> None:
+        host = _host()
+        host.replies = [_proposal(json.dumps(ONCE)), {"result": "Here is the chart."}]
+
+        reply = await host._answer_planner_prefix("plan: chart the sales")
+
+        assert reply is not None
+        assert "**Proposed plan**" in reply
+        assert "1 agent(s), then do the task" in reply
+        assert "chart-maker" in reply
+        done = await host._handle_pending_plan_response("yes")
+        assert done is not None and "Here is the chart." in done
+        assert host.spawned[1]["approved_plan"] == ONCE
+
+    async def test_a_correction_to_such_a_plan_stays_a_task_to_do_once(self) -> None:
+        host = _host()
+        host.replies = [_proposal(json.dumps(ONCE)), _proposal(json.dumps(ONCE))]
+        await host._answer_planner_prefix("plan: chart the sales")
+
+        await host._handle_pending_plan_response("use the last 30 days instead")
+
+        assert host.spawned[1]["plan_only"] is False
+        assert host.spawned[1]["ask_before_starting"] is True
+        assert len(_pending(host)) == 1
+
+    async def test_with_approval_off_it_does_not_ask(self) -> None:
+        host = _host()
+        host._facts["policy_dryrun"] = "off"
+
+        await host._answer_planner_prefix("plan: chart the sales")
+
+        assert host.spawned[0]["ask_before_starting"] is False
+
+    @pytest.mark.parametrize(
+        ("text", "answer", "planned"),
+        [
+            ("@planner when b opens notify me", ENVELOPE, 1),
+            ("plan: chart the sales", ONCE, 2),
+        ],
+    )
+    async def test_a_second_plan_is_not_stacked_on_one_that_waits(
+        self, text: str, answer: dict[str, Any], planned: int
+    ) -> None:
+        host = _host()
+        host.replies = [_proposal(), _proposal(json.dumps(answer))]
+        await host._answer_planner_prefix("@planner when a opens notify me")
+
+        reply = await host._answer_planner_prefix(text)
+
+        assert reply is not None and "You have a pending plan" in reply
+        assert len(_pending(host)) == 1
+        assert len(host.spawned) == planned
+
+    @pytest.mark.parametrize("marker", BYPASS_MARKERS)
+    async def test_a_bypass_marker_builds_at_once(self, marker: str) -> None:
+        host = _host()
+
+        assert await host._answer_planner_prefix(f"{marker} when a, do b") == "done"
+
+        assert host.spawned[0]["plan_only"] is False
+        assert host.spawned[0]["ask_before_starting"] is False
+        assert host.spawned[0]["task"] == "when a, do b"
+        assert host.classified == []
+
+    @pytest.mark.parametrize("text", ["@planner", "plan:", "pipeline:", "@planner!", "pipeline! "])
+    async def test_nothing_to_plan_is_asked_for(self, text: str) -> None:
+        host = _host()
+
+        reply = await host._answer_planner_prefix(text)
+
+        assert reply is not None and "Say what to plan" in reply
+        assert host.spawned == []
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "create a rule like the one I deleted",
+            "set up a rule: when a, do b",
+            "@planner-abc123 hello",
+            "planning a trip",
+        ],
+    )
+    async def test_any_other_is_left_to_the_rest_of_the_turn(self, text: str) -> None:
+        host = _host()
+
+        assert await host._answer_planner_prefix(text) is None
+        assert host.spawned == []
+
+    def test_the_planners_name_is_not_an_agents(self) -> None:
+        for text in ("@planner", "@planner do it", "@Planner! do it", "@planner, do it"):
+            assert addresses_planner(text)
+        for text in ("@planner-abc123 hi", "@planners hi", "ask @planner"):
+            assert not addresses_planner(text)
+
+    @pytest.mark.parametrize("text", ["plan: count the beans", "pipeline: the same for the door"])
+    async def test_a_short_one_goes_with_the_conversation(self, text: str) -> None:
+        host = _host()
+        host._conversation_history = [{"role": "user", "content": "when it rains notify me"}]
+
+        await host._answer_planner_prefix(text)
+
+        assert "when it rains notify me" in host.spawned[0]["task"]
+
+    async def test_the_conversation_does_not_make_a_rule_of_a_task(self) -> None:
+        host = _host()
+        host._conversation_history = [{"role": "user", "content": "when it rains notify me"}]
+
+        await host._answer_planner_prefix("plan: count the beans")
+
+        assert not is_pipeline_request(host.spawned[0]["task"])
+
+
 class TestARuleMainsModelWroteOut:
     """A ``<plan>`` block: the request is the model's wording, the approval the user's."""
 
@@ -624,7 +806,7 @@ class TestDeletingARule:
         host._conversation_history = [{"role": "user", "content": "the lamp is light.desk"}]
         await host.delete_pipeline_rule("r1")
 
-        await host._run_planner("create a rule for it")
+        await host._run_planner("coordinate: use it")
 
         assert "light.desk" in host.spawned[-1]["task"]
         assert "door opens" not in host.spawned[-1]["task"]

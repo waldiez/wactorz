@@ -32,6 +32,7 @@ from ...monitoring.log_redaction import redacted_head
 from ..llm_agent import LLMAgent, LLMProvider
 from ..mixins import SpawnMixin, SpawnPlaceholder
 from ..one_off_actuator_agent import SOCIAL_ACTUATE_DOMAINS
+from ..planner.detection import addresses_planner
 from ..prompts.assemble import PromptFragment
 from ..prompts.fragments import DEFAULT_FRAGMENTS
 from ..prompts.main_actor_prompts import orchestrator_prompt
@@ -83,6 +84,11 @@ _INTERFACE_HISTORY: contextvars.ContextVar[tuple[dict[str, Any], ...]] = context
 )
 _INTERFACE_VOICE: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "wactorz_interface_voice", default=False
+)
+#: Set for a turn from a channel without operator authorization. Work the turn
+#: leaves behind, such as saving the facts it stated, runs with it too.
+_RESTRICTED_TURN: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "restricted_turn", default=False
 )
 _INTERFACE_CONTEXT: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
     "wactorz_interface_context", default=None
@@ -169,24 +175,6 @@ def _strip_delegate_blocks(history: list[dict[str, Any]]) -> bool:
             item["content"] = clean.strip() or "[Delegated task]"
             changed = True
     return changed
-
-
-#: Openings that mean the planner, whatever the intent classifier would say.
-#:
-#: Checked before classification rather than after: someone who writes
-#: "pipeline:" has told you what they want, and a classifier that disagrees is
-#: overruling them rather than helping.
-PLANNER_PREFIXES = (
-    "coordinate:",
-    "coordinate ",
-    "plan:",
-    "pipeline:",
-    "pipeline ",
-    "@planner",
-    "set up a pipeline",
-    "create a rule",
-    "set up a rule",
-)
 
 
 class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
@@ -283,6 +271,10 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
     def _current_interface_is_voice(self) -> bool:
         """Return whether the active interface used speech recognition."""
         return bool(_INTERFACE_VOICE.get())
+
+    @staticmethod
+    def _current_turn_is_restricted() -> bool:
+        return _RESTRICTED_TURN.get()
 
     def _current_interface_context(self) -> dict[str, Any]:
         """Return the sanitized capabilities of the active interface."""
@@ -857,16 +849,15 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
             logger.info("[%s] Auto-saved webhook URL from message", self.name)
 
         # ── @mention direct routing ─────────────────────────────────────────
-        if text.startswith("@"):
+        # The planner is no agent to reach by name: one is made for each request.
+        if text.startswith("@") and not addresses_planner(text):
             return note_prefix + await self.delegation.route_mention(text)
 
         # Explicit planner prefix always wins
-        lowered = text.lower()
-        if any(lowered.startswith(p) for p in PLANNER_PREFIXES):
-            result = await self._run_planner(text)
-            response = result or "Planner did not return a result. Please retry."
-            await self._record_external_exchange(text, response, ts_user=ts_user)
-            return note_prefix + response
+        planned = await self._answer_planner_prefix(text)
+        if planned is not None:
+            await self._record_external_exchange(text, planned, ts_user=ts_user)
+            return note_prefix + planned
 
         recipe_reply = await self._spawn_named_recipe(text)
         if recipe_reply is not None:
@@ -958,7 +949,7 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         clean, _delegate_results = await self._process_delegate_commands(clean)
 
         # Execute any looser @agent-name delegation patterns the LLM produced
-        clean = await self._execute_llm_delegations(clean)
+        clean = await self._execute_llm_delegations(clean, written=response)
 
         # After the delegations: a plan's text may name agents, and is not a task for them.
         proposals = await self._propose_plan_requests(plan_requests, asked=text)
@@ -999,8 +990,12 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
 
     async def process_user_input_restricted(self, text: str) -> str:
         """Answer one message from an untrusted channel, as one turn."""
-        with turn_scope(), acting_as(self.name):
-            return await self._process_user_input_restricted(text)
+        token = _RESTRICTED_TURN.set(True)
+        try:
+            with turn_scope(), acting_as(self.name):
+                return await self._process_user_input_restricted(text)
+        finally:
+            _RESTRICTED_TURN.reset(token)
 
     async def _process_user_input_restricted(self, text: str) -> str:
         """Entry point for input without operator authorization, including social
@@ -1147,12 +1142,10 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
             return
 
         # Explicit planner prefix always wins
-        _lowered = text.lower()
-        if any(_lowered.startswith(p) for p in PLANNER_PREFIXES):
-            result = await self._run_planner(text)
-            response = result or "Planner did not return a result. Please retry."
-            await self._record_external_exchange(text, response, ts_user=ts_user)
-            yield response
+        planned = await self._answer_planner_prefix(text)
+        if planned is not None:
+            await self._record_external_exchange(text, planned, ts_user=ts_user)
+            yield planned
             yield {"done": True, "spawned": [], "system_msg": ""}
             return
 
@@ -1241,6 +1234,8 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         # Taken out before anything is spliced in — see the non-streaming path.
         full_response, plan_requests = take_plan_requests(full_response)
 
+        written = full_response
+
         # Process any <spawn> blocks in the completed response
         _, spawned = await self._process_spawn_commands(full_response)
 
@@ -1258,7 +1253,7 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
 
         # Execute any looser @agent-name delegation patterns the LLM produced.
         # If delegations ran, yield the results as an additional chunk.
-        delegated = await self._execute_llm_delegations(full_response)
+        delegated = await self._execute_llm_delegations(full_response, written=written)
         if delegated != full_response:
             # Find what changed and yield just the new parts
             results = re.findall(r"[✅❌]\s+\S+.*", delegated)
@@ -1368,8 +1363,8 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
     ) -> tuple[str, list[str]]:
         return await self.delegation._process_delegate_commands(response, restricted)
 
-    async def _execute_llm_delegations(self, response: str) -> str:
-        return await self.delegation._execute_llm_delegations(response)
+    async def _execute_llm_delegations(self, response: str, *, written: str | None = None) -> str:
+        return await self.delegation._execute_llm_delegations(response, written=written)
 
     async def _process_spawn_commands(self, response: str) -> tuple[str, list[Any]]:
         return await self.spawns._process_spawn_commands(response)

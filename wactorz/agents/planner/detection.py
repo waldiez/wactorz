@@ -7,6 +7,19 @@ a long-lived actor for a question that wanted a single reply.
 
 import re
 
+#: ``@planner`` at the start of a message. No agent of that name has to run: main
+#: makes a planner for each request.
+PLANNER_MENTION = re.compile(r"@planner(?=[\s:,!]|$)", re.IGNORECASE)
+
+
+def addresses_planner(text: str) -> bool:
+    """Whether ``text`` opens with ``@planner``, and not with the name of another agent."""
+    return PLANNER_MENTION.match(text) is not None
+
+
+#: What main puts between a short request and the conversation before it.
+CONVERSATION_CONTEXT = "[Context from recent conversation:]"
+
 
 def is_pipeline_request(task: str) -> bool:
     """Detect reactive/persistent pipeline requests vs one-shot tasks.
@@ -16,7 +29,8 @@ def is_pipeline_request(task: str) -> bool:
       "create an agent that subscribes to..."
       "I want an agent to send to a topic random temp..."
     """
-    lowered = task.lower()
+    # The conversation is there to read the request by, and is none itself.
+    lowered = task.partition(CONVERSATION_CONTEXT)[0].lower()
 
     # Explicit pipeline prefix always wins
     if lowered.startswith(("pipeline:", "pipeline ")):

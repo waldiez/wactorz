@@ -39,6 +39,12 @@ happens. One that leans on the conversation goes to `main.chat()`, where the mod
 block and main hands that to the planner. The plan waits for approval as any other does, a bypass prefix written by the
 model is ignored, and the block is refused on social channels.
 
+Main's model can also hand a task to an agent from its reply, with a `<delegate>` block or a line that starts with
+`@agent`. Only what the model wrote counts: such a line in an agent's answer, or in a code block, is shown and not run.
+
+A fact about a policy, such as the one that turns plan approval off, is never saved from a social channel or a voice
+interface. `/memory` lists the policies main keeps.
+
 #### Addressing an agent
 
 An agent's full address is `name@node`: `@counter@pi-kitchen`, `@weather@main` (main is the

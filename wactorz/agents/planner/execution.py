@@ -43,6 +43,20 @@ NOT_STARTED_ON_NODE = "not_started_on_node"
 class ExecutionMixin(_Host):
     """Running a plan's steps. Mix into a PlannerAgent host."""
 
+    def _running(self, agent_name: str) -> bool:
+        """Whether an agent of that name runs here or on a node."""
+        here = self._registry.find_by_name(agent_name) if self._registry else None
+        return bool(here or self._running_on_a_node(agent_name))
+
+    def _agents_to_start(self, plan: list[dict[str, Any]]) -> list[str]:
+        """The agents `_ensure_agents` would start for ``plan``."""
+        named = (
+            step["spawn_config"].get("name") or step.get("agent")
+            for step in plan
+            if step.get("spawn_config")
+        )
+        return [name for name in named if name and not self._running(name)]
+
     async def _ensure_agents(self, plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """For any step with a spawn_config, spawn the agent if it's not running.
         Updates the plan with the actual agent name once spawned.
@@ -62,11 +76,7 @@ class ExecutionMixin(_Host):
             agent_name = spawn_config.get("name") or step.get("agent")
             if not agent_name:
                 continue
-            existing = self._registry.find_by_name(agent_name) or self._running_on_a_node(
-                agent_name
-            )
-
-            if existing:
+            if self._running(agent_name):
                 await self._log(f"Agent '{agent_name}' already running — skipping spawn")
                 step["agent"] = agent_name
                 continue

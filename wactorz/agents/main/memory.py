@@ -463,6 +463,26 @@ class MemoryMixin(_Host):
                 else:
                     normalized[f"pref_{k}"] = v  # default bucket for unknowns
 
+            # A standing policy is the operator's to set: one of them decides whether
+            # a plan waits for approval, and the others are followed on every turn.
+            if getattr(self, "_current_turn_is_restricted", lambda: False)():
+                policies = [k for k in normalized if "policy" in k.lower()]
+                # On one line each: a value with line breaks could pass for a section
+                # of the prompt the facts are listed in.
+                normalized = {
+                    " ".join(k.split()): " ".join(v.split()) if isinstance(v, str) else v
+                    for k, v in normalized.items()
+                    if k not in policies
+                }
+                if policies:
+                    logger.warning(
+                        "[%s] Policies stated on a restricted channel not saved: %s",
+                        self.name,
+                        policies,
+                    )
+                if not normalized:
+                    return
+
             # Merge with existing facts (supersede on key collision — by design)
             facts = self.get_user_facts()
             superseded = [k for k in normalized if k in facts and facts[k] != normalized[k]]

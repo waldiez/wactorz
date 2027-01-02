@@ -20,6 +20,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- A rule asked for with `pipeline:`, `plan:`, `coordinate:`, "create a rule" or "set up a rule" waits for approval like any
+  other, and so does a task given with a prefix that needs an agent that is not running. Both started agents at once.
+- `@planner` and `@planner!` reach the planner, from the dashboard and the CLI too. The reply was that no such agent
+  exists.
+- `pipeline!`, `coordinate!` and `@planner!` always go to the planner. A message the classifier did not take for a rule
+  went elsewhere, marker included.
+- A line starting with `@agent` in an agent's answer, or in code in main's reply, is no longer run as a task for that
+  agent.
+- Main no longer saves a policy, such as the one that turns plan approval off, from what someone writes on a social
+  channel. One saved that way before stays: check `/memory`, and remove it with `/memory forget <key>`.
 - Asking for a rule by referring to one you spoke of before, such as "I deleted it, let's re-add it" or "the same for the
   kitchen", no longer goes to the planner, which cannot see the conversation and refused. Main now writes the whole
   request out and proposes the plan for it, and remembers what a rule deleted with `/rules delete` was asked for as.

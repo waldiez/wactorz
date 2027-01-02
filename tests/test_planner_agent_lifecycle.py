@@ -13,6 +13,7 @@ workers that were alive to run it.
 """
 
 import asyncio
+import json
 import logging
 import time
 from pathlib import Path
@@ -486,6 +487,38 @@ class TestRunPlanOneShot:
         await planner._run_plan("summarise the news")
 
         assert counts["decompose"] == 2
+
+    NEEDS_ONE: list[dict[str, Any]] = [  # noqa: RUF012  # read-only fixture
+        {"step": 1, "agent": "news", "task": "get news"},
+        {"step": 2, "agent": "chart", "task": "draw", "spawn_config": {"name": "chart"}},
+    ]
+
+    async def test_told_to_ask_it_returns_a_plan_that_starts_an_agent(self, tmp_path: Path) -> None:
+        planner = _planner(tmp_path, ask_before_starting=True)
+        planner._registry = _Registry(_Actor("news"))  # pyright: ignore[reportAttributeAccessIssue]
+        counts = self._executes(planner, self.NEEDS_ONE)
+
+        envelope = json.loads(await planner._run_plan("chart the news"))
+
+        assert (envelope["_plan_proposal"], envelope["once"]) == (True, True)
+        assert envelope["plan"] == self.NEEDS_ONE
+        assert (counts["ensure"], counts["execute"]) == (0, 0)
+
+    async def test_told_to_ask_it_does_what_running_agents_can(self, tmp_path: Path) -> None:
+        planner = _planner(tmp_path, ask_before_starting=True)
+        planner._registry = _Registry(_Actor("news"), _Actor("chart"))  # pyright: ignore[reportAttributeAccessIssue]
+        self._executes(planner, self.NEEDS_ONE)
+
+        assert await planner._run_plan("chart the news") == "synthesised headlines"
+
+    async def test_such_a_plan_once_approved_is_done_without_planning_again(
+        self, tmp_path: Path
+    ) -> None:
+        planner = _planner(tmp_path, approved_plan={"once": True, "plan": self.NEEDS_ONE})
+        counts = self._executes(planner, [])
+
+        assert await planner._run_plan("chart the news") == "synthesised headlines"
+        assert (counts["decompose"], counts["ensure"], counts["execute"]) == (0, 1, 1)
 
     async def test_a_self_terminating_planner_ends_once_it_has_answered(
         self, tmp_path: Path

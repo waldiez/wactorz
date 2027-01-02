@@ -23,6 +23,7 @@ from wactorz.llm_factory import provider_for
 from ...core.topics import agent_topic
 from ..mixins import agent_type
 from ..planner import PlannerAgent
+from ..planner.detection import CONVERSATION_CONTEXT, PLANNER_MENTION, is_pipeline_request
 from ..prompts.assemble import PromptFragment
 from ..prompts.fragments import DEFAULT_FRAGMENTS
 from .lifecycle import RULE_NOTE_OPENINGS, ProtectedAgentError, without_rule_notes
@@ -44,7 +45,7 @@ RULE_NOTE_CHARS = 1000
 
 #: Where what the planner adds to a request begins: nobody asked for that part.
 _PLANNER_ADDITIONS = re.compile(
-    r"\s*\[(?:DATA SOURCE:|MULTIPLE DATA SOURCES FOUND:|Context from recent conversation:)"
+    rf"\s*(?:\[DATA SOURCE:|\[MULTIPLE DATA SOURCES FOUND:|{re.escape(CONVERSATION_CONTEXT)})"
 )
 
 #: An address that lets whoever reads it post to the user's channel.
@@ -60,6 +61,27 @@ _WEBHOOK_URL = re.compile(
 #: added to one of those and missed by another is a guard that catches some
 #: spellings of the same thing. Add a marker here, not at a call site.
 BYPASS_MARKERS = ("pipeline!", "coordinate!", "@planner!")
+
+
+#: Openings that mean the planner, whatever the intent classifier would say: it is
+#: asked only whether what follows is a rule or a task to do once.
+PLANNER_PREFIXES = ("coordinate:", "coordinate ", "plan:", "pipeline:", "pipeline ")
+
+_PLANNER_USAGE = (
+    "Say what to plan after it, for example `plan: when the front door opens, tell me`."
+)
+
+
+def _without_planner_prefix(text: str) -> str | None:
+    """What ``text`` asks the planner for, or None when it is not addressed to the planner."""
+    asked = text.strip()
+    mention = PLANNER_MENTION.match(asked)
+    if mention is not None:
+        return asked[mention.end() :].lstrip(" \t\r\n:,")
+    for prefix in PLANNER_PREFIXES:
+        if asked.lower().startswith(prefix):
+            return asked[len(prefix) :].strip()
+    return None
 
 
 def starts_with_bypass(text: str) -> bool:
@@ -308,16 +330,20 @@ class PlanningMixin(_Host):
         plan_id = plan.get("plan_id", "?")
 
         lines = []
-        lines.append(f"**Proposed pipeline** (id `{plan_id}`)")
+        once = bool(envelope.get("once"))
+        if once:
+            agents = [step for step in agents if step.get("spawn_config")]
+        lines.append(f"**Proposed {'plan' if once else 'pipeline'}** (id `{plan_id}`)")
         lines.append(f"For: _{task}_")
         lines.append("")
-        lines.append(f"This will create {len(agents)} agent(s):")
+        then = ", then do the task" if once else ""
+        lines.append(f"This will create {len(agents)} agent(s){then}:")
 
         # Per-agent summary
         for i, step in enumerate(agents, 1):
-            name = step.get("name", "?")
-            desc = step.get("description") or step.get("spawn_config", {}).get("description", "")
             spawn_cfg = step.get("spawn_config", {})
+            name = step.get("name") or spawn_cfg.get("name") or step.get("agent") or "?"
+            desc = step.get("description") or spawn_cfg.get("description", "")
             kind = agent_type(spawn_cfg)
             install = spawn_cfg.get("install", []) or []
 
@@ -629,6 +655,7 @@ class PlanningMixin(_Host):
         is_pipeline_intent: bool = False,
         plan_only: bool = False,
         approved_plan: dict[str, Any] | None = None,
+        ask_before_starting: bool = False,
     ) -> str | None:
         """Spawn a PlannerAgent, hand it the task, wait for the result.
 
@@ -646,6 +673,9 @@ class PlanningMixin(_Host):
         plan_only: when True, the planner builds a plan but does NOT spawn.
         Returns a JSON string containing the plan envelope (use _parse_plan_envelope
         to extract). Used by the dry-run flow.
+
+        ask_before_starting: when True, a task to do once is done only if every agent
+        it needs is running. Otherwise a plan envelope comes back, as in plan_only.
 
         approved_plan: when provided, the planner skips planning entirely and
         executes the supplied plan directly. Used after the user approves a
@@ -671,9 +701,7 @@ class PlanningMixin(_Host):
                 content = str(m["content"])[:300]
                 ctx_lines.append(f"{role}: {content}")
             if ctx_lines:
-                enriched_task = f"{task}\n\n[Context from recent conversation:]\n" + "\n".join(
-                    ctx_lines
-                )
+                enriched_task = f"{task}\n\n{CONVERSATION_CONTEXT}\n" + "\n".join(ctx_lines)
 
         planner_name = f"planner-{uuid.uuid4().hex[:6]}"
         mode = (
@@ -719,6 +747,7 @@ class PlanningMixin(_Host):
                 auto_terminate=True,
                 plan_only=plan_only,
                 approved_plan=approved_plan,
+                ask_before_starting=ask_before_starting,
                 max_lifetime_s=lifetime_s,
                 prompt_fragments=self._prompt_fragments,
                 persistence_dir=str(self._persistence_dir.parent),
@@ -766,6 +795,41 @@ class PlanningMixin(_Host):
                 return False
         return True
 
+    async def _answer_planner_prefix(self, text: str) -> str | None:
+        """Answer a message that opens with the planner's name, a prefix or a bypass marker;
+        None for any other.
+
+        A rule is proposed like any other rule. The rest is a task to do once: its
+        answer is the reply, unless it needs an agent that is not running, which
+        is proposed first.
+        """
+        if starts_with_bypass(text):
+            if not _strip_every_bypass(text):
+                return _PLANNER_USAGE
+            return await self._propose_or_execute_pipeline(text)
+        task = _without_planner_prefix(text)
+        if task is None:
+            return None
+        if not task:
+            return _PLANNER_USAGE
+        approval = self._dryrun_enabled(text)
+        if is_pipeline_request(text) or await self._classify_intent(task) == "PIPELINE":
+            pending = self._most_recent_pending_plan() if approval else None
+            if pending:
+                return self._pending_plan_warning(pending, text)
+            return await self._propose_or_execute_pipeline(text, in_conversation=True)
+
+        result = await self._run_planner(text, ask_before_starting=approval)
+        if not result:
+            return "Planner did not return a result. Please retry."
+        envelope = _parse_plan_envelope(result)
+        if envelope is None:
+            return result
+        pending = self._most_recent_pending_plan()
+        if pending:
+            return self._pending_plan_warning(pending, text)
+        return self._propose(text, envelope)
+
     async def _propose_plan_requests(self, requests: list[str], *, asked: str) -> list[str]:
         """Hand the rules main's model wrote out in full to the planner; a reply for each.
 
@@ -791,21 +855,27 @@ class PlanningMixin(_Host):
             replies.append(reply if approval else f"Rule: _{request}_\n\n{reply}")
         return replies
 
-    async def _propose_or_execute_pipeline(self, text: str, *, asked: str | None = None) -> str:
+    async def _propose_or_execute_pipeline(
+        self, text: str, *, asked: str | None = None, in_conversation: bool = False
+    ) -> str:
         """Top-level entry for PIPELINE intent. Decides between dry-run (build
         plan, ask for approval, store proposal) and immediate execution
         (bypass marker or policy-disabled). Returns the user-facing response.
 
         ``asked`` is the user's message when ``text`` is not it, and decides in its place.
+        ``in_conversation`` sends the recent conversation along with a short request,
+        for one that nobody has checked states the whole rule.
         """
         if not self._dryrun_enabled(text if asked is None else asked):
             # Bypass — execute immediately as before
             cleaned = _strip_dryrun_bypass(text)
-            result = await self._run_planner(cleaned, is_pipeline_intent=True)
+            result = await self._run_planner(cleaned, is_pipeline_intent=not in_conversation)
             return result or "Planner did not return a result. Please retry."
 
         # Dry-run path: get a plan, don't execute
-        planner_result = await self._run_planner(text, is_pipeline_intent=True, plan_only=True)
+        planner_result = await self._run_planner(
+            text, is_pipeline_intent=not in_conversation, plan_only=True
+        )
         if not planner_result:
             return "Planner did not return a result. Please retry."
 
@@ -815,11 +885,14 @@ class PlanningMixin(_Host):
             # or fallback prose). Pass it through unchanged.
             return planner_result
 
-        # Store the proposal
+        return self._propose(text, envelope)
+
+    def _propose(self, task: str, envelope: dict[str, Any]) -> str:
+        """Store ``envelope`` as the plan that waits for approval, and show it."""
         plan_id = uuid.uuid4().hex[:8]
         proposal = {
             "plan_id": plan_id,
-            "task": text,
+            "task": task,
             "created_at": time.time(),
             "status": "pending",
             "envelope": envelope,
@@ -1032,9 +1105,10 @@ class PlanningMixin(_Host):
         logger.info("[%s] Revising plan %s with correction: %r", self.name, old_id, correction[:80])
         self.update_plan_status(old_id, "superseded")
 
-        # Re-run planner in plan_only mode with the enriched task
+        # Plan again with the enriched task: as a rule, or as the task to do once it was
+        once = bool(proposal["envelope"].get("once"))
         planner_result = await self._run_planner(
-            revised_task, is_pipeline_intent=True, plan_only=True
+            revised_task, is_pipeline_intent=True, plan_only=not once, ask_before_starting=once
         )
         if not planner_result:
             return f"Could not revise plan `{old_id}`. The planner did not respond — please retry."
@@ -1144,6 +1218,11 @@ class PlanningMixin(_Host):
         if not any(w in lowered for w in self._SPAWN_INTENT_WORDS):
             return None
         # Spawn-like request while a plan is pending — warn
+        return self._pending_plan_warning(pending, text)
+
+    @staticmethod
+    def _pending_plan_warning(pending: dict[str, Any], text: str) -> str:
+        """Why ``text`` is not planned while ``pending`` waits, and how to go on."""
         pid = pending["plan_id"]
         ptask = pending.get("task", "?")[:80]
         return (

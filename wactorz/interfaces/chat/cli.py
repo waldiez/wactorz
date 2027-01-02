@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...agents.main.addresses import registered_agent
 from ...agents.main.deploys import DEPLOY_LIMIT_S, HOW_LONG, deploy_request
+from ...agents.planner.detection import addresses_planner
 from ...config import (
     deploy_env_prefix,
     deploy_target,
@@ -485,6 +486,10 @@ class CLIInterface:
         resolution = self.agent.resolve_address(agent_name)
         if resolution.ambiguous:
             print(f"\n[error] {resolution.refusal(mention=True)}\n")
+            return
+        if resolution.found is None and addresses_planner(text):
+            # No agent, but a word for main, which makes a planner for it.
+            await self._ask_orchestrator(text)
             return
         found = resolution.found or Address(agent_name)
         if refusal := self.agent.task_refusal(found):

@@ -23,6 +23,7 @@ from ..agents.llm.attachments import to_blocks
 from ..agents.lookup import MAIN_ACTOR_NAME, find_main_actor
 from ..agents.main.commands import registry as main_command_registry
 from ..agents.main.commands.dispatch import Form
+from ..agents.planner.detection import addresses_planner
 from ..core.actor import ActorState, Message, MessageType
 from ..core.addresses import MAIN_NODE, Address, Resolution, node_of, parse, resolve
 from ..core.identity import derive_actor_id, given_actor_id
@@ -493,6 +494,9 @@ def destination_of(content: str) -> Destination:
     found = resolution.found
     if found is None:
         if not resolution.ambiguous:
+            # No agent, but a word for the orchestrator, which makes a planner for it.
+            if addresses_planner(content) and runtime.orchestrator is not None:
+                return Destination(chat_metrics.ORCHESTRATOR, MAIN_ACTOR_NAME, content)
             return Destination(chat_metrics.UNROUTED, name, text)
         return Destination(
             chat_metrics.UNROUTED,

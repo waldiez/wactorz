@@ -84,6 +84,7 @@ class _Main:
         setattr(main, "_rebuild_system_prompt", lambda: None)
         setattr(main, "_prefix_with_live_context", lambda t: f"[live] {t}")
         setattr(main, "persist", lambda _k, _v: None)
+        setattr(main, "recall", lambda _k, default=None: default)
         self._wire_the_decisions(main, plan_reply, intent, planner_reply, ha_result)
         self._wire_the_answer(main, chunks, spawned, deleted, missing, delegate_results)
         self.actor = main
@@ -107,10 +108,10 @@ class _Main:
         async def _classify(_text: str) -> str:
             return intent
 
-        async def _planner(_text: str) -> str:
+        async def _planner(_text: str, **_kw: Any) -> str:
             return planner_reply
 
-        async def _pipeline(_text: str) -> str:
+        async def _pipeline(_text: str, **_kw: Any) -> str:
             return "pipeline done"
 
         async def _actuate(_text: str, **_kw: Any) -> str:
@@ -154,7 +155,7 @@ class _Main:
         async def _delegate_blocks(response: str, restricted: bool = False) -> Any:
             return response, list(delegate_results)
 
-        async def _mentions(response: str) -> str:
+        async def _mentions(response: str, *, written: str | None = None) -> str:
             return self._mention_result if self._mention_result is not None else response
 
         async def _publish(topic: str, payload: Any, **_kw: Any) -> None:
@@ -262,12 +263,19 @@ class TestTurnsThatNeverReachTheModel:
 
         assert texts(yielded) == ["[deploy] connecting", "[deploy] done"]
 
-    async def test_a_planner_prefix_skips_the_classifier(self) -> None:
-        main = _Main(planner_reply="Here is the pipeline.")
+    async def test_a_task_for_the_planner_is_answered(self) -> None:
+        main = _Main(planner_reply="There are seven beans.")
+
+        yielded = await main.run("plan: count the beans in the jar")
+
+        assert texts(yielded) == ["There are seven beans."]
+
+    async def test_a_rule_for_the_planner_is_proposed(self) -> None:
+        main = _Main(planner_reply="built at once")
 
         yielded = await main.run("pipeline: watch the door")
 
-        assert texts(yielded) == ["Here is the pipeline."]
+        assert texts(yielded) == ["pipeline done"]
 
     @pytest.mark.parametrize(
         ("intent", "expected"),

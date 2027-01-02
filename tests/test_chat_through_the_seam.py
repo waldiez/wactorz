@@ -252,3 +252,27 @@ class TestSlashCommands:
         assert chat.command_word("/help()") == "/help"
         assert chat.command_word("/agents delete x") == "/agents"
         assert chat.command_word("   ") == ""
+
+
+class TestTheNameOfThePlanner:
+    """No agent has it, and the orchestrator makes a planner for what follows it."""
+
+    @pytest.mark.parametrize(
+        "text", ["@planner when the door opens, tell me", "@planner! count the beans"]
+    )
+    async def test_goes_whole_to_the_orchestrator(
+        self, main: _Main, orchestrator: _Orchestrator, text: str
+    ) -> None:
+        replies = _Replies()
+
+        await chat.route_chat(text, replies.reply, replies.chunk, replies.end)
+
+        assert [turn["text"] for turn in orchestrator.turns] == [text]
+        assert replies.whole == []
+
+    async def test_an_agent_that_has_it_is_reached(
+        self, main: _Main, orchestrator: _Orchestrator, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(runtime, "registry", _Registry(main=main, planner=_Main()))
+
+        assert chat.destination_of("@planner hello").kind == chat_metrics.LOCAL

@@ -17,6 +17,7 @@ Auto-triggered by MainActor when complexity heuristic fires.
 """
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Sequence
@@ -75,6 +76,7 @@ class PlannerAgent(Actor, SpawnMixin, ContextMixin, ExecutionMixin, PipelineMixi
         auto_terminate: bool = True,
         plan_only: bool = False,
         approved_plan: dict[str, Any] | None = None,
+        ask_before_starting: bool = False,
         max_lifetime_s: float = DEFAULT_MAX_LIFETIME_S,
         prompt_fragments: Sequence[PromptFragment] = DEFAULT_FRAGMENTS,
         **kwargs: Any,
@@ -92,12 +94,15 @@ class PlannerAgent(Actor, SpawnMixin, ContextMixin, ExecutionMixin, PipelineMixi
         # Dry-run support:
         #   plan_only=True       → produce a plan, return it as JSON, do NOT spawn.
         #   approved_plan=<dict> → skip planning, execute the supplied plan directly.
-        # These are mutually exclusive in practice. If both are somehow set,
+        #   ask_before_starting=True → do a one-shot task, but return the plan as JSON
+        #                              instead when it needs an agent that is not running.
+        # The first two are mutually exclusive in practice. If both are somehow set,
         # approved_plan takes precedence (it is checked first in _run_plan) and
         # the plan is executed; plan_only is ignored. on_start() enforces this
         # and logs it so the behaviour is never silent.
         self._plan_only = plan_only
         self._approved_plan = approved_plan
+        self._ask_before_starting = ask_before_starting
         self._result_futures: dict[str, asyncio.Future[Any]] = {}
         self._spawned_by_planner: list[str] = []  # agents we created this run
         # Per-agent spawn outcome: name → {"ok": bool, "error": str|None}
@@ -314,10 +319,10 @@ class PlannerAgent(Actor, SpawnMixin, ContextMixin, ExecutionMixin, PipelineMixi
 
         # ── Approved-plan execution: skip planning entirely ────────────────
         # Set when main is calling us back to execute a previously-approved
-        # proposal. Route directly to the pipeline executor since approved
-        # plans are by definition pipeline plans (they were generated in
-        # plan_only mode through _run_pipeline).
+        # proposal: a task to do once, which is done now, or a pipeline.
         if self._approved_plan:
+            if self._approved_plan.get("once"):
+                return await self._carry_out(task, self._approved_plan["plan"])
             return await self._run_pipeline(task, workers)
 
         # Detect pipeline vs one-shot
@@ -352,6 +357,31 @@ class PlannerAgent(Actor, SpawnMixin, ContextMixin, ExecutionMixin, PipelineMixi
                 await self._log("Decomposition failed — answering directly")
                 return await self._llm_answer(task)
 
+        # Checked on the plan rather than on the wording of the task: what starts an
+        # agent here is a step that carries a spawn_config.
+        if self._ask_before_starting and self._agents_to_start(plan):
+            await self._log("The plan starts new agents — returning it for approval")
+            return json.dumps(
+                {
+                    "_plan_proposal": True,
+                    "once": True,
+                    "task": task,
+                    "resolution_note": "",
+                    "plan": plan,
+                    "warnings": "",
+                }
+            )
+
+        answer = await self._carry_out(task, plan)
+
+        # ── 5. Cache successful plan ───────────────────────────────────────
+        if not cached:
+            self._save_plan_cache(cache_key, task, plan)
+            await self._log("Plan cached for future reuse.")
+        return answer
+
+    async def _carry_out(self, task: str, plan: list[dict[str, Any]]) -> str:
+        """Do a one-shot plan: start the agents it lacks, run its steps, and word the answer."""
         # ── 2. Spawn any missing agents declared in the plan ───────────────
         plan = await self._ensure_agents(plan)
 
@@ -361,11 +391,6 @@ class PlannerAgent(Actor, SpawnMixin, ContextMixin, ExecutionMixin, PipelineMixi
 
         # ── 4. Synthesize ──────────────────────────────────────────────────
         answer = await self._synthesize(task, plan, results)
-
-        # ── 5. Cache successful plan ───────────────────────────────────────
-        if not cached:
-            self._save_plan_cache(cache_key, task, plan)
-            await self._log("Plan cached for future reuse.")
 
         await self._log("Task complete.")
         return answer

@@ -402,3 +402,21 @@ class TestDeploy:
         monkeypatch.setattr(cli.socket, "gethostbyname", _fail)
 
         assert await resolve_host("nowhere.local") is None
+
+
+class TestTheNameOfThePlanner:
+    @pytest.mark.parametrize("text", ["@planner when the door opens, tell me", "@planner! go"])
+    async def test_goes_whole_to_the_orchestrator(
+        self, text: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cli = _cli(_Main())
+        asked: list[str] = []
+
+        async def _ask(message: str) -> None:
+            asked.append(message)
+
+        monkeypatch.setattr(cli, "_ask_orchestrator", _ask)
+
+        await cli._answer(text)
+
+        assert asked == [text]

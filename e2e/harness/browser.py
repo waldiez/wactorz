@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from . import axe, contrast, reflow, targets, waiting
+from . import axe, backend, contrast, reflow, targets, waiting
 
 if TYPE_CHECKING:
     from playwright.sync_api import BrowserContext, ConsoleMessage, Locator, Page
@@ -203,6 +203,30 @@ class Dashboard:
             self.page_errors.append(f"console: {message.text}")
 
     # ── Getting there ───────────────────────────────────────────────────────
+
+    def restart_and_reconnect(
+        self, app: backend.Backend, extra: dict[str, str] | None = None
+    ) -> None:
+        """Restart the server with the tab open and wait for its live feed."""
+        # A retry can reach the server as it shuts down or while its port is closed.
+        # Account for those errors here so the guard stays strict once the feed is live.
+        start = len(self.page_errors)
+        app.restart(extra=extra)
+        waiting.until(
+            lambda: not self.at_sign_in and self.connection() == "● live",
+            what="the page to be fed again",
+            timeout=60.0,
+        )
+        socket = self.base_url.replace("http://", "ws://", 1)
+        interrupted = (
+            f"console: WebSocket connection to '{socket}/ws' failed: "
+            "Connection closed before receiving a handshake response"
+        )
+        self.page_errors[start:] = [
+            error
+            for error in self.page_errors[start:]
+            if "ERR_CONNECTION_REFUSED" not in error and error != interrupted
+        ]
 
     def sign_in(self, key: str) -> Dashboard:
         """Open the dashboard, be sent to the sign-in page, and sign in with ``key``."""

@@ -230,6 +230,10 @@
 happens. One that leans on the conversation goes to <code>main.chat()</code>, where the model writes the full request in a <code>&lt;plan&gt;</code>
 block and main hands that to the planner. The plan waits for approval as any other does, a bypass prefix written by the
 model is ignored, and the block is refused on social channels.</p>
+<p>Main's model can also hand a task to an agent from its reply, with a <code>&lt;delegate&gt;</code> block or a line that starts with
+<code>@agent</code>. Only what the model wrote counts: such a line in an agent's answer, or in a code block, is shown and not run.</p>
+<p>A fact about a policy, such as the one that turns plan approval off, is never saved from a social channel or a voice
+interface. <code>/memory</code> lists the policies main keeps.</p>
 <h4 id="addressing-an-agent">Addressing an agent</h4>
 <p>An agent's full address is <code>name@node</code>: <code>@counter@pi-kitchen</code>, <code>@weather@main</code> (main is the
 node <code>main</code>, also spelled <code>local</code>). A bare name is enough while one agent has it. When agents

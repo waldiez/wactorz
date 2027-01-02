@@ -161,7 +161,8 @@ class _Copier:
     def _get_spawn_registry(self) -> SpawnRegistry:
         return self.registry
 
-    async def spawn_placed(self, config: dict[str, Any]) -> Any:
+    async def spawn_placed(self, config: dict[str, Any], *, earned: bool = False) -> Any:
+        self.earned = earned
         self.spawned.append(config)
         return PlacedOnNode(config["name"], config.get("node", ""), True)
 
@@ -188,6 +189,17 @@ class TestCopyingAnAgent:
 
         (config,) = main.spawned
         assert "actor_id" not in config and "node" not in config
+
+    async def test_it_is_as_trusted_as_the_first_and_not_its_rules(self) -> None:
+        main = _Copier({**HERE, "trusted": True, "_rule": True, "_rule_task": "t"})
+
+        await agent_cmds.copy_agent(_ctx(main), "counter pi")
+
+        (copied,) = main.spawned
+        assert copied["trusted"] is True
+        assert main.earned is True
+        # Marked, it would be deleted with the rule the first one came from.
+        assert not {"_rule", "_rule_task"} & set(copied)
 
     async def test_a_shared_name_is_named_by_its_address(self) -> None:
         main = _Copier(HERE, ON_PI)

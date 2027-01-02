@@ -199,6 +199,9 @@ class PipelineMixin(_Host):
             return StepOutcome()
 
         spawn_cfg = {**spawn_cfg, "name": name, **self._rule_marks(name, task)}
+        # The plan is the model's, and what is registered below is restored
+        # as the catalogue's would be: unexamined, were this left in.
+        spawn_cfg.pop("trusted", None)
         await self._log(f"Spawning '{name}' (type={spawn_cfg.get('type', 'dynamic')})...")
         try:
             actor = await self._spawn_agent(spawn_cfg)

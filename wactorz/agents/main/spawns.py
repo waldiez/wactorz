@@ -780,12 +780,13 @@ class SpawnService:
         """Start the agent a settled spawn stopped at ``source``; see `alongside.put_back`."""
         await put_back(self.host, source)
 
-    async def spawn_placed(self, config: dict[str, Any]) -> Any:
+    async def spawn_placed(self, config: dict[str, Any], *, earned: bool = False) -> Any:
         """Place ``config``, settle it against where its name already runs, and spawn it.
 
         What the turn reports: the agent, where it was placed, or why it was
         not spawned (see `alongside.settle`). A move whose spawn does not
-        happen puts the agent back where it was.
+        happen puts the agent back where it was. ``earned`` is as in
+        `_spawn_from_config`.
         """
         placed = await self.host.placement.place(config)
         if isinstance(placed, NotSpawned):
@@ -794,13 +795,18 @@ class SpawnService:
         settled = await settle(self.host, placed)
         if settled.refused is not None:
             return settled.refused
-        actor = await self._spawn_from_config(placed, save=True)
+        actor = await self._spawn_from_config(placed, save=True, earned=earned)
         if not actor and settled.moved_from is not None:
             await put_back(self.host, settled.moved_from)
         return actor
 
     async def _spawn_from_config(
-        self, config: dict[str, Any], save: bool = True, *, from_registry: bool = False
+        self,
+        config: dict[str, Any],
+        save: bool = True,
+        *,
+        from_registry: bool = False,
+        earned: bool = False,
     ) -> Actor | SpawnPlaceholder | PlacedOnNode | None:
         """Spawn one agent from a config dict.
 
@@ -810,10 +816,15 @@ class SpawnService:
 
         ``from_registry`` says the config was read back from the spawn registry,
         which is what entitles it to a ``trusted`` flag. It defaults to False so
-        a new call site is untrusted until someone decides otherwise.
+        a new call site is untrusted until someone decides otherwise. ``earned``
+        says as much of a new agent made from an entry, sent to a node: the
+        node runs a trusted program unexamined, and takes main's word for it.
         """
         node = config.get("node", "").strip()
         if node:
+            config = self.host._without_unearned_trust(
+                config, str(config.get("name", "remote-agent")), from_registry or earned
+            )
             if not await self._spawn_remote(config, node, save, restoring=from_registry):
                 return None
             return PlacedOnNode(

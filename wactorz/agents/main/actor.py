@@ -1360,13 +1360,20 @@ class MainActor(LLMAgent, SpawnMixin, MemoryMixin, RoutingMixin, PlanningMixin):
         return await self.lifecycle._process_delete_commands(response)
 
     async def _spawn_from_config(
-        self, config: dict[str, Any], save: bool = True, *, from_registry: bool = False
+        self,
+        config: dict[str, Any],
+        save: bool = True,
+        *,
+        from_registry: bool = False,
+        earned: bool = False,
     ) -> Actor | SpawnPlaceholder | PlacedOnNode | None:
-        return await self.spawns._spawn_from_config(config, save, from_registry=from_registry)
+        return await self.spawns._spawn_from_config(
+            config, save, from_registry=from_registry, earned=earned
+        )
 
-    async def spawn_placed(self, config: dict[str, Any]) -> Any:
+    async def spawn_placed(self, config: dict[str, Any], *, earned: bool = False) -> Any:
         """Spawn ``config`` where placement puts it: see `SpawnService.spawn_placed`."""
-        return await self.spawns.spawn_placed(config)
+        return await self.spawns.spawn_placed(config, earned=earned)
 
     def _inject_llm_bridge_code(self, config: dict[str, Any]) -> dict[str, Any]:
         return self.spawns._inject_llm_bridge_code(config)

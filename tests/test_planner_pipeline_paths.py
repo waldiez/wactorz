@@ -176,6 +176,25 @@ class TestSpawnPipelineStepOutcomes:
         assert main.spawn_registry[0]["_rule"] is True
         assert main.spawn_registry[0]["_rule_task"] == "when the door opens"
 
+    async def test_a_plan_cannot_register_its_agent_as_trusted(
+        self, planner: PlannerAgent, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A restart runs a registered agent marked trusted without the safety
+        # check, and a plan is the model's.
+        main = FakeMain()
+        use_main(monkeypatch, main)
+        planner._registry = FakeRegistry()  # pyright: ignore[reportAttributeAccessIssue]
+
+        async def _ok(config: dict[str, Any]) -> FakeActor:
+            return FakeActor("watcher")
+
+        planner._spawn_agent = _ok  # pyright: ignore[reportAttributeAccessIssue]
+        config = {"type": "dynamic", "code": "pass", "trusted": True}
+
+        await planner._spawn_pipeline_step({"name": "watcher", "spawn_config": config}, "t")
+
+        assert "trusted" not in main.spawn_registry[0]
+
 
 class TestPipelineRulePersistence:
     async def test_the_rule_is_saved_on_main_not_the_planner(

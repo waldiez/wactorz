@@ -169,6 +169,35 @@ class TestWhatGoesOverTheWireVersusWhatIsSaved:
         assert not main.saved
 
 
+class TestTrustIsEarned:
+    """A node runs a trusted program unexamined, on main's word, so main must not pass on a claim."""
+
+    async def test_a_models_config_reaches_the_node_without_it(self) -> None:
+        main = _Main()
+
+        await main.actor._spawn_from_config(
+            {"name": "probe", "type": "dynamic", "code": "x = 1", "trusted": True, "node": "rpi"}
+        )
+
+        _, wire, _ = main.published_to("/spawn")
+        assert "trusted" not in wire
+        assert [config for _node, config in main.desired_state if "trusted" in config] == []
+        assert "trusted" not in main.saved[-1]
+
+    @pytest.mark.parametrize("how", ["from_registry", "earned"])
+    async def test_one_main_vouches_for_keeps_it(self, how: str) -> None:
+        main = _Main()
+
+        await main.actor._spawn_from_config(
+            {"name": "probe", "type": "dynamic", "code": "x = 1", "trusted": True, "node": "rpi"},
+            **{how: True},
+        )
+
+        _, wire, _ = main.published_to("/spawn")
+        assert wire["trusted"] is True
+        assert main.saved[-1]["trusted"] is True
+
+
 class TestReachingTheNode:
     """Three places know a node's address, tried in order of how much they know."""
 

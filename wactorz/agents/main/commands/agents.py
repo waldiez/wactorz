@@ -16,6 +16,7 @@ from ....core.state_snapshot import FORCE_FLAG
 from ..addresses import Registered, registered_agent
 from ..code_versions import program_of
 from ..lifecycle import ProtectedAgentError
+from ..spawn_registry import RULE_KEYS
 from ..turn_actions import TurnActions
 from .dispatch import CommandContext, command
 from .groups import AGENTS, NODES
@@ -171,11 +172,14 @@ async def copy_agent(ctx: CommandContext, argument: str) -> str:
     if named.entry is None:
         return f"'{named.name}' was not spawned by main, so main holds no config to copy."
     target = node_of(parts[1])
-    config = {k: v for k, v in named.entry.items() if k not in ("actor_id", "node", "replace")}
+    # Nor is it a rule's, whatever the first one is: it was asked for by itself.
+    own = ("actor_id", "node", "replace", *RULE_KEYS)
+    config = {k: v for k, v in named.entry.items() if k not in own}
     config["alongside"] = True
     if target != MAIN_NODE:
         config["node"] = target
-    result = await ctx.actor.spawn_placed(config)
+    # From the entry, so a catalogue agent's copy is as trusted as the agent.
+    result = await ctx.actor.spawn_placed(config, earned=True)
     if not result:
         return f"Copying '{named.name}' to '{target}' failed; the log says why."
     return TurnActions((result,)).summary("")
